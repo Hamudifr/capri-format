@@ -386,7 +386,10 @@ func Query(records []Record, q string, opts QueryOpts) []Hit {
 		if !opts.IncludeSuperseded && superseded[r.ID] {
 			continue
 		}
-		if expRe.MatchString(r.Exp) && r.Exp < today {
+		if r.Ev == "failed" {
+			continue
+		}
+		if r.Exp != "" && (!expRe.MatchString(r.Exp) || r.Exp < today) {
 			continue
 		}
 		score := 0.0
@@ -424,6 +427,9 @@ func Query(records []Record, q string, opts QueryOpts) []Hit {
 		all = append(all, scored{score, r})
 	}
 	sort.Slice(all, func(a, b int) bool {
+		if (all[a].r.Kind == "g") != (all[b].r.Kind == "g") {
+			return all[a].r.Kind == "g"
+		}
 		return all[a].score/float64(all[a].r.Cost) > all[b].score/float64(all[b].r.Cost)
 	})
 	var picked []scored
@@ -438,7 +444,12 @@ func Query(records []Record, q string, opts QueryOpts) []Hit {
 		picked = append(picked, s)
 		used += s.r.Cost
 	}
-	sort.Slice(picked, func(a, b int) bool { return picked[a].score > picked[b].score })
+	sort.Slice(picked, func(a, b int) bool {
+		if (picked[a].r.Kind == "g") != (picked[b].r.Kind == "g") {
+			return picked[a].r.Kind == "g"
+		}
+		return picked[a].score > picked[b].score
+	})
 	hits := make([]Hit, len(picked))
 	for i, s := range picked {
 		hits[i] = Hit{s.r, math.Round(s.score*1e4) / 1e4}

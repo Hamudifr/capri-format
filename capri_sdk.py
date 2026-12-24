@@ -683,8 +683,13 @@ def main():
     try:
         if cmd=="selftest": selftest()
         elif cmd=="validate":
-            strict="--strict" in args; path=[a for a in args[1:] if not a.startswith("--")][0]
-            e=validate(_read(path),strict=strict); print("\n".join(e) or "valid"); sys.exit(1 if e else 0)
+            strict="--strict" in args; paths=[a for a in args[1:] if not a.startswith("--")]
+            if not paths: print("usage: validate [--strict] FILE...",file=sys.stderr); sys.exit(2)
+            bad=0
+            for path in paths:
+                e=validate(_read(path),strict=strict); bad+=bool(e)
+                print(f"{path}: "+("; ".join(e) if e else "valid"))
+            sys.exit(1 if bad else 0)
         elif cmd=="convert":
             t=_read(args[1])
             print(from_md(t,args[1]) if args[1].endswith(".md") else from_json(json.loads(t)) if args[1].endswith(".json") else from_yaml(t),end="")

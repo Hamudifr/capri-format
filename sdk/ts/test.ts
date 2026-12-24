@@ -62,4 +62,9 @@ t("conformance aliases unknown", () => {
   assert.ok(bad.issues.some((i) => i.code === "unknown-field" && i.level === "error"));
   assert.ok(!bad.records[0].body.includes("bogus=1"));
 });
-console.log(`${n}/7 TS tests passed`);
+t("ranking parity failed invalid-exp empty", () => {
+  const { records } = parse("@1 f ev=failed !email Email failed claim\n@2 f exp=bogus !email Email bad expiry\n@3 g ev=verified !email Email gate\n@4 f ev=verified !email Email fact fact fact\n");
+  assert.deepEqual(query(records, "email").map((r) => r.id), ["3", "4"]);
+  assert.deepEqual(query(records, ""), []);
+});
+console.log(`${n}/8 TS tests passed`);

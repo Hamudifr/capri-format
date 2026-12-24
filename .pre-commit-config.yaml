@@ -5,4 +5,4 @@ repos:
         name: capri validate
         entry: python3 capri_sdk.py validate
         language: system
-        files: \\.capri$
+        files: \.capri$

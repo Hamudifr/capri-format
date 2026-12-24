@@ -118,12 +118,12 @@ class TestPermissionsRetrieval(unittest.TestCase):
         self.assertIsNone(self.s.get("priv", "bob"))
 
     def test_namespace_grant_reads_namespace_not_private(self):
-        self.s.grant("bob", "team", "read")
+        self.s.grant("bob", "team", "read", by="root")
         self.assertIsNotNone(self.s.get("ns", "bob"))
         self.assertIsNone(self.s.get("priv", "bob"))
 
     def test_expired_grant_denied(self):
-        self.s.grant("bob", "team", "read", expires_at=100.0)
+        self.s.grant("bob", "team", "read", expires_at=100.0, by="root")
         self.assertIsNone(self.s.get("ns", "bob", now=200.0))
         self.assertIsNotNone(self.s.get("ns", "bob", now=50.0))
 
@@ -162,17 +162,17 @@ class TestRevocation(unittest.TestCase):
         self.s.put(rec("d", key="k4", value="unrelated", visibility="public"), "alice")
 
     def test_revoke_record_cascades_to_descendants(self):
-        affected = self.s.revoke_record("a", reason="bad source")
+        affected = self.s.revoke_record("a", reason="bad source", by="root")
         self.assertEqual(affected, ["a", "b", "c"])
         self.assertIsNotNone(self.s.get("d", "anyone"))
         self.assertIsNone(self.s.get("c", "root"))
 
     def test_revoke_source_cascades(self):
-        affected = self.s.revoke_source("alice")
+        affected = self.s.revoke_source("alice", by="root")
         self.assertEqual(set(affected), {"a", "b", "c", "d"})
 
     def test_revocation_log_replays_idempotently(self):
-        self.s.revoke_record("a")
+        self.s.revoke_record("a", by="root")
         peer = Store()
         for rid in ("a", "b", "c", "d"):
             peer.records[rid] = copy.copy(self.s.records[rid])
@@ -183,9 +183,9 @@ class TestRevocation(unittest.TestCase):
         self.assertEqual(second, [])
 
     def test_revoke_principal_cuts_grants_leases_access(self):
-        self.s.grant("bob", "team", "read")
+        self.s.grant("bob", "team", "read", by="root")
         self.s.acquire_lease("team:k1", "bob", now=0.0)
-        out = self.s.revoke_principal("bob")
+        out = self.s.revoke_principal("bob", by="root")
         self.assertEqual(out["grants_removed"], 1)
         self.assertEqual(out["leases_removed"], ["team:k1"])
         self.assertIsNone(self.s.get("d", "bob"))  # even public: revoked
@@ -627,6 +627,29 @@ class TestOptimization(unittest.TestCase):
         auth_fix = next(p for p in out if "auth" in p.title)
         self.assertTrue(auth_fix.requires_approval)
 
+
+class TestAdminAuthCircularEmpty(unittest.TestCase):
+    def test_admin_ops_require_admin(self):
+        s=Store(admins=["root"]); s.put(rec("a"),"alice")
+        with self.assertRaises(PermissionDenied): s.revoke_record("a",by="mallory")
+        with self.assertRaises(PermissionDenied): s.grant("mallory","team","admin",by="mallory")
+        with self.assertRaises(PermissionDenied): s.revoke_principal("alice",by="admin")
+        self.assertEqual(s.revoke_record("a",by="root"),["a"])
+    def test_circular_provenance_rejected(self):
+        s=Store(); s.put(rec("a",provenance=["b"]),"alice")
+        with self.assertRaises(ValueError): s.put(rec("b",provenance=["a"]),"alice")
+        with self.assertRaises(ValueError): s.put(rec("c",provenance=["c"]),"alice")
+    def test_empty_search_and_log_descendants(self):
+        s=Store(admins=["root"])
+        s.put(rec("a",visibility="public"),"alice")
+        s.put(rec("b",provenance=["a"],visibility="public"),"alice")
+        self.assertEqual(s.search("","alice"),{"results":[],"total":0})
+        peer=Store(admins=["root"])
+        peer.put(rec("a",visibility="public"),"alice")
+        peer.put(rec("b",provenance=["a"],visibility="public"),"alice")
+        applied=peer.apply_revocation_log([{"seq":1,"record_id":"a","by":"root"}])
+        self.assertEqual(sorted(applied),["a","b"])
+        self.assertEqual(peer.apply_revocation_log([{"seq":2,"record_id":"a","by":"mallory"}]),[])
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

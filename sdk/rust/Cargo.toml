@@ -3,6 +3,7 @@ name = "capri"
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
+repository = "https://github.com/Hamudifr/capri-format"
 description = "Micro-SDK for .capri/1 records (std only, no dependencies)"
 
 [dependencies]

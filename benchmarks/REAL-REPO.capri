@@ -1,0 +1,5 @@
+@1 f ev=reported src=benchmarks/real_repo.py !benchmark,real,agents Real AGENTS-style file 3198 bytes converted to 19 records, capri form 3527 bytes
+@2 f ev=reported src=benchmarks/real_repo.py !benchmark,slice,tokens Mean slice 401 chars per query vs 3180 whole-file chars, 6 generic queries
+@3 f ev=reported src=benchmarks/real_repo.py !benchmark,hits,recall Queries with hits 5/6; one miss delete archive backup kept honest
+@4 f ev=reported src=benchmarks/real_repo.py !benchmark,latency Query latency 0.23-0.53 ms per query on the real file
+@5 q ev=unverified !benchmark,git,history Git-history replay benchmark still open: measure slice recall across past revisions of a real repo

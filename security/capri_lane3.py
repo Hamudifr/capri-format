@@ -250,10 +250,22 @@ class Store:
         self._lamport += 1
         return self._lamport
 
+    def _require_admin(self, by: Optional[str]) -> None:
+        # Bootstrap: a store with no admins is local/single-operator.
+        # Once admins exist, admin operations require an admin principal;
+        # a caller-supplied by="admin" string alone grants nothing.
+        if self.admins and by not in self.admins:
+            raise PermissionDenied(f"{by!r} is not an admin")
+        if by in self.revoked_principals:
+            raise PermissionDenied(f"{by!r} is revoked")
+
     def grant(self, principal: str, namespace: str, action: str,
-              expires_at: Optional[float] = None) -> None:
+              expires_at: Optional[float] = None, by: Optional[str] = None) -> None:
         if action not in ("read", "write", "admin"):
             raise ValueError(f"bad action {action!r}")
+        self._require_admin(by)
+        if action == "admin" and principal == by and self.admins:
+            raise PermissionDenied("admins cannot self-grant admin (circular trust)")
         self.grants.setdefault(principal, []).append(
             {"namespace": namespace, "action": action, "expires_at": expires_at})
 
@@ -335,6 +347,18 @@ class Store:
             cur_v = existing.version if existing else 0
             if cur_v != expected_version:
                 raise VersionConflict(f"{rec.id} at v{cur_v}, expected v{expected_version}")
+        # circular trust: provenance must be acyclic and never self-referential
+        graph = {r.id: list(r.provenance) for r in self.records.values()}
+        graph[rec.id] = list(rec.provenance)
+        if rec.id in rec.provenance:
+            raise ValueError("record cannot cite itself as provenance")
+        seen, stack = set(), list(rec.provenance)
+        while stack:
+            cur = stack.pop()
+            if cur == rec.id:
+                raise ValueError("circular provenance chain")
+            if cur not in seen:
+                seen.add(cur); stack.extend(graph.get(cur, []))
         text = rec.value if isinstance(rec.value, str) else canonical(rec.value)
         dups = near_duplicate_count(text, [
             r.value for r in self.records.values()
@@ -385,7 +409,9 @@ class Store:
         Observations are excluded by default kind handling only when the
         caller asks for a kind; callers wanting facts pass kind='assertion'.
         """
-        q = query.lower()
+        q = query.strip().lower()
+        if not q:
+            return {"results": [], "total": 0}  # empty search matches nothing
         visible = []
         for rec in self.records.values():
             if rec.tombstone or rec.revoked or rec.quarantined:
@@ -430,18 +456,21 @@ class Store:
                     "reason": reason, "by": by})
         return done
 
-    def revoke_record(self, record_id: str, *, reason: str = "", by: str = "admin") -> list[str]:
+    def revoke_record(self, record_id: str, *, reason: str = "", by: Optional[str] = None) -> list[str]:
         """Revoke a record and everything derived from it (BFS provenance)."""
+        self._require_admin(by)
         return self._apply_revocation(self._descendants({record_id}), reason, by)
 
-    def revoke_source(self, author: str, *, reason: str = "", by: str = "admin") -> list[str]:
+    def revoke_source(self, author: str, *, reason: str = "", by: Optional[str] = None) -> list[str]:
+        self._require_admin(by)
         roots = {r.id for r in self.records.values()
                  if r.author == author or r.origin_author == author}
         return self._apply_revocation(self._descendants(roots), reason or f"source:{author}", by)
 
-    def revoke_principal(self, principal: str, *, by: str = "admin") -> dict:
+    def revoke_principal(self, principal: str, *, by: Optional[str] = None) -> dict:
         """Cut access: grants, leases, future reads/writes. Records stay
         (attribution/history) unless revoke_source is also called."""
+        self._require_admin(by)
         self.revoked_principals.add(principal)
         grants_removed = len(self.grants.pop(principal, []))
         leases_removed = [k for k, l in self.leases.items() if l.holder == principal]
@@ -460,14 +489,17 @@ class Store:
         for e in sorted(entries, key=lambda x: x.get("seq", 0)):
             if e.get("principal"):
                 if e["principal"] not in self.revoked_principals:
-                    self.revoke_principal(e["principal"], by=e.get("by", "peer"))
+                    self.revoke_principal(e["principal"], by=e.get("by")) if not self.admins or e.get("by") in self.admins else None
                     applied.append(f"principal:{e['principal']}")
             elif e.get("record_id"):
-                rec = self.records.get(e["record_id"])
-                if rec and not rec.revoked:
-                    rec.revoked = True; rec.tombstone = True
-                    applied.append(e["record_id"])
-                    self.revocation_log.append(dict(e, seq=len(self.revocation_log) + 1))
+                if self.admins and e.get("by") not in self.admins:
+                    continue  # unauthenticated peer revocation ignored
+                for rid in sorted(self._descendants({e["record_id"]})):
+                    rec = self.records.get(rid)
+                    if rec and not rec.revoked:
+                        rec.revoked = True; rec.tombstone = True
+                        applied.append(rid)
+                        self.revocation_log.append(dict(e, record_id=rid, seq=len(self.revocation_log) + 1))
         return applied
 
 # ---------------------------------------------------------------- transactions

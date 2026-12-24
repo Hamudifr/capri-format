@@ -499,8 +499,11 @@ pub fn query(records: &[Record], q: &str, opts: &QueryOpts) -> Vec<Hit> {
         if !opts.include_superseded && superseded.contains(r.id.as_str()) {
             continue;
         }
+        if r.ev == "failed" {
+            continue;
+        }
         if let Some(exp) = &r.exp {
-            if valid_exp(exp) && exp.as_str() < opts.today.as_str() {
+            if !valid_exp(exp) || exp.as_str() < opts.today.as_str() {
                 continue;
             }
         }
@@ -524,8 +527,9 @@ pub fn query(records: &[Record], q: &str, opts: &QueryOpts) -> Vec<Hit> {
         scored.push((score, r));
     }
     scored.sort_by(|a, b| {
-        (b.0 / b.1.cost as f64).partial_cmp(&(a.0 / a.1.cost as f64))
-            .unwrap_or(std::cmp::Ordering::Equal)
+        (a.1.kind != "g").cmp(&(b.1.kind != "g")).then(
+            (b.0 / b.1.cost as f64).partial_cmp(&(a.0 / a.1.cost as f64))
+                .unwrap_or(std::cmp::Ordering::Equal))
     });
     let (mut picked, mut used) = (Vec::new(), 0usize);
     for (score, r) in scored {
@@ -538,7 +542,7 @@ pub fn query(records: &[Record], q: &str, opts: &QueryOpts) -> Vec<Hit> {
         used += r.cost;
         picked.push((score, r));
     }
-    picked.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+    picked.sort_by(|a, b| (a.1.kind != "g").cmp(&(b.1.kind != "g")).then(b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal)));
     picked.into_iter()
         .map(|(score, r)| Hit { record: r.clone(), score: (score * 1e4).round() / 1e4 })
         .collect()
@@ -625,5 +629,13 @@ mod tests {
         let bad = parse("@1 f bogus=1 body here\n");
         assert!(bad.issues.iter().any(|i| i.code == "unknown-field" && i.level == "error"));
         assert_eq!(bad.records[0].body, "body here");
+    }
+
+    #[test]
+    fn ranking_parity_failed_invalid_exp_empty() {
+        let recs = parse("@1 f ev=failed !email Email failed claim\n@2 f exp=bogus !email Email bad expiry\n@3 g ev=verified !email Email gate\n@4 f ev=verified !email Email fact fact fact\n").records;
+        let hits = query(&recs, "email", &opts());
+        assert_eq!(hits.iter().map(|h| h.record.id.as_str()).collect::<Vec<_>>(), vec!["3", "4"]);
+        assert!(query(&recs, "", &opts()).is_empty());
     }
 }

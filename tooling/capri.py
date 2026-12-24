@@ -10,16 +10,16 @@ Kinds seen: n note, r rule, g goal/guidance, s state, t task/truth, p procedure,
 f fact, d decision, q question. Unknown kinds are warnings, not hard errors:
 the corpus is messy and the tool must degrade, not refuse.
 
-IMPORTANT — two profiles, one extension: this tool parses the LEGACY
-capri/3 generated-index profile above. The canonical format is capri/1
-(capri_sdk.py + sdk/*: g gate, s skill, t state, p pointer, ev=/exp=/src=/
-!triggers). Same letters, different meanings — never feed one profile to
-the other parser. capri_sdk.validate() rejects #capri/3 headers, and
-`migrate` below converts legacy capri/3 records to canonical capri/1.
+Canonical capri/1 is the format (g gate, s skill, t state, p pointer,
+ev=/exp=/src=/!triggers); this tool reads it via capri_sdk. Legacy
+capri/3 generated-index is DEPRECATED: rename such files to .capri3,
+or run `migrate` to convert to canonical capri/1. Same letters,
+different meanings — profiles are never mixed silently.
 """
 import argparse, collections, hashlib, json, math, os, re, sys
 from dataclasses import dataclass, field, asdict
 
+KINDS1 = {"r":"rule","g":"gate","s":"skill","t":"state","p":"procedure" if False else "pointer","f":"fact","d":"decision","q":"question"}
 KINDS = {"n":"note","r":"rule","g":"guidance","s":"state","t":"task","p":"procedure",
          "f":"fact","d":"decision","q":"question"}
 REC = re.compile(r"^@(\d+)\s+([A-Za-z])\s+(\d+):(\d+)(?:\s+(\S+))?\s*(.*)$")
@@ -61,10 +61,32 @@ class Doc:
     sources:list=field(default_factory=list); records:list=field(default_factory=list)
     other_lines:list=field(default_factory=list); raw:str=""
 
+def _is_capri1(text):
+    head=text[:2000]
+    return head.startswith("#capri/1") or bool(re.search(r"^@\S+ [a-z] (?:ev|exp|src|conf|supersedes|scope|tier)=",head,re.M)) or bool(re.search(r"^@\S+ [rgstp fdq] !",head,re.M))
+
 def parse(path, text=None):
     if text is None:
         with open(path, encoding="utf-8", errors="replace") as fh: text=fh.read()
     doc=Doc(path=path, raw=text)
+    if _is_capri1(text):
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+        import capri_sdk as sdk
+        doc.version="1"
+        doc.header=text.splitlines()[0] if text.startswith("#capri/1") else ""
+        m=re.search(r"src=(\S+)",doc.header); doc.generated_from=m.group(1) if m else ""
+        line_of={}
+        for i,line in enumerate(text.splitlines(),1):
+            mm=re.match(r"@(\S+)\s",line)
+            if mm: line_of.setdefault(mm.group(1),i)
+        for n,r in enumerate(sdk.parse(text)):
+            src_line=0
+            mm=re.search(r":(\d+)$",str(r.get("src","")))
+            if mm: src_line=int(mm.group(1))
+            rid=int(r["id"]) if str(r["id"]).isdigit() else n
+            flags=[r["ev"]] if r.get("ev") else []
+            doc.records.append(Record(rid,r["kind"],0,src_line,flags,r["body"],path,line_of.get(str(r["id"]),0)))
+        return doc
     for i,line in enumerate(text.splitlines(),1):
         if i==1 and line.startswith("#capri/"):
             doc.header=line; doc.version=line.split()[0].split("/",1)[1]
@@ -99,7 +121,7 @@ def collect(paths):
         if os.path.isdir(p):
             for root,dirs,names in os.walk(p):
                 dirs[:]=sorted(d for d in dirs if d not in {".git","__pycache__"})
-                files += [os.path.join(root,n) for n in sorted(names) if n.endswith(".capri")]
+                files += [os.path.join(root,n) for n in sorted(names) if n.endswith((".capri",".capri3"))]
         elif os.path.isfile(p): files.append(p)
         else: print(f"warning: no such path: {p}",file=sys.stderr)
     return files
@@ -108,6 +130,13 @@ def collect(paths):
 def validate(doc):
     """Return list of {level,code,line,message}. level: error|warning."""
     out=[]; add=lambda lv,code,ln,msg: out.append({"level":lv,"code":code,"line":ln,"message":msg,"path":doc.path})
+    if doc.version=="1":
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+        import capri_sdk as sdk
+        for e in sdk.validate(doc.raw): add("error","capri1",0,e)
+        return out
+    if doc.version=="3":
+        add("warning","deprecated-profile",1,"capri/3 deprecated: rename to .capri3 or migrate to capri/1")
     lines=doc.raw.splitlines()
     if not lines: add("error","empty-file",0,"file is empty"); return out
     if not doc.header: add("warning","missing-header",1,"no #capri/<ver> header")
@@ -193,6 +222,7 @@ class Index:
         return s,parts
     def search(self,query,k=10,kind=None,include_stale=True,stale_penalty=0.5,**kw):
         qt=tokens(query); exact=set(re.findall(r"@(\d+)",query))
+        if not qt and not exact: return []
         scored=[]
         for i,r in enumerate(self.records):
             if kind and r.kind!=kind: continue
@@ -224,6 +254,10 @@ def diff_docs(a,b):
             "unchanged":sum(1 for i in A.keys()&B.keys() if A[i].text==B[i].text)}
 
 def fmt_text(text,renumber=False):
+    if _is_capri1(text):
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+        import capri_sdk as sdk
+        return sdk.fmt(text)
     doc=parse("<fmt>",text); out=[]
     if doc.header: out.append(re.sub(r"\s+"," ",doc.header).strip())
     for s in doc.sources: out.append(f"F{s['idx']} {s['name']} {s['hash']}")
@@ -238,6 +272,11 @@ def fmt_text(text,renumber=False):
     return "\n".join(out)+"\n"
 
 def prune_text(text,drop_stale=False):
+    if _is_capri1(text):
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+        import capri_sdk as sdk
+        out,dropped=sdk.prune(text)
+        return out,[{"id":d,"why":"expired/failed/superseded","text":""} for d in dropped]
     doc=parse("<prune>",text); seen=set(); kept=[]; dropped=[]
     for r in doc.records:
         h=hashlib.sha1(r.text.lower().encode()).hexdigest()

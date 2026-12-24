@@ -113,3 +113,10 @@ func TestConformanceAliasesUnknown(t *testing.T) {
 	for _, i := range bad.Issues { if i.Code == "unknown-field" && i.Level == "error" { found = true } }
 	if !found || bad.Records[0].Body != "body here" { t.Fatalf("unknown field %+v", bad) }
 }
+
+func TestRankingParityFailedInvalidExpEmpty(t *testing.T) {
+	recs := Parse("@1 f ev=failed !email Email failed claim\n@2 f exp=bogus !email Email bad expiry\n@3 g ev=verified !email Email gate\n@4 f ev=verified !email Email fact fact fact\n").Records
+	hits := Query(recs, "email", QueryOpts{Today: "2026-12-24"})
+	if len(hits) != 2 || hits[0].Record.ID != "3" || hits[1].Record.ID != "4" { t.Fatalf("ranking %+v", hits) }
+	if len(Query(recs, "", QueryOpts{Today: "2026-12-24"})) != 0 { t.Fatal("empty query must return no hits") }
+}

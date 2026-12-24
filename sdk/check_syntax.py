@@ -101,7 +101,8 @@ def main() -> int:
         (core["2"]["tier"], core["3"]["tier"]) == ("hot", "cold"),
         (run["2"].tier, run["3"].tier) == ("hot", "cold"),
         bool(_core.validate("@1 f bogus=1 body here\n")),
-        _core.query(_core.parse(fixture), "email")[0]["kind"] == "g",
+        [r["id"] for r in _core.query(_core.parse(fixture), "email", top=9)] == expected["ranking_email"],
+        [r["id"] for r in _Capri.from_text(fixture).retrieve("email", k=9)] == expected["ranking_email"],
     ]
     tsrun = _sp.run(["node", "-e",
         "import('./ts/capri.ts').then(async m=>{const fs=await import('fs');"

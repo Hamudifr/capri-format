@@ -334,12 +334,14 @@ class Capri:
                 continue
             if not include_superseded and r.id in self.superseded_by:
                 continue
+            if r.ev == "failed":
+                continue
             if not include_expired and r.exp:
                 try:
                     if date.fromisoformat(r.exp) < today:
                         continue
                 except ValueError:
-                    pass
+                    continue  # invalid expiry fails closed
             toks, score = docs[r.id], 0.0
             for t in q:
                 tf = toks.count(t)
@@ -355,7 +357,7 @@ class Capri:
             scored.append((score, r))
         # budget packing: value density first, then present by score
         picked, used = [], 0
-        for score, r in sorted(scored, key=lambda x: x[0] / max(x[1].cost, 1), reverse=True):
+        for score, r in sorted(scored, key=lambda x: (x[1].kind != "g", -x[0] / max(x[1].cost, 1))):
             if len(picked) >= k:
                 break
             if used + r.cost > budget and picked:
@@ -363,7 +365,7 @@ class Capri:
             if used + r.cost > budget and not picked and budget < r.cost:
                 continue  # nothing fits honestly; do not silently overflow
             picked.append((score, r)); used += r.cost
-        picked.sort(key=lambda x: x[0], reverse=True)
+        picked.sort(key=lambda x: (x[1].kind != "g", -x[0]))
         out = [{"id": r.id, "kind": r.kind, "body": r.body, "ev": r.ev, "trust": r.trust,
                 "scope": r.scope, "tier": r.tier, "cost": r.cost,
                 "score": round(s, 4)} for s, r in picked]

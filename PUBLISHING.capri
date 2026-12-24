@@ -1,0 +1,6 @@
+@1 g ev=verified !publish,registry,account Publishing needs the account owner: PyPI capri-format, npm capri-format, crates.io capri — prepare only, never publish from agent sessions
+@2 r ev=verified !pypi,python Python: pyproject.toml ready; owner runs python -m build and twine upload with own PyPI account/token
+@3 r ev=verified !npm,typescript npm: sdk/ts/package.json ready (private true until owner flips it); owner runs npm publish with own account
+@4 r ev=verified !crates,rust crates.io: sdk/rust/Cargo.toml ready; owner runs cargo publish with own account
+@5 r ev=verified !go,module Go: module github.com/Hamudifr/capri-format/sdk/go; tagging a release is the publish step
+@6 q ev=unverified !names,registry Confirm package names are free on each registry before first publish

@@ -1,1 +1,15 @@
-{"exports":"./capri.ts","license":"MIT","name":"capri-micro-sdk","private":true,"scripts":{"test":"node test.ts"},"type":"module","version":"0.1.0"}
+{
+ "exports": "./capri.ts",
+ "license": "MIT",
+ "name": "capri-format",
+ "private": true,
+ "scripts": {
+  "test": "node test.ts"
+ },
+ "type": "module",
+ "version": "0.1.0",
+ "description": "Micro-SDK for .capri/1 records",
+ "files": [
+  "capri.ts"
+ ]
+}

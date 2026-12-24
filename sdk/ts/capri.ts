@@ -148,7 +148,8 @@ export function query(records: CapriRecord[], q: string, opts: QueryOpts = {}):
     if (TIERS[r.tier] > TIERS[opts.maxTier ?? "cold"]) continue;
     if (opts.scope && !(r.scope === opts.scope || r.scope.startsWith(opts.scope.replace(/\/$/, "") + "/") || r.scope === "global")) continue;
     if (!opts.includeSuperseded && superseded.has(r.id)) continue;
-    if (r.exp && /^\d{4}-\d{2}-\d{2}$/.test(r.exp) && r.exp < today) continue;
+    if (r.ev === "failed") continue;
+    if (r.exp && (!/^\d{4}-\d{2}-\d{2}$/.test(r.exp) || r.exp < today)) continue;
     const toks = docs.get(r.id) ?? []; let score = 0;
     for (const t of qt) {
       const tf = toks.filter((x) => x === t).length;
@@ -161,11 +162,11 @@ export function query(records: CapriRecord[], q: string, opts: QueryOpts = {}):
     scored.push({ score, r });
   }
   const picked: typeof scored = []; let used = 0;
-  for (const s of [...scored].sort((a, b) => b.score / b.r.cost - a.score / a.r.cost)) {
+  for (const s of [...scored].sort((a, b) => Number(a.r.kind !== "g") - Number(b.r.kind !== "g") || b.score / b.r.cost - a.score / a.r.cost)) {
     if (picked.length >= k) break;
     if (used + s.r.cost > budget) continue;
     picked.push(s); used += s.r.cost;
   }
-  return picked.sort((a, b) => b.score - a.score)
+  return picked.sort((a, b) => Number(a.r.kind !== "g") - Number(b.r.kind !== "g") || b.score - a.score)
     .map(({ score, r }) => ({ ...r, score: Math.round(score * 1e4) / 1e4 }));
 }

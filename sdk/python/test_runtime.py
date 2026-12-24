@@ -115,6 +115,10 @@ class TestRuntime(unittest.TestCase):
         bad=Capri.from_text("@1 f bogus=1 body here\n")
         self.assertTrue(any(i["code"]=="unknown-field" and i["level"]=="error" for i in bad.parse_issues))
         self.assertNotIn("bogus=1",bad.records[0].body)
+        self.assertEqual([r["id"] for r in c.retrieve("email",k=9)],["1","2","3"])
+        q=Capri.from_text("@1 f ev=failed !email Email failed claim\n@2 f exp=bogus !email Email bad expiry\n@3 g ev=verified !email Email gate\n")
+        self.assertEqual([r["id"] for r in q.retrieve("email")],["3"])
+        self.assertEqual(q.retrieve(""),[])
 
 if __name__ == "__main__":
     unittest.main()
