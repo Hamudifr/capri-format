@@ -4,7 +4,7 @@
 # CAPRI_REF=<tag-or-commit>. Set CAPRI_SHA256=<hex> to verify the download
 # against a checksum you obtained from the release page.
 set -eu
-REF="${CAPRI_REF:-v0.1.0}"
+REF="${CAPRI_REF:-v0.1.1}"
 DEST="${CAPRI_HOME:-$HOME/.local/bin}"
 mkdir -p "$DEST"
 curl -fsSL "https://raw.githubusercontent.com/Hamudifr/capri-format/${REF}/capri_sdk.py" -o "$DEST/capri_sdk.py"

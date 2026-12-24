@@ -12,9 +12,9 @@ trigger-indexed records an agent can query in small slices.
 **Install (one command, no dependencies):**
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Hamudifr/capri-format/v0.1.0/install.sh | sh
-# pinned to the v0.1.0 tag (never mutable main); CAPRI_SHA256=<hex> verifies
-# or: pip install git+https://github.com/Hamudifr/capri-format@v0.1.0
+curl -fsSL https://raw.githubusercontent.com/Hamudifr/capri-format/v0.1.1/install.sh | sh
+# pinned to the v0.1.1 tag (never mutable main); CAPRI_SHA256=<hex> verifies
+# or: pip install git+https://github.com/Hamudifr/capri-format@v0.1.1
 ```
 
 **MCP quickstart** — three tools only (`capri_query`, `capri_validate`,
