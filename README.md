@@ -41,4 +41,4 @@ python3 capri_sdk.py selftest
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+All rights reserved — no license is granted to use, copy, modify, or distribute. See [LICENSE](LICENSE).
