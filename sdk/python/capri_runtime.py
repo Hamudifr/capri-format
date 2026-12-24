@@ -24,6 +24,13 @@ _ALIAS = {"sup": "supersedes", "conf": "trust", "review": "rev"}
 _TIER_ALIAS = {"L1": "hot", "L2": "warm", "L3": "warm", "L4": "cold"}
 
 
+def _valid_date(s) -> bool:
+    try:
+        return bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}", s or "")) and bool(date.fromisoformat(s))
+    except ValueError:
+        return False
+
+
 def _tokens(s: str) -> list[str]:
     return _TOKEN.findall(s.lower())
 
@@ -57,7 +64,15 @@ class Record:
             if req not in known:
                 raise ValueError(f"record missing {req}")
         r = cls(**known)
-        r.trust, r.cost = float(r.trust), int(r.cost or len(r.body) + 24)
+        if r.trust is None:
+            raise ValueError("trust must be a number, not None")
+        try:
+            r.trust = float(r.trust)
+        except (TypeError, ValueError):
+            raise ValueError(f"trust must be a number, got {r.trust!r}") from None
+        # explicit cost=0 is preserved (validate flags it); only a missing
+        # cost gets the len(body)+24 estimate
+        r.cost = int(r.cost) if "cost" in known and r.cost is not None else len(r.body) + 24
         r.supersedes, r.triggers = list(r.supersedes or []), list(r.triggers or [])
         return r
 
@@ -68,6 +83,7 @@ class Record:
         p += [f"conf={self.trust:g}", f"scope={self.scope}"]
         if self.supersedes: p.append("supersedes=" + ",".join(self.supersedes))
         p.append(f"tier={self.tier}")
+        if self.cost: p.append(f"cost={self.cost}")
         if self.triggers: p.append("!" + ",".join(self.triggers))
         return " ".join(p) + " " + self.body
 
@@ -382,7 +398,7 @@ class Capri:
                 days = (date.fromisoformat(r.exp) - today).days
                 fresh = 0.2 if days < 0 else min(1.0, 0.5 + days / 365)
             except ValueError:
-                fresh = 0.3
+                fresh = 0.0  # invalid expiry fails closed, as in retrieve/validate
         superseded = r.id in self.superseded_by
         score = EVIDENCE.get(r.ev, 0.4) * (0.4 + 0.6 * r.trust) * fresh
         if superseded:
@@ -391,6 +407,7 @@ class Capri:
                  else "weak" if score >= 0.25 else "do-not-rely")
         return {"id": r.id, "score": round(score, 4), "grade": grade,
                 "factors": {"evidence": r.ev, "trust": r.trust, "freshness": round(fresh, 3),
+                            "exp_valid": (not r.exp) or _valid_date(r.exp),
                             "superseded_by": self.superseded_by.get(r.id, []),
                             "scope": r.scope, "tier": r.tier}}
 
@@ -432,7 +449,8 @@ class Capri:
         for rid in sorted(mine & theirs):
             a, b = self.by_id[rid], o.by_id[rid]
             diff = {f: [getattr(a, f), getattr(b, f)]
-                    for f in ("kind", "ev", "trust", "scope", "tier", "body", "exp")
+                    for f in ("kind", "ev", "trust", "scope", "tier", "body", "exp",
+                              "src", "supersedes", "triggers", "cost")
                     if getattr(a, f) != getattr(b, f)}
             if diff:
                 changed.append({"id": rid, "diff": diff})
@@ -445,8 +463,12 @@ class Capri:
         r = Record.from_dict(candidate)
         issues = validate_records(self.records + [r])
         mine = [i for i in issues if i["id"] == r.id]
-        return {"record": r.to_dict(), "line": r.render(), "issues": mine,
-                "acceptable": not any(i["level"] == "error" for i in mine)}
+        # file-level issues (no record id, e.g. supersedes cycle) also count:
+        # a candidate that breaks the file is not acceptable
+        file_level = [i for i in issues if not i["id"]]
+        all_issues = mine + file_level
+        return {"record": r.to_dict(), "line": r.render(), "issues": all_issues,
+                "acceptable": not any(i["level"] == "error" for i in all_issues)}
 
     def review(self, proposal: dict) -> dict:
         """Review a propose() result (or raw candidate dict)."""

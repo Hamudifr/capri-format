@@ -120,5 +120,33 @@ class TestRuntime(unittest.TestCase):
         self.assertEqual([r["id"] for r in q.retrieve("email")],["3"])
         self.assertEqual(q.retrieve(""),[])
 
+class Pass4Regressions(unittest.TestCase):
+    def test_from_dict_cost0_and_trust_none(self):
+        from capri_runtime import Record
+        self.assertEqual(Record.from_dict({"id":"1","kind":"f","body":"x","cost":0}).cost,0)
+        with self.assertRaises(ValueError):
+            Record.from_dict({"id":"1","kind":"f","body":"x","trust":None})
+    def test_invalid_exp_consistent(self):
+        c=Capri.from_text("@1 f exp=bogus !email Email claim here\n")
+        self.assertEqual(c.retrieve("email"),[])
+        a=c.assess("1"); self.assertEqual(a["factors"]["freshness"],0.0)
+        self.assertFalse(a["factors"]["exp_valid"])
+        self.assertFalse(c.validate()["ok"])
+    def test_compare_fields_and_export_roundtrip(self):
+        a=Capri.from_text("@1 r ev=verified src=a:1 !email Never send email\n")
+        b=Capri.from_text("@1 r ev=verified src=a:2 !send Never send email\n")
+        d=a.compare(b)["changed"][0]["diff"]
+        self.assertIn("src",d); self.assertIn("triggers",d)
+        import sys, os
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__),"..",".."))
+        import capri_sdk as sdk
+        out=a.export("capri")
+        self.assertEqual(sdk.validate(out),[])
+        self.assertEqual(sdk.parse(out)[0]["triggers"],["email"])
+    def test_propose_file_level_issues(self):
+        c=Capri.from_text("@a f supersedes=b alpha body\n@b f beta body\n")
+        p=c.propose({"id":"b","kind":"f","body":"beta body v2","supersedes":["a"]})
+        self.assertFalse(p["acceptable"])  # supersedes cycle is file-level
+
 if __name__ == "__main__":
     unittest.main()

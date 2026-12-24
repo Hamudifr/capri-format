@@ -543,7 +543,10 @@ class TestRetention(unittest.TestCase):
         plan = retention_plan(items, budget_bytes=500)
         self.assertEqual(plan["decisions"]["valuable_cold"], "archive")
         self.assertEqual(plan["decisions"]["huge_cold"], "compact_then_archive")
-        self.assertGreater(plan["monthly_saving"], 0)
+        # archived bytes are NOT freed: no deletions => no saving claimed
+        self.assertEqual(plan["freed_bytes"], 0)
+        self.assertEqual(plan["archived_bytes"], 5_002_000)
+        self.assertEqual(plan["monthly_saving"], 0)
 
     def test_legal_hold_and_sole_provenance_protected(self):
         items = [RetentionItem("lh", 100, 999, legal_hold=True),
@@ -571,6 +574,10 @@ class TestFailureTaxonomy(unittest.TestCase):
         for msg, expected in cases.items():
             with self.subTest(msg=msg):
                 self.assertEqual(classify_failure(msg)["category"], expected)
+
+    def test_secret_word_alone_not_leak(self):
+        self.assertNotEqual(classify_failure("secret scanning enabled")["category"], "secret_leak")
+        self.assertEqual(classify_failure("api key leaked in commit")["category"], "secret_leak")
 
     def test_429_is_hard_stop_not_retry(self):
         out = classify_failure("429 too many requests")

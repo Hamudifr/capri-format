@@ -120,12 +120,22 @@ pub fn parse(text: &str) -> Parsed {
         if s.is_empty() {
             continue;
         } else if s == "===verbatim===" {
-            let mut block = Vec::new();
-            while i < lines.len() && lines[i].trim() != "===end===" {
-                block.push(lines[i]);
+            let mut block: Vec<String> = Vec::new();
+            let mut terminated = false;
+            while i < lines.len() {
+                let t = lines[i].trim();
+                if t == "===end===" { terminated = true; i += 1; break; }
+                // \===end=== escape: strip exactly one backslash (as Python)
+                if t.starts_with('\\') && t.trim_start_matches('\\') == "===end===" {
+                    block.push(lines[i].replacen('\\', "", 1));
+                } else {
+                    block.push(lines[i].to_string());
+                }
                 i += 1;
             }
-            i += 1; // skip ===end=== (or EOF)
+            if !terminated {
+                out.issues.push(issue("error", "verbatim", "unterminated verbatim block".into(), None, ln));
+            }
             out.verbatim.push(block.join("\n"));
         } else if s.starts_with("#capri/") || s.starts_with("#defaults") {
             defaults = s.split_whitespace().skip(1)
@@ -175,7 +185,7 @@ fn json_escape(s: &str) -> String {
     for c in s.chars() {
         match c {
             '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
+            '\\' => out.push_str("\\"),
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
             '\t' => out.push_str("\\t"),
@@ -629,6 +639,15 @@ mod tests {
         let bad = parse("@1 f bogus=1 body here\n");
         assert!(bad.issues.iter().any(|i| i.code == "unknown-field" && i.level == "error"));
         assert_eq!(bad.records[0].body, "body here");
+    }
+
+    #[test]
+    fn verbatim_unterminated_and_escape() {
+        let p = parse("===verbatim===\nnever closed\n");
+        assert!(p.issues.iter().any(|i| i.code == "verbatim" && i.level == "error"));
+        let p = parse("===verbatim===\n\\\\===end===\nreal\n===end===\n");
+        assert!(p.issues.is_empty(), "{:?}", p.issues);
+        assert_eq!(p.verbatim, vec!["\\===end===\nreal"]);
     }
 
     #[test]

@@ -184,4 +184,28 @@ class MigrateLegacyProfile(unittest.TestCase):
         finally:
             os.unlink(path)
 
+class Pass4Regressions(unittest.TestCase):
+    H="#capri/3 generated-from x\nF0 x aabbccdd\n"
+    def test_flag_words_in_prose_not_stolen(self):
+        for body in ("closed loop analysis for retiring nodes","verified rollout plan here",
+                     "open questions remain for later","current state of the index"):
+            r=C.parse("x",self.H+f"@5 t 0:3 {body}\n").records[0]
+            self.assertEqual((r.flags,r.text),([],body))
+        r=C.parse("x",self.H+"@5 t 0:3 verified Merge only when green\n").records[0]
+        self.assertEqual(r.flags,["verified"])  # legacy generated form
+        r=C.parse("x",self.H+"@5 t 0:3 [verified,stale] merge only\n").records[0]
+        self.assertEqual(r.flags,["verified","stale"]); self.assertTrue(r.stale)
+    def test_continuations_stay_attached(self):
+        s=self.H+"@1 n 0:1 first record here\n| cont one |\n@2 n 0:2 first record here\n| cont two |\n"
+        out=C.fmt_text(s)
+        self.assertLess(out.index("| cont one |"),out.index("@2"))
+        new,dropped=C.prune_text(s)
+        self.assertIn("| cont one |",new); self.assertNotIn("| cont two |",new)
+        self.assertEqual(C.fmt_text(out),out)
+    def test_diff_kind_only_not_unchanged(self):
+        a=C.parse("a",self.H+"@1 n 0:1 same text here\n@2 n 0:2 other text here\n")
+        b=C.parse("b",self.H+"@1 r 0:1 same text here\n@2 n 0:2 other text here\n")
+        d=C.diff_docs(a,b)
+        self.assertEqual([c["id"] for c in d["changed"]],[1]); self.assertEqual(d["unchanged"],1)
+
 if __name__=="__main__": unittest.main()

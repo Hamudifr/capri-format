@@ -23,9 +23,14 @@ KINDS1 = {"r":"rule","g":"gate","s":"skill","t":"state","p":"procedure" if False
 KINDS = {"n":"note","r":"rule","g":"guidance","s":"state","t":"task","p":"procedure",
          "f":"fact","d":"decision","q":"question"}
 REC = re.compile(r"^@(\d+)\s+([A-Za-z])\s+(\d+):(\d+)(?:\s+(\S+))?\s*(.*)$")
-# flags are short lowercase tokens before text; heuristic: known flag words only
-FLAGS = {"veri","verified","stale","hist","historical","superseded","current","open",
-         "closed","blocked","waived","inferred","reported","unverified","failed"}
+# Flags are explicit: [verified,stale] right after <file-idx>:<src-line>.
+# Bare legacy flag words are honoured ONLY when the following text does not
+# start lowercase (generated indexes emit "verified Merge only..."), so prose
+# starting with a flag word ("verified rollout plan", "closed loop analysis")
+# is never stolen from the text. Common topic words (open/closed/current/
+# blocked) are never flags. x<YYYY-MM-DD> is an unambiguous expiry flag.
+FLAGS = {"veri","verified","stale","hist","historical","superseded",
+         "waived","inferred","reported","unverified","failed"}
 TOKEN = re.compile(r"[a-z0-9]+(?:[._/-][a-z0-9]+)*")
 STOP = set("the a an and or of to in is are for on with as by at from this that it be".split())
 # bare "frozen/closed/stale" are topics too often (e.g. "Notion frozen" is a
@@ -47,6 +52,7 @@ def est_tokens(text): return max(1, round(len(text)/4))
 class Record:
     id:int; kind:str; file_idx:int; src_line:int; flags:list; text:str
     path:str=""; line_no:int=0
+    continuations:list=field(default_factory=list)
     @property
     def key(self): return f"{self.path}@{self.id}"
     @property
@@ -100,18 +106,25 @@ def parse(path, text=None):
         if m:
             rest=m.group(6) or ""; flags=[]
             first=m.group(5)
-            if first and first in FLAGS:
+            if first and re.fullmatch(r"\[[a-z0-9,\-]+\]",first):
+                flags=[f for f in first[1:-1].split(",") if f]
+            elif first and re.fullmatch(r"x\d{4}-\d{2}-\d{2}",first):
                 flags.append(first)
+            elif first and first in FLAGS and rest and not rest[0].islower():
+                flags.append(first)
+                # peel further bare flags only before non-lowercase text
+                while True:
+                    w=rest.split(None,1)
+                    if len(w)==2 and w[0] in FLAGS and not w[1][0].islower():
+                        flags.append(w[0]); rest=w[1]
+                    else: break
             elif first:
                 rest=(first+" "+rest).strip()
-            # peel further leading flag words
-            while True:
-                w=rest.split(None,1)
-                if len(w)==2 and w[0] in FLAGS: flags.append(w[0]); rest=w[1]
-                else: break
             doc.records.append(Record(int(m.group(1)),m.group(2),int(m.group(3)),
                                       int(m.group(4)),flags,rest.strip(),path,i))
             continue
+        if line.startswith("|") and doc.records:
+            doc.records[-1].continuations.append(line.rstrip()); continue
         if line.strip(): doc.other_lines.append((i,line))
     return doc
 
@@ -250,8 +263,13 @@ def diff_docs(a,b):
             "changed":[{"id":i,"before":A[i].text,"after":B[i].text,
                         "kind":[A[i].kind,B[i].kind]}
                        for i in sorted(A.keys()&B.keys())
-                       if A[i].text!=B[i].text or A[i].kind!=B[i].kind],
-            "unchanged":sum(1 for i in A.keys()&B.keys() if A[i].text==B[i].text)}
+                       if A[i].text!=B[i].text or A[i].kind!=B[i].kind
+                       or A[i].flags!=B[i].flags
+                       or A[i].continuations!=B[i].continuations],
+            "unchanged":sum(1 for i in A.keys()&B.keys()
+                            if A[i].text==B[i].text and A[i].kind==B[i].kind
+                            and A[i].flags==B[i].flags
+                            and A[i].continuations==B[i].continuations)}
 
 def fmt_text(text,renumber=False):
     if _is_capri1(text):
@@ -261,13 +279,11 @@ def fmt_text(text,renumber=False):
     doc=parse("<fmt>",text); out=[]
     if doc.header: out.append(re.sub(r"\s+"," ",doc.header).strip())
     for s in doc.sources: out.append(f"F{s['idx']} {s['name']} {s['hash']}")
-    # preserve other lines in place is complex; records then continuations is the
-    # canonical generated shape. Continuations keep relative order after records
-    # only when renumbering/formatting a generated file (documented in README).
     for n,r in enumerate(doc.records):
         rid=n if renumber else r.id
-        flags=(" "+" ".join(r.flags)) if r.flags else ""
+        flags=(" ["+",".join(r.flags)+"]") if r.flags else ""
         out.append(f"@{rid} {r.kind} {r.file_idx}:{r.src_line}{flags} {r.text}".rstrip())
+        out.extend(r.continuations)  # stay attached to their record
     for _,line in doc.other_lines: out.append(line.rstrip())
     return "\n".join(out)+"\n"
 
@@ -289,9 +305,10 @@ def prune_text(text,drop_stale=False):
     lines=[]
     if doc.header: lines.append(doc.header)
     lines+=[f"F{s['idx']} {s['name']} {s['hash']}" for s in doc.sources]
-    for r in kept:
-        flags=(" "+" ".join(r.flags)) if r.flags else ""
+    for r in kept:  # dropped records take their continuations with them
+        flags=(" ["+",".join(r.flags)+"]") if r.flags else ""
         lines.append(f"@{r.id} {r.kind} {r.file_idx}:{r.src_line}{flags} {r.text}".rstrip())
+        lines.extend(r.continuations)
     lines+=[l for _,l in doc.other_lines]
     return "\n".join(lines)+"\n",dropped
 
@@ -335,7 +352,8 @@ def migrate_text(text):
     out = "\n".join(lines)
     if out:
         out += "\n"
-    cont = [ln for _, ln in doc.other_lines if ln.startswith("|")]
+    cont = [ln for r in doc.records for ln in r.continuations] + \
+           [ln for _, ln in doc.other_lines if ln.startswith("|")]
     if cont:
         out += "===verbatim===\n" + "\n".join(cont) + "\n===end===\n"
     return out

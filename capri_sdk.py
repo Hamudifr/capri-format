@@ -70,9 +70,11 @@ def _parse(text):
             errs.append(f"unsupported format version: {ln.split()[0]} "
                         f"(this SDK reads capri/1; migrate legacy profiles first)")
             continue
+        if not ln.strip() or ln.startswith("#"):
+            continue  # blank lines and comments are the only non-record lines
         m=REC.match(ln)
         if not m:
-            if ln.startswith("@"): errs.append(f"malformed record line: {ln[:40]}")
+            errs.append(f"unparsed line: {ln[:40]}")
             continue
         if len(recs)>=MAX_RECORDS: raise ValueError(f"too many records > {MAX_RECORDS}")
         rest=m.group(3); meta={}; seen=set(); pos=0
@@ -129,6 +131,7 @@ def validate(text, today=None, strict=False):
     try: recs,_,errs=_parse(text)
     except ValueError as e: return [str(e)]
     errs=list(errs); seen=set(); bodies={}
+    if not recs: errs.append("no records")
     for r in recs:
         if r["id"] in seen: errs.append(f"dupe id {r['id']}")
         seen.add(r["id"])
@@ -663,6 +666,9 @@ def selftest():
     assert parse(fmt(_fx))[1].get("neg")==["spam"]
     assert verbatim(fmt(c))==md and fmt(fmt(c))==fmt(c)  # verbatim survives fmt
     assert validate("#capri/3 generated-from x.md\n@0 n 0:1 hi\n")  # legacy profile rejected, not misread
+    assert validate("just some garbage text") and validate("") and validate("# only a comment\n")
+    assert validate("@1 r body ok here\ngarbage line\n")  # garbage after records flagged
+    assert validate("# comment\n\n@1 r body ok here\n")==[]
     _pt,_pd=prune("@1 f exp=2020-01-01 Old fact here\n@2 f New fact here\n",today="2026-01-01"); assert _pd==["1"] and "@2" in _pt
     # prune regression: kept records retain all metadata
     _pt,_pd=prune("@1 r ev=verified src=doc:1 !email Never send email\n@2 f ev=failed !x Bad claim here\n@3 f exp=2020-01-01 !y Old claim here\n",today="2026-01-01")

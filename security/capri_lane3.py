@@ -52,7 +52,7 @@ _SECRET_PATTERNS: list[tuple[str, re.Pattern, str]] = [
     ("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"), "high"),
     ("bearer_token", re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._\-]{16,}"), "high"),
     ("credential_assignment", re.compile(
-        r"(?i)\b(?:api[_-]?key|secret|password|passwd|access[_-]?token|auth[_-]?token)\s*[:=]\s*['\"]?[^\s'\"]{8,}"), "high"),
+        r"(?i)\b(?:api[_ -]?key|secret|password|passwd|access[_-]?token|auth[_-]?token)\s*[:=]\s*['\"]?[^\s'\"]{8,}"), "high"),
     ("url_credentials", re.compile(r"\b[a-z][a-z0-9+.-]*://[^\s/:@]+:[^\s/@]{4,}@"), "high"),
 ]
 
@@ -1169,13 +1169,18 @@ def retention_plan(items: list[RetentionItem], budget_bytes: int,
         else:
             decisions[item.id] = "delete"
     total = sum(i.size_bytes for i in items)
-    freed = total - used
+    # Only deleted bytes are freed. Archived/compacted bytes still exist
+    # (cheaper tier, not zero) — counting them as freed overstates savings.
+    deleted = sum(i.size_bytes for i in items if decisions[i.id] == "delete")
+    archived = sum(i.size_bytes for i in items
+                   if decisions[i.id] in ("archive", "compact_then_archive"))
     return {
         "decisions": decisions,
         "kept_bytes": used, "budget_bytes": budget_bytes,
         "over_budget": used > budget_bytes,
-        "freed_bytes": freed,
-        "monthly_saving": round(freed / 1e9 * cost_per_gb_month, 6),
+        "freed_bytes": deleted,
+        "archived_bytes": archived,
+        "monthly_saving": round(deleted / 1e9 * cost_per_gb_month, 6),
         "kept_value": round(sum(i.value() for i in keep), 4),
         "total_value": round(sum(i.value() for i in items), 4),
     }
@@ -1183,7 +1188,7 @@ def retention_plan(items: list[RetentionItem], budget_bytes: int,
 # ---------------------------------------------------------------- failures
 _FAILURE_RULES: list[tuple[str, re.Pattern, bool, str, str]] = [
     # category, pattern, retryable, severity, recommended action
-    ("secret_leak", re.compile(r"(?i)secret|credential leak|private key exposed"), False, "critical", "revoke_and_rotate_immediately"),
+    ("secret_leak", re.compile(r"(?i)secret (leak|leaked|exposed|compromised|in (the )?(repo|log|commit))|credential leak|private key exposed|(leaked|exposed|compromised) (api[_ -]?key|token|password|credential|secret)|(api[_ -]?key|token|password|credential|secret)s? (leaked|exposed|compromised)"), False, "critical", "revoke_and_rotate_immediately"),
     ("poisoning", re.compile(r"(?i)poison|injection attempt|quarantin"), False, "high", "quarantine_source_and_review"),
     ("rate_limit", re.compile(r"(?i)\b429\b|rate.?limit|too many requests"), False, "medium", "stop_all_calls_until_resumed"),
     ("auth", re.compile(r"(?i)\b401\b|unauthorized|invalid token|token expired"), False, "high", "reauthenticate"),
