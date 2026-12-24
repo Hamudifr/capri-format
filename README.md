@@ -83,10 +83,12 @@ JSON. Demo: `python3 demos/demo_convert.py`.
 
 </details>
 
-> **Live demo:** open [docs/index.html](docs/index.html) for an interactive
-> page — type a query, watch the slice come back with a token meter, tap
-> a record to see its anatomy, plant an error and watch validation
-> catch it.
+> **Live demo:** open [docs/index.html](docs/index.html) — the records
+> drift like shards and notice your pointer. Catch a slice with a query,
+> time-travel until records expire, tap one to see its anatomy, plant an
+> error and watch validation glitch-block it.
+
+<img src="assets/lifecycle.svg" alt="A record is born with evidence, surfaces on trigger, then expires instead of going silently stale" width="100%">
 
 ## Anatomy of a record
 
