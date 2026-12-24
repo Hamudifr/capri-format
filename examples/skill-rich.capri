@@ -1,0 +1,7 @@
+#capri/1 example: a skill with conditions, failure modes, outcomes, version
+@1 s ev=verified src=skills/optimize.md exp=2027-06-01 !optimize,iterate,stop Skill optimize-loop v3: freeze metric and baseline before iterating; supersedes v2
+@2 g ev=verified src=skills/optimize.md !optimize,claim Never claim improvement without a measured baseline and denominator
+@3 r ev=verified !optimize,when,fire Fire when: repeated measured iterations exist. Do not fire for one-off changes or unmeasured taste calls
+@4 r ev=reported !optimize,failure,antipattern Failure modes: noise-chasing, overfitting the benchmark, claimed values counted as measured
+@5 f ev=reported exp=2027-03-01 !optimize,outcome,regret Outcomes: regret signal downgrades evidence on wrong-in-practice; success never auto-upgrades
+@6 p ev=reported !optimize,review,cadence Review cadence: re-verify triggers and outcomes monthly or after 20 uses, whichever first

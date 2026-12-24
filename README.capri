@@ -1,4 +1,4 @@
-#capri/1 src=README.md eol=1 sha=0c0c5e1ca733
+#capri/1 src=README.md eol=1 sha=db67d4fc3fe3
 @1 f !- ^0
 @2 f ^2
 @3 f ^4
@@ -165,85 +165,99 @@
 @164 f ^332
 @165 f ^333
 @166 f ^334
-@167 f ^335
-@168 f ^336
-@169 f ^337
-@170 f ^338
-@171 r ^339
-@172 f ^340
-@173 f ^341
-@174 f ^343
-@175 f !faq ^348
-@176 f ^350
-@177 f ^351
-@178 f ^356
-@179 r ^358
-@180 f ^359
-@181 f ^360
-@182 f ^365
-@183 f ^367
-@184 f ^368
-@185 f ^373
-@186 f ^375
-@187 f ^376
-@188 f ^381
-@189 f ^383
-@190 f ^384
-@191 f ^389
-@192 f ^391
-@193 f ^395
-@194 f !honest,limits ^399
-@195 g ^400
-@196 f ^401
-@197 f ^402
-@198 f ^403
-@199 f ^404
-@200 f ^405
-@201 f ^406
-@202 g ^407
-@203 f ^408
-@204 f ^409
-@205 f ^410
-@206 f ^411
-@207 f ^412
-@208 g ^413
-@209 f ^414
-@210 f ^415
-@211 f ^416
-@212 f ^417
-@213 f ^418
-@214 f !repository,contents ^422
+@167 g ^335
+@168 f ^337
+@169 f ^338
+@170 g ^339
+@171 g ^340
+@172 f ^341
+@173 f ^343
+@174 f ^344
+@175 f ^345
+@176 f ^346
+@177 f ^348
+@178 f ^350
+@179 f ^351
+@180 f ^352
+@181 f ^353
+@182 f ^354
+@183 f ^355
+@184 f ^356
+@185 r ^357
+@186 f ^358
+@187 f ^359
+@188 f ^361
+@189 f !faq ^366
+@190 f ^368
+@191 f ^369
+@192 f ^374
+@193 r ^376
+@194 f ^377
+@195 f ^378
+@196 f ^383
+@197 f ^385
+@198 f ^386
+@199 f ^391
+@200 f ^393
+@201 f ^394
+@202 f ^399
+@203 f ^401
+@204 f ^402
+@205 f ^407
+@206 f ^409
+@207 f ^413
+@208 f !honest,limits ^417
+@209 g ^418
+@210 f ^419
+@211 f ^420
+@212 f ^421
+@213 f ^422
+@214 f ^423
 @215 f ^424
-@216 f ^425
+@216 g ^425
 @217 f ^426
 @218 f ^427
 @219 f ^428
 @220 f ^429
 @221 f ^430
-@222 f ^431
+@222 g ^431
 @223 f ^432
 @224 f ^433
 @225 f ^434
 @226 f ^435
 @227 f ^436
-@228 f ^437
-@229 f ^438
-@230 f ^439
-@231 f !license ^443
-@232 f !repository,format ^447
-@233 f ^448
-@234 f ^449
-@235 f ^450
-@236 f ^451
-@237 f ^452
-@238 f ^453
-@239 f !more,inside ^456
-@240 f ^457
-@241 f ^458
-@242 f ^459
-@243 f ^460
-@244 f ^461
-@245 f ^462
+@228 f !repository,contents ^440
+@229 f ^442
+@230 f ^443
+@231 f ^444
+@232 f ^445
+@233 f ^446
+@234 f ^447
+@235 f ^448
+@236 f ^449
+@237 f ^450
+@238 f ^451
+@239 f ^452
+@240 f ^453
+@241 f ^454
+@242 f ^455
+@243 f ^456
+@244 f ^457
+@245 f !license ^461
+@246 f !repository,format ^465
+@247 f ^466
+@248 f ^467
+@249 f ^468
+@250 f ^469
+@251 f ^470
+@252 f ^471
+@253 f !more,inside ^474
+@254 f ^475
+@255 f ^476
+@256 f ^477
+@257 f ^478
+@258 f ^479
+@259 f ^480
 ===verbatim===
 <div align="center">
 
@@ -574,6 +588,24 @@ Full before/after: [CASE-STUDY.capri](CASE-STUDY.capri). Synthetic
 labelled tasks — real-world changed-outcome proof is still open.
 
 ## Adoption
+
+Start in three steps:
+
+1. Drop `capri_sdk.py` next to an existing notes folder (one stdlib file).
+2. Convert one real document: `python3 capri_sdk.py convert NOTES.md > notes.capri`
+3. Query a slice instead of loading the file:
+   `python3 capri_sdk.py query notes.capri email approval`
+
+Authoring help (optional, `capri_extras.py`): `suggest` flags missing
+`src=` on verified claims and missing `exp=` on time-sensitive records —
+proposals only, evidence never auto-upgrades. `audit` is the task-start
+check: gate-first slice, expired/failed report, contradiction candidates,
+explicit `NO_VERIFIED_RULES` abstention.
+
+Compact form, measured on this README: 16,616 chars of Markdown becomes
+19,694 chars of `.capri` (1.185x — storage is *not* the win; verbatim
+preservation costs bytes). The win is retrieval: a 3-record slice is
+281 chars instead of the whole 16,616.
 
 In layers, each useful on its own:
 

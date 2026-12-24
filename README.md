@@ -328,6 +328,24 @@ labelled tasks — real-world changed-outcome proof is still open.
 
 ## Adoption
 
+Start in three steps:
+
+1. Drop `capri_sdk.py` next to an existing notes folder (one stdlib file).
+2. Convert one real document: `python3 capri_sdk.py convert NOTES.md > notes.capri`
+3. Query a slice instead of loading the file:
+   `python3 capri_sdk.py query notes.capri email approval`
+
+Authoring help (optional, `capri_extras.py`): `suggest` flags missing
+`src=` on verified claims and missing `exp=` on time-sensitive records —
+proposals only, evidence never auto-upgrades. `audit` is the task-start
+check: gate-first slice, expired/failed report, contradiction candidates,
+explicit `NO_VERIFIED_RULES` abstention.
+
+Compact form, measured on this README: 16,616 chars of Markdown becomes
+19,694 chars of `.capri` (1.185x — storage is *not* the win; verbatim
+preservation costs bytes). The win is retrieval: a 3-record slice is
+281 chars instead of the whole 16,616.
+
 In layers, each useful on its own:
 
 1. **Generated index** — build `.capri` records from existing documents
