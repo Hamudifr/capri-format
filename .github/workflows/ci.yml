@@ -23,12 +23,14 @@ jobs:
           python3 -m unittest discover -s tooling/tests -v
           python3 -m unittest discover -s security -v
           python3 -m unittest discover -s intelligence -v
+      - name: docs dual-maintenance drift
+        run: python3 tooling/check_docs.py
       - name: benchmark
         run: python3 benchmarks/bench.py
       - name: validate canonical capri/1 files (must pass)
         run: |
           fail=0
-          for f in ADOPTION.capri BENCHMARK.capri CAPABILITIES.capri CASE-STUDY.capri CHANGELOG.capri CONTRIBUTING.capri FAQ.capri LICENSE.capri README.capri SPEC.capri USAGE.capri examples/agent-core.capri examples/memory.capri examples/project.capri examples/rules.capri examples/skill.capri; do python3 capri_sdk.py validate "$f" || fail=1; done
+          for f in ADOPTION.capri BENCHMARK.capri CAPABILITIES.capri CASE-STUDY.capri CHANGELOG.capri CONTRIBUTING.capri FAQ.capri LICENSE.capri PUBLISHING.capri README.capri SPEC.capri USAGE.capri examples/agent-core.capri examples/memory.capri examples/project.capri examples/rules.capri examples/skill.capri sdk/conformance.capri benchmarks/REAL-REPO.capri; do python3 capri_sdk.py validate "$f" || fail=1; done
           exit $fail
       - name: expired example is flagged (must fail validation)
         run: |
