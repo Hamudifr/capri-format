@@ -4,3 +4,6 @@
 @3 f ev=verified !retrieval,bm25,budget Hybrid trigger plus BM25 retrieval, budget-aware gate-first packing, scope, supersedes, trust tiers, source-hash drift, review and fmt
 @4 f ev=verified !benchmark,measured Benchmarks with denominators in BENCHMARK.capri and CASE-STUDY.capri; synthetic labelled tasks, real changed-outcome proof open
 @5 f ev=verified !license,mit MIT License, copyright Hamudifr
+@6 d ev=verified !release,v0.1.1 v0.1.1 (2026-12-24): security and correctness fixes from external review passes 1-5 (fmt/prune data loss, validator garbage, field drift, merge add/add, sync author-spoof, revocation log, headerless detection)
+@7 f ev=reported src=benchmarks/REAL-REPO.capri !benchmark,dogfood,real Dogfood on real agent files: AGENTS-style 3198 bytes mean slice 401 vs 3180 whole-file chars hits 5/6; larger memory file 15924 bytes mean slice 1703 vs 15813 hits 6/6
+@8 d ev=verified !spec,freeze Spec frozen at capri/1 until real-user evidence drives v0.2.0; no new fields or subsystems
