@@ -24,6 +24,41 @@ curl -fsSL https://raw.githubusercontent.com/Hamudifr/capri-format/v0.1.0/instal
 python3 mcp_server.py   # stdio JSON-RPC; tools/list, tools/call
 ```
 
+Copy-paste client config (replace `/path/to/capri-format` with your clone):
+
+<details>
+<summary><b>Claude Desktop</b> — <code>claude_desktop_config.json</code></summary>
+
+```json
+{"mcpServers": {"capri": {"command": "python3",
+  "args": ["/path/to/capri-format/mcp_server.py"]}}}
+```
+
+</details>
+
+<details>
+<summary><b>Claude Code</b> — <code>.mcp.json</code> in your project</summary>
+
+```json
+{"mcpServers": {"capri": {"command": "python3",
+  "args": ["/path/to/capri-format/mcp_server.py"]}}}
+```
+
+</details>
+
+<details>
+<summary><b>Cursor</b> — <code>.cursor/mcp.json</code> in your project</summary>
+
+```json
+{"mcpServers": {"capri": {"command": "python3",
+  "args": ["/path/to/capri-format/mcp_server.py"]}}}
+```
+
+</details>
+
+<img src="assets/demo.gif" alt="Terminal demo: gate-first query slice, validate catching an expired record, MCP query abstaining on no match" width="100%">
+
+
 **SDKs:**
 
 | Language | Path | Status |
