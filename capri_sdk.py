@@ -480,6 +480,23 @@ def to_md(recs):
     return "\n".join(f"- [{r['kind']}/{r.get('ev','?')}] {r['body']}" for r in recs)+"\n"
 def to_json(recs): return json.dumps(recs,ensure_ascii=False,indent=1)
 def sha(text): return hashlib.sha256(text.encode()).hexdigest()[:12]
+
+def fmt(text):
+    """Canonical formatting: header defaults first, records sorted by id, stable spacing. Idempotent."""
+    recs=parse(text); out=["#capri/3"]
+    for r in sorted(recs,key=lambda r:(len(str(r["id"])),str(r["id"]))):
+        meta=" ".join(f"{k}={r[k]}" for k in ("ev","exp","src","scope","sup","rev","conf") if r.get(k))
+        trig=" ".join("!"+t for t in r.get("triggers",[]))
+        out.append(f"@{r['id']} {r['kind']}" + (f" {meta}" if meta else "") + (f" {trig}" if trig else "") + f" {r['body']}".rstrip())
+    return "\n".join(out)+"\n"
+def prune(text,today=None):
+    """Drop expired/failed/superseded records; return (text, dropped_ids). Telemetry-friendly."""
+    import datetime; today=today or datetime.date.today().isoformat()
+    recs=parse(text); sup={r["sup"] for r in recs if r.get("sup")}; keep=[]; dropped=[]
+    for r in recs:
+        if (r.get("exp") and r["exp"]<today) or r.get("ev")=="failed" or str(r["id"]) in sup: dropped.append(r["id"])
+        else: keep.append(r)
+    return fmt("\n".join(f"@{r['id']} {r['kind']} {r['body']}" for r in keep)),dropped
 def selftest():
     md="# Rules\n- Never send email without approval gate verified\n- Memory search before answering history questions\n"
     c=from_md(md); recs=parse(c)
@@ -575,6 +592,8 @@ def selftest():
         "@1 f ev=verified Never share secret credentials anywhere\n"
         "@2 f ev=failed Share secret credentials anywhere freely\n"))
     assert any("review due" in e for e in lint("@1 f rev=2020-01-01 body here ok\n"))
+    assert fmt(fmt("@2 f ev=verified !x Body two here\n@1 g Gate body here\n"))==fmt("@2 f ev=verified !x Body two here\n@1 g Gate body here\n")
+    _pt,_pd=prune("@1 f exp=2020-01-01 Old fact here\n@2 f New fact here\n",today="2026-01-01"); assert _pd==["1"] and "@2" in _pt
     print("selftest PASS")
 def _read(path):
     import os
