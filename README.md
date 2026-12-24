@@ -12,8 +12,9 @@ trigger-indexed records an agent can query in small slices.
 **Install (one command, no dependencies):**
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Hamudifr/capri-format/main/install.sh | sh
-# or: pip install git+https://github.com/Hamudifr/capri-format
+curl -fsSL https://raw.githubusercontent.com/Hamudifr/capri-format/v0.1.0/install.sh | sh
+# pinned to the v0.1.0 tag (never mutable main); CAPRI_SHA256=<hex> verifies
+# or: pip install git+https://github.com/Hamudifr/capri-format@v0.1.0
 ```
 
 **MCP quickstart** — three tools only (`capri_query`, `capri_validate`,
@@ -29,8 +30,8 @@ python3 mcp_server.py   # stdio JSON-RPC; tools/list, tools/call
 |---|---|---|
 | Python | `capri_sdk.py`, `sdk/python/` | selftest PASS, 12/12 tests |
 | TypeScript | `sdk/ts/` | 6/6 tests pass |
-| Go | `sdk/go/` | written, compile unverified |
-| Rust | `sdk/rust/` | written, compile unverified |
+| Go | `sdk/go/` | compiles, tests pass (external review; CI: `go vet` + `go test`) |
+| Rust | `sdk/rust/` | compiles, tests pass (external review; CI: `cargo test`) |
 
 [What it is](#what-it-is) · [Try it](#try-it) · [Anatomy](#anatomy-of-a-record) ·
 [Grammar](#grammar) · [Capabilities](#capabilities) · [SDK](#sdk) ·
@@ -366,6 +367,13 @@ More: [FAQ.capri](FAQ.capri).
 - A format becomes core only when runtimes adopt it — that is earned
   through use, not declared.
 - The YAML converter covers a flat subset only.
+- Two profiles share the extension: canonical **capri/1** (this SDK;
+  `g` gate, `s` skill, `t` state, `p` pointer) and the legacy **capri/3**
+  generated-index profile parsed by `tooling/` (`g` guidance, `s` state,
+  `t` task, `p` procedure). Same letters, different meanings — the SDK
+  rejects `#capri/3` headers instead of misreading them, and
+  `python3 tooling/capri.py migrate <file>` converts legacy records to
+  canonical capri/1 by meaning.
 
 ## Repository contents
 

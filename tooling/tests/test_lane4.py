@@ -154,4 +154,34 @@ class CLIandLSP(unittest.TestCase):
         self.assertIn("capri-lsp",out); self.assertIn("duplicate-id",out)
         self.assertIn("merge gate",out)
 
+class MigrateLegacyProfile(unittest.TestCase):
+    # capri/3 (this tool) and capri/1 (capri_sdk) share letters, not meanings.
+    LEGACY=("#capri/3 generated-from x.md\nF0 x.md aabbccdd\n"
+            "@0 g 0:1 verified Merge only when checks are green\n"
+            "@1 s 0:2 Current index state snapshot here\n"
+            "@2 p 0:3 Deploy procedure steps listed here\n"
+            "@3 t 0:4 Decide the open rollout question\n"
+            "@4 n 0:5 stale Old note kept for history\n")
+    def test_kind_mapping_by_meaning(self):
+        out=C.migrate_text(self.LEGACY)
+        kinds={ln.split()[0]:ln.split()[1] for ln in out.splitlines() if ln.startswith("@")}
+        self.assertEqual(kinds,{"@0":"r","@1":"t","@2":"s","@3":"q","@4":"f"})
+        self.assertIn("ev=verified",out); self.assertIn("src=x.md:1",out)
+        self.assertIn("ev=waived",out)  # stale, no evidence flag: never upgraded
+    def test_migrated_output_validates_as_capri1(self):
+        sys.path.insert(0,os.path.dirname(ROOT))
+        import capri_sdk as sdk
+        self.assertEqual(sdk.validate(C.migrate_text(self.LEGACY)),[])
+        # and the legacy profile itself is rejected, not silently misread
+        self.assertTrue(sdk.validate(self.LEGACY))
+    def test_cli_migrate(self):
+        with tempfile.NamedTemporaryFile("w",suffix=".capri",delete=False) as fh:
+            fh.write(self.LEGACY); path=fh.name
+        try:
+            r=subprocess.run([sys.executable,os.path.join(ROOT,"capri.py"),"migrate",path],
+                             capture_output=True,text=True,timeout=30)
+            self.assertEqual(r.returncode,0,r.stderr); self.assertIn("@0 r ev=verified",r.stdout)
+        finally:
+            os.unlink(path)
+
 if __name__=="__main__": unittest.main()

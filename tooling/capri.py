@@ -9,6 +9,13 @@ Stdlib only. Format observed in the local corpus (2026-12-24):
 Kinds seen: n note, r rule, g goal/guidance, s state, t task/truth, p procedure,
 f fact, d decision, q question. Unknown kinds are warnings, not hard errors:
 the corpus is messy and the tool must degrade, not refuse.
+
+IMPORTANT — two profiles, one extension: this tool parses the LEGACY
+capri/3 generated-index profile above. The canonical format is capri/1
+(capri_sdk.py + sdk/*: g gate, s skill, t state, p pointer, ev=/exp=/src=/
+!triggers). Same letters, different meanings — never feed one profile to
+the other parser. capri_sdk.validate() rejects #capri/3 headers, and
+`migrate` below converts legacy capri/3 records to canonical capri/1.
 """
 import argparse, collections, hashlib, json, math, os, re, sys
 from dataclasses import dataclass, field, asdict
@@ -249,6 +256,51 @@ def prune_text(text,drop_stale=False):
     lines+=[l for _,l in doc.other_lines]
     return "\n".join(lines)+"\n",dropped
 
+# ---------------- legacy capri/3 -> canonical capri/1 migration ----------------
+# Kind letters differ between profiles; map by MEANING, never by letter:
+#   legacy g guidance -> r rule      legacy s state     -> t state
+#   legacy t task     -> q question  legacy p procedure -> s skill
+#   legacy n note     -> f fact      r/f/d/q keep their meaning.
+LEGACY_KIND_MAP = {"n": "f", "r": "r", "g": "r", "s": "t",
+                   "t": "q", "p": "s", "f": "f", "d": "d", "q": "q"}
+_EVIDENCE_FLAGS = {"verified", "reported", "inferred", "unverified",
+                   "waived", "failed"}
+
+def migrate_text(text):
+    """Convert a legacy capri/3 index document to canonical capri/1 text.
+
+    Source table entries become src=<name>:<line> provenance; evidence
+    flags become ev=; stale/superseded flags become ev=waived only when
+    no evidence flag is present (never upgrade evidence). Continuation
+    lines are preserved in a verbatim block. Output validates under
+    capri_sdk.validate() (tested in tests/test_lane4.py).
+    """
+    doc = parse("<migrate>", text)
+    sources = {s["idx"]: s["name"] for s in doc.sources}
+    lines = []
+    for r in doc.records:
+        kind = LEGACY_KIND_MAP.get(r.kind, "f")
+        ev = next((f for f in r.flags if f in _EVIDENCE_FLAGS), None)
+        if ev is None and r.stale:
+            ev = "waived"
+        parts = [f"@{r.id}", kind]
+        if ev:
+            parts.append(f"ev={ev}")
+        src_name = sources.get(r.file_idx)
+        if src_name:
+            parts.append(f"src={src_name}:{r.src_line}")
+        body = " ".join(str(r.text).split())
+        if body:
+            parts.append(body)
+        lines.append(" ".join(parts))
+    out = "\n".join(lines)
+    if out:
+        out += "\n"
+    cont = [ln for _, ln in doc.other_lines if ln.startswith("|")]
+    if cont:
+        out += "===verbatim===\n" + "\n".join(cont) + "\n===end===\n"
+    return out
+
 # ---------------- CLI ----------------
 def emit(obj,as_json):
     print(json.dumps(obj,indent=2,ensure_ascii=False) if as_json else obj)
@@ -264,6 +316,8 @@ def main(argv=None):
         p=sub.add_parser(name); p.add_argument("paths",nargs="+")
         p.add_argument("--json",action="store_true"); p.add_argument("--strict",action="store_true")
     p=sub.add_parser("diff"); p.add_argument("a"); p.add_argument("b"); p.add_argument("--json",action="store_true")
+    p=sub.add_parser("migrate",help="legacy capri/3 index -> canonical capri/1 (stdout)")
+    p.add_argument("path")
     for name in ("fmt","prune"):
         p=sub.add_parser(name); p.add_argument("path")
         p.add_argument("--check",action="store_true"); p.add_argument("--write",action="store_true")
@@ -323,6 +377,10 @@ def main(argv=None):
             for r in d["removed"]: print(f"- @{r['id']} {r['text'][:120]}")
             for c in d["changed"]: print(f"~ @{c['id']}\n  - {c['before'][:120]}\n  + {c['after'][:120]}")
             print(f"unchanged={d['unchanged']}")
+        return 0
+    if a.cmd=="migrate":
+        text=open(a.path,encoding="utf-8",errors="replace").read()
+        sys.stdout.write(migrate_text(text))
         return 0
     if a.cmd in ("fmt","prune"):
         text=open(a.path,encoding="utf-8",errors="replace").read()

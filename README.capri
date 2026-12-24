@@ -1,4 +1,4 @@
-#capri/1 src=README.md eol=1 sha=be1dfb13fb70
+#capri/1 src=README.md eol=1 sha=0bdfe79e4107
 @1 f !- ^0
 @2 f ^2
 @3 f ^4
@@ -8,216 +8,223 @@
 @7 f ^9
 @8 f ^11
 @9 f ^14
-@10 f !or,pip,install ^18
-@11 f ^19
-@12 f ^22
-@13 f ^25
-@14 f ^27
-@15 f ^29
-@16 f ^30
-@17 f ^31
-@18 f ^32
-@19 f ^34
-@20 f ^35
-@21 f ^36
-@22 f ^37
-@23 f ^41
-@24 f ^42
-@25 f ^43
-@26 f !what,it,is ^47
-@27 r ^48
-@28 f ^49
-@29 f ^50
-@30 f ^51
-@31 f ^52
-@32 g ev=verified ^55
-@33 f ev=verified ^56
-@34 g ev=verified ^57
-@35 f ^60
-@36 f ^61
-@37 f ^62
-@38 f !try,it ^67
-@39 f ^70
-@40 f !selftest,pass ^77
-@41 f ^80
-@42 f ^83
-@43 f ^88
-@44 f ^91
-@45 f !valid ^95
-@46 f ^96
-@47 f ^101
-@48 f ^104
-@49 f ^107
-@50 f ^108
-@51 f ^112
-@52 f ^113
-@53 f ^114
-@54 f ^115
-@55 f ^117
-@56 f ^119
-@57 g ev=verified !anatomy,of,record ^124
-@58 f ^125
-@59 f ^126
-@60 f ^127
-@61 f ^128
-@62 f ^129
-@63 f ^130
-@64 f !grammar ^136
-@65 f ^139
-@66 f ^141
-@67 g ^142
-@68 g ^143
-@69 f ^144
-@70 f ^145
-@71 f ^146
-@72 r ^147
-@73 f ^149
-@74 f ^150
-@75 f ^152
-@76 f ^154
-@77 f ^155
-@78 f ^156
-@79 f ^158
-@80 f !capabilities ^163
-@81 f ^165
-@82 f ^166
-@83 f ^167
-@84 f ^172
-@85 f ev=verified ^174
-@86 f ^175
-@87 f ^176
-@88 f ^177
-@89 f ^182
-@90 f ^184
-@91 f ^185
-@92 f ^186
-@93 r ^191
-@94 g ^193
-@95 f ^194
-@96 f ^195
-@97 f ^200
-@98 f ^202
-@99 f ^203
-@100 f ^204
-@101 f ^209
-@102 f ^211
-@103 f ^212
-@104 f ^213
-@105 f ^218
-@106 f ^220
-@107 f ^221
-@108 f ^222
-@109 f ^226
-@110 f !sdk ^230
-@111 f ^231
-@112 f ^233
-@113 f ^236
-@114 f ^237
-@115 f ^238
-@116 f ^239
-@117 f ^242
-@118 f ^245
-@119 f ^247
-@120 f ^248
-@121 f ^249
-@122 g ^250
-@123 f ^251
-@124 f ^254
-@125 f !examples,and,demos ^258
-@126 f ^259
-@127 f ^260
-@128 f ^261
-@129 f ^262
-@130 f ^263
-@131 f ^264
-@132 f ^265
-@133 f ^266
-@134 f !measured ^270
-@135 f ^271
-@136 f ^273
-@137 f ^275
-@138 f ^276
-@139 f ^277
-@140 f ^278
-@141 f ^279
-@142 f ^280
-@143 f ^281
-@144 f ^283
-@145 f ^284
-@146 f ^285
-@147 f ^286
-@148 r ^287
-@149 f ^288
-@150 f ^289
-@151 f ^290
-@152 f !adoption ^294
-@153 f ^296
-@154 f ^297
-@155 f ^298
-@156 f ^299
-@157 f ^300
-@158 f ^301
-@159 f ^302
-@160 r ^303
-@161 f ^304
-@162 f ^305
-@163 f ^307
-@164 f !faq ^312
-@165 f ^314
-@166 f ^315
-@167 f ^320
-@168 r ^322
-@169 f ^323
-@170 f ^324
-@171 f ^329
-@172 f ^331
-@173 f ^332
-@174 f ^337
-@175 f ^339
-@176 f ^340
-@177 f ^345
-@178 f ^347
-@179 f ^348
-@180 f ^353
-@181 f ^355
-@182 f ^359
-@183 f !honest,limits ^363
-@184 f ^364
-@185 f ^365
-@186 f ^366
-@187 f ^367
-@188 f !repository,contents ^371
-@189 f ^373
-@190 f ^374
-@191 f ^375
-@192 f ^376
-@193 f ^377
-@194 f ^378
-@195 f ^379
-@196 f ^380
-@197 f ^381
-@198 f ^382
-@199 f ^383
-@200 f ^384
-@201 f ^385
-@202 f ^386
-@203 f ^387
-@204 f ^388
-@205 f !license ^392
-@206 f !repository,format ^396
-@207 f ^397
-@208 f ^398
-@209 f ^399
-@210 f ^400
-@211 f ^401
-@212 f ^402
-@213 f !more,inside ^405
-@214 f ^406
-@215 f ^407
-@216 f ^408
-@217 f ^409
-@218 f ^410
-@219 f ^411
+@10 f !or,pip,install ^19
+@11 f ^20
+@12 f ^23
+@13 f ^26
+@14 f ^28
+@15 f ^30
+@16 f ^31
+@17 f ^32
+@18 f ^33
+@19 f ^35
+@20 f ^36
+@21 f ^37
+@22 f ^38
+@23 f ^42
+@24 f ^43
+@25 f ^44
+@26 f !what,it,is ^48
+@27 r ^49
+@28 f ^50
+@29 f ^51
+@30 f ^52
+@31 f ^53
+@32 g ev=verified ^56
+@33 f ev=verified ^57
+@34 g ev=verified ^58
+@35 f ^61
+@36 f ^62
+@37 f ^63
+@38 f !try,it ^68
+@39 f ^71
+@40 f !selftest,pass ^78
+@41 f ^81
+@42 f ^84
+@43 f ^89
+@44 f ^92
+@45 f !valid ^96
+@46 f ^97
+@47 f ^102
+@48 f ^105
+@49 f ^108
+@50 f ^109
+@51 f ^113
+@52 f ^114
+@53 f ^115
+@54 f ^116
+@55 f ^118
+@56 f ^120
+@57 g ev=verified !anatomy,of,record ^125
+@58 f ^126
+@59 f ^127
+@60 f ^128
+@61 f ^129
+@62 f ^130
+@63 f ^131
+@64 f !grammar ^137
+@65 f ^140
+@66 f ^142
+@67 g ^143
+@68 g ^144
+@69 f ^145
+@70 f ^146
+@71 f ^147
+@72 r ^148
+@73 f ^150
+@74 f ^151
+@75 f ^153
+@76 f ^155
+@77 f ^156
+@78 f ^157
+@79 f ^159
+@80 f !capabilities ^164
+@81 f ^166
+@82 f ^167
+@83 f ^168
+@84 f ^173
+@85 f ev=verified ^175
+@86 f ^176
+@87 f ^177
+@88 f ^178
+@89 f ^183
+@90 f ^185
+@91 f ^186
+@92 f ^187
+@93 r ^192
+@94 g ^194
+@95 f ^195
+@96 f ^196
+@97 f ^201
+@98 f ^203
+@99 f ^204
+@100 f ^205
+@101 f ^210
+@102 f ^212
+@103 f ^213
+@104 f ^214
+@105 f ^219
+@106 f ^221
+@107 f ^222
+@108 f ^223
+@109 f ^227
+@110 f !sdk ^231
+@111 f ^232
+@112 f ^234
+@113 f ^237
+@114 f ^238
+@115 f ^239
+@116 f ^240
+@117 f ^243
+@118 f ^246
+@119 f ^248
+@120 f ^249
+@121 f ^250
+@122 g ^251
+@123 f ^252
+@124 f ^255
+@125 f !examples,and,demos ^259
+@126 f ^260
+@127 f ^261
+@128 f ^262
+@129 f ^263
+@130 f ^264
+@131 f ^265
+@132 f ^266
+@133 f ^267
+@134 f !measured ^271
+@135 f ^272
+@136 f ^274
+@137 f ^276
+@138 f ^277
+@139 f ^278
+@140 f ^279
+@141 f ^280
+@142 f ^281
+@143 f ^282
+@144 f ^284
+@145 f ^285
+@146 f ^286
+@147 f ^287
+@148 r ^288
+@149 f ^289
+@150 f ^290
+@151 f ^291
+@152 f !adoption ^295
+@153 f ^297
+@154 f ^298
+@155 f ^299
+@156 f ^300
+@157 f ^301
+@158 f ^302
+@159 f ^303
+@160 r ^304
+@161 f ^305
+@162 f ^306
+@163 f ^308
+@164 f !faq ^313
+@165 f ^315
+@166 f ^316
+@167 f ^321
+@168 r ^323
+@169 f ^324
+@170 f ^325
+@171 f ^330
+@172 f ^332
+@173 f ^333
+@174 f ^338
+@175 f ^340
+@176 f ^341
+@177 f ^346
+@178 f ^348
+@179 f ^349
+@180 f ^354
+@181 f ^356
+@182 f ^360
+@183 f !honest,limits ^364
+@184 f ^365
+@185 f ^366
+@186 f ^367
+@187 f ^368
+@188 f ^369
+@189 g ^370
+@190 f ^371
+@191 f ^372
+@192 f ^373
+@193 f ^374
+@194 f ^375
+@195 f !repository,contents ^379
+@196 f ^381
+@197 f ^382
+@198 f ^383
+@199 f ^384
+@200 f ^385
+@201 f ^386
+@202 f ^387
+@203 f ^388
+@204 f ^389
+@205 f ^390
+@206 f ^391
+@207 f ^392
+@208 f ^393
+@209 f ^394
+@210 f ^395
+@211 f ^396
+@212 f !license ^400
+@213 f !repository,format ^404
+@214 f ^405
+@215 f ^406
+@216 f ^407
+@217 f ^408
+@218 f ^409
+@219 f ^410
+@220 f !more,inside ^413
+@221 f ^414
+@222 f ^415
+@223 f ^416
+@224 f ^417
+@225 f ^418
+@226 f ^419
 ===verbatim===
 <div align="center">
 
@@ -233,8 +240,9 @@ trigger-indexed records an agent can query in small slices.
 **Install (one command, no dependencies):**
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Hamudifr/capri-format/main/install.sh | sh
-# or: pip install git+https://github.com/Hamudifr/capri-format
+curl -fsSL https://raw.githubusercontent.com/Hamudifr/capri-format/v0.1.0/install.sh | sh
+# pinned to the v0.1.0 tag (never mutable main); CAPRI_SHA256=<hex> verifies
+# or: pip install git+https://github.com/Hamudifr/capri-format@v0.1.0
 ```
 
 **MCP quickstart** — three tools only (`capri_query`, `capri_validate`,
@@ -250,8 +258,8 @@ python3 mcp_server.py   # stdio JSON-RPC; tools/list, tools/call
 |---|---|---|
 | Python | `capri_sdk.py`, `sdk/python/` | selftest PASS, 12/12 tests |
 | TypeScript | `sdk/ts/` | 6/6 tests pass |
-| Go | `sdk/go/` | written, compile unverified |
-| Rust | `sdk/rust/` | written, compile unverified |
+| Go | `sdk/go/` | compiles, tests pass (external review; CI: `go vet` + `go test`) |
+| Rust | `sdk/rust/` | compiles, tests pass (external review; CI: `cargo test`) |
 
 [What it is](#what-it-is) · [Try it](#try-it) · [Anatomy](#anatomy-of-a-record) ·
 [Grammar](#grammar) · [Capabilities](#capabilities) · [SDK](#sdk) ·
@@ -587,6 +595,13 @@ More: [FAQ.capri](FAQ.capri).
 - A format becomes core only when runtimes adopt it — that is earned
   through use, not declared.
 - The YAML converter covers a flat subset only.
+- Two profiles share the extension: canonical **capri/1** (this SDK;
+  `g` gate, `s` skill, `t` state, `p` pointer) and the legacy **capri/3**
+  generated-index profile parsed by `tooling/` (`g` guidance, `s` state,
+  `t` task, `p` procedure). Same letters, different meanings — the SDK
+  rejects `#capri/3` headers instead of misreading them, and
+  `python3 tooling/capri.py migrate <file>` converts legacy records to
+  canonical capri/1 by meaning.
 
 ## Repository contents
 

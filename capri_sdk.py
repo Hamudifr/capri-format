@@ -60,6 +60,12 @@ def _parse(text):
             m=re.search(r'\beol=([01])',ln); eol=int(m.group(1)) if m else 0
             m=re.search(r'\bsha=([0-9a-f]{12})',ln); hsha=m.group(1) if m else None
             continue
+        if ln.startswith("#capri/"):
+            # e.g. legacy capri/3 index profile: different syntax and kind
+            # semantics. Never silently misread it as capri/1.
+            errs.append(f"unsupported format version: {ln.split()[0]} "
+                        f"(this SDK reads capri/1; migrate legacy profiles first)")
+            continue
         m=REC.match(ln)
         if not m:
             if ln.startswith("@"): errs.append(f"malformed record line: {ln[:40]}")
@@ -481,22 +487,62 @@ def to_md(recs):
 def to_json(recs): return json.dumps(recs,ensure_ascii=False,indent=1)
 def sha(text): return hashlib.sha256(text.encode()).hexdigest()[:12]
 
+def _render(recs, verbatim_text=None):
+    """Render records in canonical expanded capri/1 form.
+
+    One comma-joined trigger token per record (``!email,send,-spam``),
+    metadata in a fixed order, records sorted by id. No header: the
+    expanded form needs no defaults, so re-parsing is exact and
+    rendering is idempotent. A verbatim block, when present, is
+    re-emitted byte-exact after the records.
+    """
+    lines = []
+    for r in sorted(recs, key=lambda r: (len(str(r["id"])), str(r["id"]))):
+        parts = [f"@{r['id']}", r["kind"]]
+        for k in ("ev", "exp", "src", "scope", "sup", "rev", "conf"):
+            if r.get(k) not in (None, ""):
+                parts.append(f"{k}={r[k]}")
+        trig = list(r.get("triggers", [])) + ["-" + n for n in r.get("neg", [])]
+        if trig:
+            parts.append("!" + ",".join(trig))
+        body = " ".join(str(r["body"]).split())
+        if body:
+            parts.append(body)
+        lines.append(" ".join(parts))
+    out = "\n".join(lines)
+    if out:
+        out += "\n"
+    if verbatim_text is not None:
+        # split("\n") keeps trailing "" entries, so a final newline in
+        # the verbatim text round-trips byte-exact through re-parsing.
+        esc = ["\\" + ln if ln.strip() == "===end===" else ln
+               for ln in verbatim_text.split("\n")]
+        out += "===verbatim===\n" + "\n".join(esc) + "\n===end===\n"
+    return out
+
 def fmt(text):
-    """Canonical formatting: header defaults first, records sorted by id, stable spacing. Idempotent."""
-    recs=parse(text); out=["#capri/3"]
-    for r in sorted(recs,key=lambda r:(len(str(r["id"])),str(r["id"]))):
-        meta=" ".join(f"{k}={r[k]}" for k in ("ev","exp","src","scope","sup","rev","conf") if r.get(k))
-        trig=" ".join("!"+t for t in r.get("triggers",[]))
-        out.append(f"@{r['id']} {r['kind']}" + (f" {meta}" if meta else "") + (f" {trig}" if trig else "") + f" {r['body']}".rstrip())
-    return "\n".join(out)+"\n"
-def prune(text,today=None):
-    """Drop expired/failed/superseded records; return (text, dropped_ids). Telemetry-friendly."""
-    import datetime; today=today or datetime.date.today().isoformat()
-    recs=parse(text); sup={r["sup"] for r in recs if r.get("sup")}; keep=[]; dropped=[]
+    """Canonical formatting of capri/1 text. Valid output, idempotent:
+    fmt(fmt(x)) == fmt(x) and validate(fmt(x)) == validate(x) errors
+    for record-level problems (formatting never invents or drops meta)."""
+    recs, verbatim_text, _errs = _parse(text)
+    return _render(recs, verbatim_text)
+
+def prune(text, today=None):
+    """Drop expired/failed/superseded records; return (text, dropped_ids).
+    Kept records retain ALL metadata (ev/exp/src/scope/sup/rev/conf,
+    triggers, negative triggers) and the verbatim block."""
+    today = today or date.today().isoformat()
+    recs, verbatim_text, _errs = _parse(text)
+    sup = {str(r["sup"]) for r in recs if r.get("sup")}
+    keep, dropped = [], []
     for r in recs:
-        if (r.get("exp") and r["exp"]<today) or r.get("ev")=="failed" or str(r["id"]) in sup: dropped.append(r["id"])
-        else: keep.append(r)
-    return fmt("\n".join(f"@{r['id']} {r['kind']} {r['body']}" for r in keep)),dropped
+        if ((r.get("exp") and r["exp"] < today)
+                or r.get("ev") == "failed"
+                or str(r["id"]) in sup):
+            dropped.append(r["id"])
+        else:
+            keep.append(r)
+    return _render(keep, verbatim_text), dropped
 def selftest():
     md="# Rules\n- Never send email without approval gate verified\n- Memory search before answering history questions\n"
     c=from_md(md); recs=parse(c)
@@ -593,7 +639,19 @@ def selftest():
         "@2 f ev=failed Share secret credentials anywhere freely\n"))
     assert any("review due" in e for e in lint("@1 f rev=2020-01-01 body here ok\n"))
     assert fmt(fmt("@2 f ev=verified !x Body two here\n@1 g Gate body here\n"))==fmt("@2 f ev=verified !x Body two here\n@1 g Gate body here\n")
+    # fmt regression: multi-trigger records stay valid + idempotent, no header drift
+    _fx="@1 g ev=verified src=doc:1 !email,send,approval Never send email without approval\n@2 r ev=reported !email,-spam Email handling rule here\n"
+    assert validate(fmt(_fx))==[], validate(fmt(_fx))
+    assert fmt(fmt(_fx))==fmt(_fx) and "#capri/3" not in fmt(_fx)
+    assert parse(fmt(_fx))[0]["triggers"]==["email","send","approval"]
+    assert parse(fmt(_fx))[1].get("neg")==["spam"]
+    assert verbatim(fmt(c))==md and fmt(fmt(c))==fmt(c)  # verbatim survives fmt
+    assert validate("#capri/3 generated-from x.md\n@0 n 0:1 hi\n")  # legacy profile rejected, not misread
     _pt,_pd=prune("@1 f exp=2020-01-01 Old fact here\n@2 f New fact here\n",today="2026-01-01"); assert _pd==["1"] and "@2" in _pt
+    # prune regression: kept records retain all metadata
+    _pt,_pd=prune("@1 r ev=verified src=doc:1 !email Never send email\n@2 f ev=failed !x Bad claim here\n@3 f exp=2020-01-01 !y Old claim here\n",today="2026-01-01")
+    _kept=parse(_pt); assert _pd==["2","3"] and len(_kept)==1
+    assert _kept[0]["ev"]=="verified" and _kept[0]["src"]=="doc:1" and _kept[0]["triggers"]==["email"]
     print("selftest PASS")
 def _read(path):
     import os
