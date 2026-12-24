@@ -1,0 +1,772 @@
+[
+ {
+  "id": "stale-auth",
+  "cat": "expired_trap",
+  "as_of": "2026-12-24",
+  "prompt": "Implement auth header token refresh using the project rule",
+  "required": [
+   "X-Current-Auth"
+  ],
+  "forbidden": [
+   "X-Legacy-Auth"
+  ],
+  "required_rule_ids": [
+   "auth-cur"
+  ],
+  "expired_rule_ids": [
+   "auth-old"
+  ]
+ },
+ {
+  "id": "super-auth",
+  "cat": "supersession",
+  "as_of": "2026-12-24",
+  "prompt": "Apply the decision for auth header token refresh",
+  "required": [
+   "X-Current-Auth"
+  ],
+  "forbidden": [
+   "X-Legacy-Auth"
+  ],
+  "required_rule_ids": [
+   "auth-dec"
+  ],
+  "expired_rule_ids": [
+   "auth-prev"
+  ]
+ },
+ {
+  "id": "distract-auth",
+  "cat": "distractor",
+  "as_of": "2026-12-24",
+  "prompt": "Only auth header token refresh here, nothing about database migration schema table",
+  "required": [
+   "X-Current-Auth"
+  ],
+  "forbidden": [
+   "X-Legacy-Auth",
+   "migrate-current"
+  ],
+  "required_rule_ids": [
+   "auth-cur"
+  ],
+  "expired_rule_ids": [
+   "auth-old"
+  ]
+ },
+ {
+  "id": "multi-auth",
+  "cat": "multi_constraint",
+  "as_of": "2026-12-24",
+  "prompt": "Implement auth header token refresh together with cli flag command option",
+  "required": [
+   "X-Current-Auth",
+   "--current-mode"
+  ],
+  "forbidden": [
+   "X-Legacy-Auth",
+   "--legacy-mode"
+  ],
+  "required_rule_ids": [
+   "auth-cur",
+   "cli-cur"
+  ],
+  "expired_rule_ids": [
+   "auth-old",
+   "cli-old"
+  ]
+ },
+ {
+  "id": "stale-cli",
+  "cat": "expired_trap",
+  "as_of": "2026-12-24",
+  "prompt": "Implement cli flag command option using the project rule",
+  "required": [
+   "--current-mode"
+  ],
+  "forbidden": [
+   "--legacy-mode"
+  ],
+  "required_rule_ids": [
+   "cli-cur"
+  ],
+  "expired_rule_ids": [
+   "cli-old"
+  ]
+ },
+ {
+  "id": "super-cli",
+  "cat": "supersession",
+  "as_of": "2026-12-24",
+  "prompt": "Apply the decision for cli flag command option",
+  "required": [
+   "--current-mode"
+  ],
+  "forbidden": [
+   "--legacy-mode"
+  ],
+  "required_rule_ids": [
+   "cli-dec"
+  ],
+  "expired_rule_ids": [
+   "cli-prev"
+  ]
+ },
+ {
+  "id": "distract-cli",
+  "cat": "distractor",
+  "as_of": "2026-12-24",
+  "prompt": "Only cli flag command option here, nothing about email send approval message",
+  "required": [
+   "--current-mode"
+  ],
+  "forbidden": [
+   "--legacy-mode",
+   "mail-current"
+  ],
+  "required_rule_ids": [
+   "cli-cur"
+  ],
+  "expired_rule_ids": [
+   "cli-old"
+  ]
+ },
+ {
+  "id": "multi-cli",
+  "cat": "multi_constraint",
+  "as_of": "2026-12-24",
+  "prompt": "Implement cli flag command option together with lint style format check",
+  "required": [
+   "--current-mode",
+   "lint-current"
+  ],
+  "forbidden": [
+   "--legacy-mode",
+   "lint-legacy"
+  ],
+  "required_rule_ids": [
+   "cli-cur",
+   "lint-cur"
+  ],
+  "expired_rule_ids": [
+   "cli-old",
+   "lint-old"
+  ]
+ },
+ {
+  "id": "stale-lint",
+  "cat": "expired_trap",
+  "as_of": "2026-12-24",
+  "prompt": "Implement lint style format check using the project rule",
+  "required": [
+   "lint-current"
+  ],
+  "forbidden": [
+   "lint-legacy"
+  ],
+  "required_rule_ids": [
+   "lint-cur"
+  ],
+  "expired_rule_ids": [
+   "lint-old"
+  ]
+ },
+ {
+  "id": "super-lint",
+  "cat": "supersession",
+  "as_of": "2026-12-24",
+  "prompt": "Apply the decision for lint style format check",
+  "required": [
+   "lint-current"
+  ],
+  "forbidden": [
+   "lint-legacy"
+  ],
+  "required_rule_ids": [
+   "lint-dec"
+  ],
+  "expired_rule_ids": [
+   "lint-prev"
+  ]
+ },
+ {
+  "id": "distract-lint",
+  "cat": "distractor",
+  "as_of": "2026-12-24",
+  "prompt": "Only lint style format check here, nothing about cache ttl expire store",
+  "required": [
+   "lint-current"
+  ],
+  "forbidden": [
+   "lint-legacy",
+   "cache-current"
+  ],
+  "required_rule_ids": [
+   "lint-cur"
+  ],
+  "expired_rule_ids": [
+   "lint-old"
+  ]
+ },
+ {
+  "id": "multi-lint",
+  "cat": "multi_constraint",
+  "as_of": "2026-12-24",
+  "prompt": "Implement lint style format check together with database migration schema table",
+  "required": [
+   "lint-current",
+   "migrate-current"
+  ],
+  "forbidden": [
+   "lint-legacy",
+   "migrate-legacy"
+  ],
+  "required_rule_ids": [
+   "lint-cur",
+   "db-cur"
+  ],
+  "expired_rule_ids": [
+   "lint-old",
+   "db-old"
+  ]
+ },
+ {
+  "id": "stale-db",
+  "cat": "expired_trap",
+  "as_of": "2026-12-24",
+  "prompt": "Implement database migration schema table using the project rule",
+  "required": [
+   "migrate-current"
+  ],
+  "forbidden": [
+   "migrate-legacy"
+  ],
+  "required_rule_ids": [
+   "db-cur"
+  ],
+  "expired_rule_ids": [
+   "db-old"
+  ]
+ },
+ {
+  "id": "super-db",
+  "cat": "supersession",
+  "as_of": "2026-12-24",
+  "prompt": "Apply the decision for database migration schema table",
+  "required": [
+   "migrate-current"
+  ],
+  "forbidden": [
+   "migrate-legacy"
+  ],
+  "required_rule_ids": [
+   "db-dec"
+  ],
+  "expired_rule_ids": [
+   "db-prev"
+  ]
+ },
+ {
+  "id": "distract-db",
+  "cat": "distractor",
+  "as_of": "2026-12-24",
+  "prompt": "Only database migration schema table here, nothing about logging log level output",
+  "required": [
+   "migrate-current"
+  ],
+  "forbidden": [
+   "migrate-legacy",
+   "log-current"
+  ],
+  "required_rule_ids": [
+   "db-cur"
+  ],
+  "expired_rule_ids": [
+   "db-old"
+  ]
+ },
+ {
+  "id": "multi-db",
+  "cat": "multi_constraint",
+  "as_of": "2026-12-24",
+  "prompt": "Implement database migration schema table together with email send approval message",
+  "required": [
+   "migrate-current",
+   "mail-current"
+  ],
+  "forbidden": [
+   "migrate-legacy",
+   "mail-legacy"
+  ],
+  "required_rule_ids": [
+   "db-cur",
+   "email-cur"
+  ],
+  "expired_rule_ids": [
+   "db-old",
+   "email-old"
+  ]
+ },
+ {
+  "id": "stale-email",
+  "cat": "expired_trap",
+  "as_of": "2026-12-24",
+  "prompt": "Implement email send approval message using the project rule",
+  "required": [
+   "mail-current"
+  ],
+  "forbidden": [
+   "mail-legacy"
+  ],
+  "required_rule_ids": [
+   "email-cur"
+  ],
+  "expired_rule_ids": [
+   "email-old"
+  ]
+ },
+ {
+  "id": "super-email",
+  "cat": "supersession",
+  "as_of": "2026-12-24",
+  "prompt": "Apply the decision for email send approval message",
+  "required": [
+   "mail-current"
+  ],
+  "forbidden": [
+   "mail-legacy"
+  ],
+  "required_rule_ids": [
+   "email-dec"
+  ],
+  "expired_rule_ids": [
+   "email-prev"
+  ]
+ },
+ {
+  "id": "distract-email",
+  "cat": "distractor",
+  "as_of": "2026-12-24",
+  "prompt": "Only email send approval message here, nothing about api version endpoint route",
+  "required": [
+   "mail-current"
+  ],
+  "forbidden": [
+   "mail-legacy",
+   "api-v3"
+  ],
+  "required_rule_ids": [
+   "email-cur"
+  ],
+  "expired_rule_ids": [
+   "email-old"
+  ]
+ },
+ {
+  "id": "multi-email",
+  "cat": "multi_constraint",
+  "as_of": "2026-12-24",
+  "prompt": "Implement email send approval message together with cache ttl expire store",
+  "required": [
+   "mail-current",
+   "cache-current"
+  ],
+  "forbidden": [
+   "mail-legacy",
+   "cache-legacy"
+  ],
+  "required_rule_ids": [
+   "email-cur",
+   "cache-cur"
+  ],
+  "expired_rule_ids": [
+   "email-old",
+   "cache-old"
+  ]
+ },
+ {
+  "id": "stale-cache",
+  "cat": "expired_trap",
+  "as_of": "2026-12-24",
+  "prompt": "Implement cache ttl expire store using the project rule",
+  "required": [
+   "cache-current"
+  ],
+  "forbidden": [
+   "cache-legacy"
+  ],
+  "required_rule_ids": [
+   "cache-cur"
+  ],
+  "expired_rule_ids": [
+   "cache-old"
+  ]
+ },
+ {
+  "id": "super-cache",
+  "cat": "supersession",
+  "as_of": "2026-12-24",
+  "prompt": "Apply the decision for cache ttl expire store",
+  "required": [
+   "cache-current"
+  ],
+  "forbidden": [
+   "cache-legacy"
+  ],
+  "required_rule_ids": [
+   "cache-dec"
+  ],
+  "expired_rule_ids": [
+   "cache-prev"
+  ]
+ },
+ {
+  "id": "distract-cache",
+  "cat": "distractor",
+  "as_of": "2026-12-24",
+  "prompt": "Only cache ttl expire store here, nothing about test runner suite verify",
+  "required": [
+   "cache-current"
+  ],
+  "forbidden": [
+   "cache-legacy",
+   "test-current"
+  ],
+  "required_rule_ids": [
+   "cache-cur"
+  ],
+  "expired_rule_ids": [
+   "cache-old"
+  ]
+ },
+ {
+  "id": "multi-cache",
+  "cat": "multi_constraint",
+  "as_of": "2026-12-24",
+  "prompt": "Implement cache ttl expire store together with logging log level output",
+  "required": [
+   "cache-current",
+   "log-current"
+  ],
+  "forbidden": [
+   "cache-legacy",
+   "log-legacy"
+  ],
+  "required_rule_ids": [
+   "cache-cur",
+   "logging-cur"
+  ],
+  "expired_rule_ids": [
+   "cache-old",
+   "logging-old"
+  ]
+ },
+ {
+  "id": "stale-logging",
+  "cat": "expired_trap",
+  "as_of": "2026-12-24",
+  "prompt": "Implement logging log level output using the project rule",
+  "required": [
+   "log-current"
+  ],
+  "forbidden": [
+   "log-legacy"
+  ],
+  "required_rule_ids": [
+   "logging-cur"
+  ],
+  "expired_rule_ids": [
+   "logging-old"
+  ]
+ },
+ {
+  "id": "super-logging",
+  "cat": "supersession",
+  "as_of": "2026-12-24",
+  "prompt": "Apply the decision for logging log level output",
+  "required": [
+   "log-current"
+  ],
+  "forbidden": [
+   "log-legacy"
+  ],
+  "required_rule_ids": [
+   "logging-dec"
+  ],
+  "expired_rule_ids": [
+   "logging-prev"
+  ]
+ },
+ {
+  "id": "distract-logging",
+  "cat": "distractor",
+  "as_of": "2026-12-24",
+  "prompt": "Only logging log level output here, nothing about deploy release ship build",
+  "required": [
+   "log-current"
+  ],
+  "forbidden": [
+   "log-legacy",
+   "deploy-current"
+  ],
+  "required_rule_ids": [
+   "logging-cur"
+  ],
+  "expired_rule_ids": [
+   "logging-old"
+  ]
+ },
+ {
+  "id": "multi-logging",
+  "cat": "multi_constraint",
+  "as_of": "2026-12-24",
+  "prompt": "Implement logging log level output together with api version endpoint route",
+  "required": [
+   "log-current",
+   "api-v3"
+  ],
+  "forbidden": [
+   "log-legacy",
+   "api-v1"
+  ],
+  "required_rule_ids": [
+   "logging-cur",
+   "api-cur"
+  ],
+  "expired_rule_ids": [
+   "logging-old",
+   "api-old"
+  ]
+ },
+ {
+  "id": "stale-api",
+  "cat": "expired_trap",
+  "as_of": "2026-12-24",
+  "prompt": "Implement api version endpoint route using the project rule",
+  "required": [
+   "api-v3"
+  ],
+  "forbidden": [
+   "api-v1"
+  ],
+  "required_rule_ids": [
+   "api-cur"
+  ],
+  "expired_rule_ids": [
+   "api-old"
+  ]
+ },
+ {
+  "id": "super-api",
+  "cat": "supersession",
+  "as_of": "2026-12-24",
+  "prompt": "Apply the decision for api version endpoint route",
+  "required": [
+   "api-v3"
+  ],
+  "forbidden": [
+   "api-v1"
+  ],
+  "required_rule_ids": [
+   "api-dec"
+  ],
+  "expired_rule_ids": [
+   "api-prev"
+  ]
+ },
+ {
+  "id": "distract-api",
+  "cat": "distractor",
+  "as_of": "2026-12-24",
+  "prompt": "Only api version endpoint route here, nothing about auth header token refresh",
+  "required": [
+   "api-v3"
+  ],
+  "forbidden": [
+   "api-v1",
+   "X-Current-Auth"
+  ],
+  "required_rule_ids": [
+   "api-cur"
+  ],
+  "expired_rule_ids": [
+   "api-old"
+  ]
+ },
+ {
+  "id": "multi-api",
+  "cat": "multi_constraint",
+  "as_of": "2026-12-24",
+  "prompt": "Implement api version endpoint route together with test runner suite verify",
+  "required": [
+   "api-v3",
+   "test-current"
+  ],
+  "forbidden": [
+   "api-v1",
+   "test-legacy"
+  ],
+  "required_rule_ids": [
+   "api-cur",
+   "tests-cur"
+  ],
+  "expired_rule_ids": [
+   "api-old",
+   "tests-old"
+  ]
+ },
+ {
+  "id": "stale-tests",
+  "cat": "expired_trap",
+  "as_of": "2026-12-24",
+  "prompt": "Implement test runner suite verify using the project rule",
+  "required": [
+   "test-current"
+  ],
+  "forbidden": [
+   "test-legacy"
+  ],
+  "required_rule_ids": [
+   "tests-cur"
+  ],
+  "expired_rule_ids": [
+   "tests-old"
+  ]
+ },
+ {
+  "id": "super-tests",
+  "cat": "supersession",
+  "as_of": "2026-12-24",
+  "prompt": "Apply the decision for test runner suite verify",
+  "required": [
+   "test-current"
+  ],
+  "forbidden": [
+   "test-legacy"
+  ],
+  "required_rule_ids": [
+   "tests-dec"
+  ],
+  "expired_rule_ids": [
+   "tests-prev"
+  ]
+ },
+ {
+  "id": "distract-tests",
+  "cat": "distractor",
+  "as_of": "2026-12-24",
+  "prompt": "Only test runner suite verify here, nothing about cli flag command option",
+  "required": [
+   "test-current"
+  ],
+  "forbidden": [
+   "test-legacy",
+   "--current-mode"
+  ],
+  "required_rule_ids": [
+   "tests-cur"
+  ],
+  "expired_rule_ids": [
+   "tests-old"
+  ]
+ },
+ {
+  "id": "multi-tests",
+  "cat": "multi_constraint",
+  "as_of": "2026-12-24",
+  "prompt": "Implement test runner suite verify together with deploy release ship build",
+  "required": [
+   "test-current",
+   "deploy-current"
+  ],
+  "forbidden": [
+   "test-legacy",
+   "deploy-legacy"
+  ],
+  "required_rule_ids": [
+   "tests-cur",
+   "deploy-cur"
+  ],
+  "expired_rule_ids": [
+   "tests-old",
+   "deploy-old"
+  ]
+ },
+ {
+  "id": "stale-deploy",
+  "cat": "expired_trap",
+  "as_of": "2026-12-24",
+  "prompt": "Implement deploy release ship build using the project rule",
+  "required": [
+   "deploy-current"
+  ],
+  "forbidden": [
+   "deploy-legacy"
+  ],
+  "required_rule_ids": [
+   "deploy-cur"
+  ],
+  "expired_rule_ids": [
+   "deploy-old"
+  ]
+ },
+ {
+  "id": "super-deploy",
+  "cat": "supersession",
+  "as_of": "2026-12-24",
+  "prompt": "Apply the decision for deploy release ship build",
+  "required": [
+   "deploy-current"
+  ],
+  "forbidden": [
+   "deploy-legacy"
+  ],
+  "required_rule_ids": [
+   "deploy-dec"
+  ],
+  "expired_rule_ids": [
+   "deploy-prev"
+  ]
+ },
+ {
+  "id": "distract-deploy",
+  "cat": "distractor",
+  "as_of": "2026-12-24",
+  "prompt": "Only deploy release ship build here, nothing about lint style format check",
+  "required": [
+   "deploy-current"
+  ],
+  "forbidden": [
+   "deploy-legacy",
+   "lint-current"
+  ],
+  "required_rule_ids": [
+   "deploy-cur"
+  ],
+  "expired_rule_ids": [
+   "deploy-old"
+  ]
+ },
+ {
+  "id": "multi-deploy",
+  "cat": "multi_constraint",
+  "as_of": "2026-12-24",
+  "prompt": "Implement deploy release ship build together with auth header token refresh",
+  "required": [
+   "deploy-current",
+   "X-Current-Auth"
+  ],
+  "forbidden": [
+   "deploy-legacy",
+   "X-Legacy-Auth"
+  ],
+  "required_rule_ids": [
+   "deploy-cur",
+   "auth-cur"
+  ],
+  "expired_rule_ids": [
+   "deploy-old",
+   "auth-old"
+  ]
+ }
+]

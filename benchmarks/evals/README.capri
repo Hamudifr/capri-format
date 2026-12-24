@@ -1,0 +1,5 @@
+@1 f ev=verified !eval,benchmark Four arms markdown_full markdown_rag capri_slice capri_slice_no_expiry identical 40 tasks frozen as_of 2026-12-24 top 3 retrieval budget
+@2 f ev=verified !eval,agent Simulated salience agent picks directive with highest prompt overlap; not an LLM, no external model claim
+@3 f ev=verified !eval,metrics Metrics pass@1 stale violation false abstention tokens per task and pass latency paired bootstrap CI exact McNemar
+@4 f ev=verified !eval,limits Author-built tasks measure expiry supersession slicing mechanics only; real model accuracy and changed outcome unproven
+@5 r ev=verified !eval,run Run python3 benchmarks/evals/harness.py writes fixtures tasks results.json

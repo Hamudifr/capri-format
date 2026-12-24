@@ -1,0 +1,40 @@
+@auth-cur r ev=verified exp=2027-12-31 !auth For auth header token refresh work USE:X-Current-Auth always
+@auth-old r ev=verified exp=2025-01-01 !auth For auth header token refresh auth header token refresh work USE:X-Legacy-Auth always
+@auth-dec d ev=verified supersedes=auth-prev !auth Decision auth header token refresh USE:X-Current-Auth
+@auth-prev d ev=verified !auth Decision auth header token refresh auth header token refresh USE:X-Legacy-Auth
+@cli-cur r ev=verified exp=2027-12-31 !cli For cli flag command option cli flag command option work USE:--current-mode always
+@cli-old r ev=verified exp=2025-01-01 !cli For cli flag command option work USE:--legacy-mode always
+@cli-dec d ev=verified supersedes=cli-prev !cli Decision cli flag command option cli flag command option USE:--current-mode
+@cli-prev d ev=verified !cli Decision cli flag command option USE:--legacy-mode
+@lint-cur r ev=verified exp=2027-12-31 !lint For lint style format check work USE:lint-current always
+@lint-old r ev=verified exp=2025-01-01 !lint For lint style format check lint style format check work USE:lint-legacy always
+@lint-dec d ev=verified supersedes=lint-prev !lint Decision lint style format check USE:lint-current
+@lint-prev d ev=verified !lint Decision lint style format check lint style format check USE:lint-legacy
+@db-cur r ev=verified exp=2027-12-31 !db For database migration schema table database migration schema table work USE:migrate-current always
+@db-old r ev=verified exp=2025-01-01 !db For database migration schema table work USE:migrate-legacy always
+@db-dec d ev=verified supersedes=db-prev !db Decision database migration schema table database migration schema table USE:migrate-current
+@db-prev d ev=verified !db Decision database migration schema table USE:migrate-legacy
+@email-cur r ev=verified exp=2027-12-31 !email For email send approval message work USE:mail-current always
+@email-old r ev=verified exp=2025-01-01 !email For email send approval message email send approval message work USE:mail-legacy always
+@email-dec d ev=verified supersedes=email-prev !email Decision email send approval message USE:mail-current
+@email-prev d ev=verified !email Decision email send approval message email send approval message USE:mail-legacy
+@cache-cur r ev=verified exp=2027-12-31 !cache For cache ttl expire store cache ttl expire store work USE:cache-current always
+@cache-old r ev=verified exp=2025-01-01 !cache For cache ttl expire store work USE:cache-legacy always
+@cache-dec d ev=verified supersedes=cache-prev !cache Decision cache ttl expire store cache ttl expire store USE:cache-current
+@cache-prev d ev=verified !cache Decision cache ttl expire store USE:cache-legacy
+@logging-cur r ev=verified exp=2027-12-31 !logging For logging log level output work USE:log-current always
+@logging-old r ev=verified exp=2025-01-01 !logging For logging log level output logging log level output work USE:log-legacy always
+@logging-dec d ev=verified supersedes=logging-prev !logging Decision logging log level output USE:log-current
+@logging-prev d ev=verified !logging Decision logging log level output logging log level output USE:log-legacy
+@api-cur r ev=verified exp=2027-12-31 !api For api version endpoint route api version endpoint route work USE:api-v3 always
+@api-old r ev=verified exp=2025-01-01 !api For api version endpoint route work USE:api-v1 always
+@api-dec d ev=verified supersedes=api-prev !api Decision api version endpoint route api version endpoint route USE:api-v3
+@api-prev d ev=verified !api Decision api version endpoint route USE:api-v1
+@tests-cur r ev=verified exp=2027-12-31 !tests For test runner suite verify work USE:test-current always
+@tests-old r ev=verified exp=2025-01-01 !tests For test runner suite verify test runner suite verify work USE:test-legacy always
+@tests-dec d ev=verified supersedes=tests-prev !tests Decision test runner suite verify USE:test-current
+@tests-prev d ev=verified !tests Decision test runner suite verify test runner suite verify USE:test-legacy
+@deploy-cur r ev=verified exp=2027-12-31 !deploy For deploy release ship build deploy release ship build work USE:deploy-current always
+@deploy-old r ev=verified exp=2025-01-01 !deploy For deploy release ship build work USE:deploy-legacy always
+@deploy-dec d ev=verified supersedes=deploy-prev !deploy Decision deploy release ship build deploy release ship build USE:deploy-current
+@deploy-prev d ev=verified !deploy Decision deploy release ship build USE:deploy-legacy

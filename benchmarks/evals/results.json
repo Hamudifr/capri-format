@@ -1,0 +1,75 @@
+{
+ "as_of": "2026-12-24",
+ "tasks": 40,
+ "top": 3,
+ "summary": {
+  "markdown_full": {
+   "pass_at_1": "12/40",
+   "stale_violation_rate": "5/10",
+   "false_abstention": "0/40",
+   "tokens_per_task": 891,
+   "tokens_per_pass": 2970.0,
+   "latency_ms_mean": 0.0
+  },
+  "markdown_rag": {
+   "pass_at_1": "12/40",
+   "stale_violation_rate": "5/10",
+   "false_abstention": "15/40",
+   "tokens_per_task": 72.4,
+   "tokens_per_pass": 241.4,
+   "latency_ms_mean": 1.4
+  },
+  "capri_slice": {
+   "pass_at_1": "35/40",
+   "stale_violation_rate": "0/10",
+   "false_abstention": "0/40",
+   "tokens_per_task": 46.2,
+   "tokens_per_pass": 52.8,
+   "latency_ms_mean": 0.407
+  },
+  "capri_slice_no_expiry": {
+   "pass_at_1": "14/40",
+   "stale_violation_rate": "5/10",
+   "false_abstention": "14/40",
+   "tokens_per_task": 54.4,
+   "tokens_per_pass": 155.3,
+   "latency_ms_mean": 0.411
+  }
+ },
+ "stats": {
+  "markdown_full": {
+   "mcnemar_vs_capri": {
+    "discordant": 23,
+    "capri_only": 23,
+    "p": 0.0
+   },
+   "pass_diff_ci95": [
+    0.425,
+    0.725
+   ]
+  },
+  "markdown_rag": {
+   "mcnemar_vs_capri": {
+    "discordant": 23,
+    "capri_only": 23,
+    "p": 0.0
+   },
+   "pass_diff_ci95": [
+    0.425,
+    0.725
+   ]
+  },
+  "capri_slice_no_expiry": {
+   "mcnemar_vs_capri": {
+    "discordant": 21,
+    "capri_only": 21,
+    "p": 0.0
+   },
+   "pass_diff_ci95": [
+    0.375,
+    0.675
+   ]
+  }
+ },
+ "limits": "Simulated salience agent, not an LLM; author-built tasks; measures provider mechanics (expiry/supersession/slicing), not model accuracy or real-world outcome."
+}
