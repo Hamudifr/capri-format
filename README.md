@@ -88,6 +88,8 @@ JSON. Demo: `python3 demos/demo_convert.py`.
 > time-travel until records expire, tap one to see its anatomy, plant an
 > error and watch validation glitch-block it.
 
+<img src="assets/anatomy.svg" alt="Anatomy of a record — id, kind, evidence, expiry, source, triggers and body light up in turn" width="100%">
+
 <img src="assets/lifecycle.svg" alt="A record is born with evidence, surfaces on trigger, then expires instead of going silently stale" width="100%">
 
 ## Anatomy of a record
@@ -346,6 +348,8 @@ More: [FAQ.capri](FAQ.capri).
 | [benchmarks/](benchmarks/) | Reproducible mini-benchmark |
 | [docs/index.html](docs/index.html) | Interactive project site |
 | [assets/hero.svg](assets/hero.svg) | Animated front-page hero |
+| [assets/anatomy.svg](assets/anatomy.svg) | Animated record anatomy |
+| [assets/lifecycle.svg](assets/lifecycle.svg) | Animated record lifecycle |
 | [LICENSE.capri](LICENSE.capri) | License, canonical records |
 
 ## License

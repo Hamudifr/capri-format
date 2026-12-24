@@ -40,152 +40,155 @@
 @39 f ^87
 @40 f ^88
 @41 f ^90
-@42 g ev=verified !anatomy,of,record ^95
-@43 f ^96
-@44 f ^97
-@45 f ^98
-@46 f ^99
-@47 f ^100
-@48 f ^101
-@49 f !grammar ^107
-@50 f ^110
+@42 f ^92
+@43 g ev=verified !anatomy,of,record ^97
+@44 f ^98
+@45 f ^99
+@46 f ^100
+@47 f ^101
+@48 f ^102
+@49 f ^103
+@50 f !grammar ^109
 @51 f ^112
-@52 g ^113
-@53 g ev=verified ^114
-@54 f ^115
-@55 f ev=verified ^116
-@56 f ^117
-@57 r ^118
-@58 f ^120
-@59 f ^121
+@52 f ^114
+@53 g ^115
+@54 g ev=verified ^116
+@55 f ^117
+@56 f ev=verified ^118
+@57 f ^119
+@58 r ^120
+@59 f ^122
 @60 f ^123
 @61 f ^125
-@62 f ^126
-@63 f ^127
+@62 f ^127
+@63 f ^128
 @64 f ^129
-@65 f !capabilities ^134
-@66 f ^136
-@67 f ^137
-@68 f ^138
-@69 f ^143
-@70 f ev=verified ^145
-@71 f ev=verified ^146
-@72 f ^147
-@73 f ^148
-@74 f ^153
+@65 f ^131
+@66 f !capabilities ^136
+@67 f ^138
+@68 f ^139
+@69 f ^140
+@70 f ^145
+@71 f ev=verified ^147
+@72 f ev=verified ^148
+@73 f ^149
+@74 f ^150
 @75 f ^155
-@76 f ^156
-@77 f ^157
-@78 r ^162
-@79 g ^164
-@80 f ^165
-@81 r ^166
-@82 f ^171
-@83 r ^173
-@84 f ^174
-@85 f ^175
-@86 f ^180
+@76 f ^157
+@77 f ^158
+@78 f ^159
+@79 r ^164
+@80 g ^166
+@81 f ^167
+@82 r ^168
+@83 f ^173
+@84 r ^175
+@85 f ^176
+@86 f ^177
 @87 f ^182
-@88 f ^183
-@89 f ^184
-@90 f ^189
+@88 f ^184
+@89 f ^185
+@90 f ^186
 @91 f ^191
-@92 f ^192
-@93 f ^193
-@94 f ^197
-@95 f !sdk ^201
-@96 f ^202
+@92 f ^193
+@93 f ^194
+@94 f ^195
+@95 f ^199
+@96 f !sdk ^203
 @97 f ^204
-@98 f ^207
-@99 r ^208
-@100 r ^209
-@101 f ^210
-@102 f ^213
-@103 f ^216
+@98 f ^206
+@99 f ^209
+@100 r ^210
+@101 r ^211
+@102 f ^212
+@103 f ^215
 @104 f ^218
-@105 f ^219
-@106 f ^220
-@107 g ^221
-@108 f ^222
-@109 f ^225
-@110 r !examples,and,demos ^229
-@111 f ^230
-@112 f ^231
-@113 r ^232
-@114 f ^233
-@115 f ^234
-@116 f ^235
-@117 f ^236
-@118 f ^237
-@119 f !measured ^241
-@120 f ^242
+@105 f ^220
+@106 f ^221
+@107 f ^222
+@108 g ^223
+@109 f ^224
+@110 f ^227
+@111 r !examples,and,demos ^231
+@112 f ^232
+@113 f ^233
+@114 r ^234
+@115 f ^235
+@116 f ^236
+@117 f ^237
+@118 f ^238
+@119 f ^239
+@120 f !measured ^243
 @121 f ^244
 @122 f ^246
-@123 f ^247
-@124 f ^248
-@125 f ^249
-@126 f ^250
-@127 f ^251
-@128 f ^252
-@129 f !adoption ^256
-@130 f ^258
-@131 f ^259
-@132 f ^260
-@133 f ^261
-@134 f ^262
-@135 f ^263
-@136 f ^264
-@137 r ^265
-@138 f ^266
-@139 f ^267
+@123 f ^248
+@124 f ^249
+@125 f ^250
+@126 f ^251
+@127 f ^252
+@128 f ^253
+@129 f ^254
+@130 f !adoption ^258
+@131 f ^260
+@132 f ^261
+@133 f ^262
+@134 f ^263
+@135 f ^264
+@136 f ^265
+@137 f ^266
+@138 r ^267
+@139 f ^268
 @140 f ^269
-@141 f !faq ^274
-@142 f ^276
-@143 f ^277
-@144 f ^282
-@145 r ^284
-@146 f ^285
-@147 f ^286
-@148 f ^291
+@141 f ^271
+@142 f !faq ^276
+@143 f ^278
+@144 f ^279
+@145 f ^284
+@146 r ^286
+@147 f ^287
+@148 f ^288
 @149 f ^293
-@150 f ^294
-@151 f ^299
+@150 f ^295
+@151 f ^296
 @152 f ^301
-@153 f ^302
-@154 f ^307
+@153 f ^303
+@154 f ^304
 @155 f ^309
-@156 f ^310
-@157 f ^315
+@156 f ^311
+@157 f ^312
 @158 f ^317
-@159 f ^321
-@160 f !honest,limits ^325
-@161 f ^326
-@162 f ^327
-@163 f ^328
-@164 f ^329
-@165 f !repository,contents ^333
-@166 f ^335
-@167 f ^336
-@168 f ^337
-@169 f ^338
-@170 f ^339
-@171 f ^340
-@172 f ^341
-@173 f ^342
-@174 r ^343
-@175 f ^344
-@176 f ^345
-@177 f ^346
-@178 f ^347
-@179 f ^348
-@180 f !license ^352
-@181 f !repository,format ^356
-@182 f ^357
-@183 f ^358
-@184 f ^359
-@185 f ^360
-@186 f ^361
-@187 f ^362
+@159 f ^319
+@160 f ^323
+@161 f !honest,limits ^327
+@162 f ^328
+@163 f ^329
+@164 f ^330
+@165 f ^331
+@166 f !repository,contents ^335
+@167 f ^337
+@168 f ^338
+@169 f ^339
+@170 f ^340
+@171 f ^341
+@172 f ^342
+@173 f ^343
+@174 f ^344
+@175 r ^345
+@176 f ^346
+@177 f ^347
+@178 f ^348
+@179 f ^349
+@180 f ^350
+@181 f ^351
+@182 f ^352
+@183 f !license ^356
+@184 f !repository,format ^360
+@185 f ^361
+@186 f ^362
+@187 f ^363
+@188 f ^364
+@189 f ^365
+@190 f ^366
 ===verbatim===
 <div align="center">
 
@@ -276,6 +279,8 @@ JSON. Demo: `python3 demos/demo_convert.py`.
 > drift like shards and notice your pointer. Catch a slice with a query,
 > time-travel until records expire, tap one to see its anatomy, plant an
 > error and watch validation glitch-block it.
+
+<img src="assets/anatomy.svg" alt="Anatomy of a record — id, kind, evidence, expiry, source, triggers and body light up in turn" width="100%">
 
 <img src="assets/lifecycle.svg" alt="A record is born with evidence, surfaces on trigger, then expires instead of going silently stale" width="100%">
 
@@ -535,6 +540,8 @@ More: [FAQ.capri](FAQ.capri).
 | [benchmarks/](benchmarks/) | Reproducible mini-benchmark |
 | [docs/index.html](docs/index.html) | Interactive project site |
 | [assets/hero.svg](assets/hero.svg) | Animated front-page hero |
+| [assets/anatomy.svg](assets/anatomy.svg) | Animated record anatomy |
+| [assets/lifecycle.svg](assets/lifecycle.svg) | Animated record lifecycle |
 | [LICENSE.capri](LICENSE.capri) | License, canonical records |
 
 ## License

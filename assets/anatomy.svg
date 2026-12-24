@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 300" role="img" aria-label="Anatomy of a record: id, kind, evidence, expiry, source, triggers, body — each part lights up in turn">
+<title>Anatomy of a .capri record</title>
+<style>
+ .bg{fill:#070b08}.ink{fill:#eaffef;font-family:ui-monospace,Menlo,Consolas,monospace}
+ .mut{fill:#8fb89c;font-family:ui-monospace,Menlo,Consolas,monospace}
+ .seg{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:21px;font-weight:700}
+ @keyframes hl{0%,4%{opacity:.28}10%,20%{opacity:1}28%,100%{opacity:.28}}
+ @keyframes card{0%,4%{opacity:0;transform:translateY(10px)}10%,20%{opacity:1;transform:none}28%,100%{opacity:0;transform:translateY(10px)}}
+ @keyframes under{0%,4%{transform:scaleX(0)}10%,20%{transform:scaleX(1)}28%,100%{transform:scaleX(0)}}
+ .u{transform-box:fill-box;transform-origin:left center}
+ @media (prefers-reduced-motion:reduce){*{animation:none!important}.seg{opacity:1}}
+</style>
+<rect class="bg" width="1200" height="300" rx="16"/>
+<text x="60" y="58" font-size="16" class="mut">// one record, seven parts — watch each one light up</text>
+<!-- the record line, segmented -->
+<g class="seg">
+ <text x="60"  y="118" fill="#00fe6b" style="animation:hl 14s linear infinite">@1</text>
+ <text x="112" y="118" fill="#2e9bff" style="animation:hl 14s linear -2s infinite">g</text>
+ <text x="152" y="118" fill="#7dffb0" style="animation:hl 14s linear -4s infinite">ev=verified</text>
+ <text x="318" y="118" fill="#ffb454" style="animation:hl 14s linear -6s infinite">exp=2027-01-23</text>
+ <text x="516" y="118" fill="#c792ff" style="animation:hl 14s linear -8s infinite">src=rules</text>
+ <text x="640" y="118" fill="#fe003f" style="animation:hl 14s linear -10s infinite">!email,send</text>
+ <text x="800" y="118" fill="#eaffef" style="animation:hl 14s linear -12s infinite">Never send…</text>
+</g>
+<!-- underlines sweep with the highlight -->
+<g>
+ <rect class="u" x="60"  y="130" width="34"  height="4" rx="2" fill="#00fe6b" style="animation:under 14s linear infinite"/>
+ <rect class="u" x="112" y="130" width="14"  height="4" rx="2" fill="#2e9bff" style="animation:under 14s linear -2s infinite"/>
+ <rect class="u" x="152" y="130" width="142" height="4" rx="2" fill="#7dffb0" style="animation:under 14s linear -4s infinite"/>
+ <rect class="u" x="318" y="130" width="174" height="4" rx="2" fill="#ffb454" style="animation:under 14s linear -6s infinite"/>
+ <rect class="u" x="516" y="130" width="100" height="4" rx="2" fill="#c792ff" style="animation:under 14s linear -8s infinite"/>
+ <rect class="u" x="640" y="130" width="136" height="4" rx="2" fill="#fe003f" style="animation:under 14s linear -10s infinite"/>
+ <rect class="u" x="800" y="130" width="140" height="4" rx="2" fill="#eaffef" style="animation:under 14s linear -12s infinite"/>
+</g>
+<!-- explanation cards cycle in sync -->
+<g font-size="19">
+ <g style="animation:card 14s linear infinite"><rect x="60" y="168" width="560" height="86" rx="12" fill="#0e1a11" stroke="#00fe6b"/><text x="84" y="204" class="ink"><tspan fill="#00fe6b" font-weight="700">@1</tspan> — stable id, cite it anywhere</text><text x="84" y="234" font-size="15" class="mut">records are addressable, not buried in prose</text></g>
+ <g opacity="0" style="animation:card 14s linear -2s infinite"><rect x="60" y="168" width="560" height="86" rx="12" fill="#0e1a11" stroke="#2e9bff"/><text x="84" y="204" class="ink"><tspan fill="#2e9bff" font-weight="700">g</tspan> — kind: guard / rule / skill / fact…</text><text x="84" y="234" font-size="15" class="mut">typed, so agents can filter by role</text></g>
+ <g opacity="0" style="animation:card 14s linear -4s infinite"><rect x="60" y="168" width="560" height="86" rx="12" fill="#0e1a11" stroke="#7dffb0"/><text x="84" y="204" class="ink"><tspan fill="#7dffb0" font-weight="700">ev=verified</tspan> — how well-supported</text><text x="84" y="234" font-size="15" class="mut">verified / reported / inferred / unknown</text></g>
+ <g opacity="0" style="animation:card 14s linear -6s infinite"><rect x="60" y="168" width="560" height="86" rx="12" fill="#171106" stroke="#ffb454"/><text x="84" y="204" class="ink"><tspan fill="#ffb454" font-weight="700">exp=2027-01-23</tspan> — when it goes stale</text><text x="84" y="234" font-size="15" class="mut">expiry flags itself; nothing rots silently</text></g>
+ <g opacity="0" style="animation:card 14s linear -8s infinite"><rect x="60" y="168" width="560" height="86" rx="12" fill="#120e1a" stroke="#c792ff"/><text x="84" y="204" class="ink"><tspan fill="#c792ff" font-weight="700">src=rules</tspan> — where it came from</text><text x="84" y="234" font-size="15" class="mut">provenance on every claim</text></g>
+ <g opacity="0" style="animation:card 14s linear -10s infinite"><rect x="60" y="168" width="560" height="86" rx="12" fill="#1a0a10" stroke="#fe003f"/><text x="84" y="204" class="ink"><tspan fill="#fe003f" font-weight="700">!email,send</tspan> — trigger words</text><text x="84" y="234" font-size="15" class="mut">the words that surface it, just in time</text></g>
+ <g opacity="0" style="animation:card 14s linear -12s infinite"><rect x="60" y="168" width="560" height="86" rx="12" fill="#0e1a11" stroke="#eaffef"/><text x="84" y="204" class="ink"><tspan font-weight="700">body</tspan> — the knowledge itself</text><text x="84" y="234" font-size="15" class="mut">one retrievable unit, verbatim if needed</text></g>
+</g>
+<text x="700" y="204" font-size="16" class="mut">hover-free, script-free:</text>
+<text x="700" y="232" font-size="16" class="mut">pure SVG + CSS, animates</text>
+<text x="700" y="260" font-size="16" class="mut">even inside an img tag</text>
+</svg>
