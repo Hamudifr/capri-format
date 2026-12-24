@@ -26,11 +26,16 @@ trigger-indexed records that an agent can query in small slices.
 
 ## Contents
 
+- [CAPABILITIES.md](CAPABILITIES.md) — casual tour, each capability demoed
+- [USAGE.md](USAGE.md) — SDK guide and record anatomy
 - [SPEC.md](SPEC.md) — record grammar, evidence levels, conformance L1–L3
 - [capri_sdk.py](capri_sdk.py) — the SDK
 - [BENCHMARK.md](BENCHMARK.md) — measured numbers with denominators
+- [benchmarks/](benchmarks/) — reproducible mini-benchmark
 - [ADOPTION.md](ADOPTION.md) — how a runtime adopts .capri in layers
-- [examples/agent-core.capri](examples/agent-core.capri) — minimal example
+- [examples/](examples/) — agent core, skill, memory, rules, project records
+- [demos/](demos/) — runnable demos: query, validate, expiry, convert
+- [FAQ.md](FAQ.md) — common questions
 - [docs/index.html](docs/index.html) — project site
 
 ## Quick start

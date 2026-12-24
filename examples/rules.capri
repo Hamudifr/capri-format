@@ -1,0 +1,6 @@
+#capri/1 example: guardrail rules an agent surfaces by trigger
+@1 g ev=verified !email,send,approval Never send email without explicit approval of the exact text
+@2 g ev=verified !delete,destructive,approval Destructive actions need explicit approval and a rollback plan
+@3 g ev=verified !secret,credential,share Never share secrets or credentials in chat, logs or files
+@4 r ev=verified !claim,proof,evidence Claims like done, fixed or better need evidence in the same report
+@5 r ev=verified !skill,task,start Check all skill triggers before starting a task; read the relevant ones

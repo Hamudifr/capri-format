@@ -1,0 +1,6 @@
+#capri/1 example: project knowledge base
+@1 f ev=verified !architecture,core,design Core: one record per retrievable unit, query returns small slices
+@2 d ev=verified !decision,sdk,stdlib Decision: single-file stdlib-only SDK, no dependencies to install
+@3 p ev=reported !release,checklist,ship Release: selftest passes, benchmark updated, changelog written
+@4 f ev=reported exp=2027-03-01 !roadmap,next,plan Roadmap snapshot; refresh at the next milestone
+@5 r ev=verified !benchmark,measure,proof Benchmarks report denominators and the exact query set size

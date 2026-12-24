@@ -1,0 +1,6 @@
+#capri/1 example: long-term memory with evidence and expiry
+@1 f ev=verified !preference,format,report Reports: clear words first, technical detail after
+@2 f ev=reported exp=2027-01-23 !project,status,status-check Project status snapshot; re-verify before relying on it
+@3 d ev=verified !decision,format,core Decision: knowledge lives in typed records with triggers, evidence and expiry
+@4 r ev=verified !memory,stale,expired Expired memory is flagged for re-verification, never silently treated as current
+@5 f ev=inferred !preference,tone,inferred Inferred preference, labelled inferred until confirmed
