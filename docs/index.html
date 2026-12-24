@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>.capri — a knowledge format for AI agents</title>
+<style>
+body{font-family:ui-monospace,Menlo,Consolas,monospace;background:#0b0f0c;color:#e8f5e9;margin:0;padding:2rem 1rem;line-height:1.6}
+main{max-width:760px;margin:auto}h1{color:#00fe6b}h2{color:#7dffb0;margin-top:2rem}
+pre{background:#121a13;border:1px solid #1f3324;border-radius:8px;padding:1rem;overflow-x:auto}
+a{color:#00fe6b}.stat{display:inline-block;margin:.4rem 1.2rem .4rem 0}.stat b{color:#00fe6b;font-size:1.4rem;display:block}
+</style></head><body><main>
+<h1>.capri</h1>
+<p><strong>A knowledge format for AI agents.</strong></p>
+<p>Typed, evidence-labelled, expiring, trigger-indexed records an agent can
+query in slices instead of loading whole documents.</p>
+<pre>@1 g ev=verified !email,send,approval Never send email without explicit approval
+@2 r ev=verified !memory,history,recall Search memory before answering history questions
+@3 s ev=verified !optimize,stop,ceiling Enough-ceiling: baseline, marginal gain, stop at noise</pre>
+<h2>Measured</h2>
+<p>
+<span class="stat"><b>~410 chars</b>average retrieval slice</span>
+<span class="stat"><b>0.26 ms</b>query</span>
+<span class="stat"><b>26/28</b>hard-query recall</span>
+<span class="stat"><b>5/5</b>planted schema errors caught</span>
+</p>
+<h2>Honest limits</h2>
+<p>Records can be generated from existing documents or authored by agents.
+Spec, SDK and evidence are in the repository.</p>
+<p><a href="../SPEC.md">Spec</a> · <a href="../BENCHMARK.md">Benchmark</a> ·
+<a href="../ADOPTION.md">Adoption</a> · <a href="../capri_sdk.py">SDK</a></p>
+</main></body></html>

@@ -1,0 +1,5 @@
+@1 g ev=verified !email,send,approval Never send email without explicit approval
+@2 r ev=verified !memory,history,recall Search memory before answering history questions
+@3 s ev=verified !optimize,stop,ceiling Enough-ceiling: baseline, marginal gain, stop at noise
+@4 f ev=reported exp=2027-01-23 !capri,format .capri query returns small top-k record slices
+@5 d ev=verified !format,core .capri records carry evidence, expiry and triggers
