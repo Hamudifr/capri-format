@@ -1,0 +1,14 @@
+#capri/1 example: a coding assistant's working knowledge
+@1 g ev=verified src=coding-assistant !delete,destructive,approval Never delete files or history without explicit approval of the exact scope
+@2 g ev=verified src=coding-assistant !secret,credential,share Never paste secrets or credentials into code, logs, or chat
+@3 r ev=verified src=coding-assistant !test,verify,evidence Run the test suite before claiming a change works
+@4 r ev=reported src=coding-assistant !review,diff,scope Keep each change small enough to review in one sitting
+@5 s ev=verified src=coding-assistant !debug,reproduce,isolate Debugging: reproduce first, shrink the failing case, then fix the cause
+@6 s ev=inferred !refactor,naming,clarity Refactoring: rename for clarity before restructuring behaviour
+@7 f ev=verified src=coding-assistant !format,records,query Records are typed and evidence-labelled, and queries return small slices
+@8 f ev=reported src=coding-assistant !stdlib,dependencies,offline The SDK is stdlib-only, so it runs offline with nothing to install
+@9 d ev=verified src=coding-assistant !decision,format,core Decision: store agent knowledge as records, not whole documents
+@10 d ev=inferred !decision,budget,context Decision: cap returned context with a character budget per query
+@11 t ev=reported src=coding-assistant exp=2027-03-01 !state,release,status State: current release is stable; re-check status after March
+@12 t ev=reported src=coding-assistant exp=2020-01-01 !state,old,expired State: old snapshot kept on purpose to show expiry flagging
+@13 q ev=unverified !question,open,roadmap Open question: which record kinds do people actually query most?
