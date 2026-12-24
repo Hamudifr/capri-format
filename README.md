@@ -22,20 +22,20 @@ trigger-indexed records that an agent can query in small slices.
   between common text formats and .capri.
 - Measured on a real agent knowledge base: recall 37/40 on a 40-query set,
   26/28 on hard queries (typos, paraphrase, compounds), query 0.26 ms,
-  small retrieval slices. See [BENCHMARK.md](BENCHMARK.md).
+  small retrieval slices. See [BENCHMARK.capri](BENCHMARK.capri).
 
 ## Contents
 
-- [CAPABILITIES.md](CAPABILITIES.md) — casual tour, each capability demoed
-- [USAGE.md](USAGE.md) — SDK guide and record anatomy
-- [SPEC.md](SPEC.md) — record grammar, evidence levels, conformance L1–L3
+- [CAPABILITIES.capri](CAPABILITIES.capri) — casual tour, each capability demoed
+- [USAGE.capri](USAGE.capri) — SDK guide and record anatomy
+- [SPEC.capri](SPEC.capri) — record grammar, evidence levels, conformance L1–L3
 - [capri_sdk.py](capri_sdk.py) — the SDK
-- [BENCHMARK.md](BENCHMARK.md) — measured numbers with denominators
-- [benchmarks/](benchmarks/) — reproducible mini-benchmark
-- [ADOPTION.md](ADOPTION.md) — how a runtime adopts .capri in layers
+- [BENCHMARK.capri](BENCHMARK.capri) — measured numbers with denominators
+- [benchmarks/README.capri](benchmarks/README.capri) — reproducible mini-benchmark
+- [ADOPTION.capri](ADOPTION.capri) — how a runtime adopts .capri in layers
 - [examples/](examples/) — agent core, skill, memory, rules, project records
-- [demos/](demos/) — runnable demos: query, validate, expiry, convert
-- [FAQ.md](FAQ.md) — common questions
+- [demos/README.capri](demos/README.capri) — runnable demos: query, validate, expiry, convert
+- [FAQ.capri](FAQ.capri) — common questions
 - [docs/index.html](docs/index.html) — project site
 
 ## Quick start
@@ -47,3 +47,12 @@ python3 capri_sdk.py selftest
 ## License
 
 All rights reserved — no license is granted to use, copy, modify, or distribute. See [LICENSE](LICENSE).
+
+## Repository format
+
+Every document in this repository is stored as `.capri` records —
+including this readme ([README.capri](README.capri)) and the license
+([LICENSE.capri](LICENSE.capri)). Two plain-text files remain only
+because the hosting platform requires those exact names to render
+the front page and detect the license: `README.md` and `LICENSE`.
+The `.capri` files are canonical.

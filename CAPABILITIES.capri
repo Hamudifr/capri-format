@@ -1,0 +1,82 @@
+#capri/1 src=CAPABILITIES.md eol=1
+@1 f !what,capri,can ^2
+@2 f !ask,get,slice ^7
+@3 f ^8
+@4 f ^9
+@5 f ev=verified !records,that,know ^13
+@6 f ^14
+@7 f ^15
+@8 f ^16
+@9 f !memory,that,expires ^20
+@10 f ^21
+@11 f ^22
+@12 g !triggers,the,right ^26
+@13 r ^27
+@14 r ^28
+@15 r !skills,as,records ^32
+@16 f ^33
+@17 f ^34
+@18 f !validation,before,trust ^38
+@19 f ^39
+@20 f ^40
+@21 f !bring,your,notes ^44
+@22 f ^45
+@23 f ^46
+@24 f !one,file,no ^50
+@25 f ^51
+@26 f ^52
+===verbatim===
+# What .capri can do
+
+A casual tour. Every capability below has a runnable demo or example in
+this repo.
+
+## Ask, get a slice
+
+Knowledge is stored as small typed records. A query returns the few
+records a task needs, with their kind and evidence level attached.
+Demo: `python3 demos/demo_query.py`
+
+## Records that know how sure they are
+
+Each record carries an evidence label — `verified`, `reported`,
+`inferred`, `unknown` — so an agent can tell a checked fact from a
+guess at read time, not by vibes.
+Example: [examples/memory.capri](examples/memory.capri)
+
+## Memory that expires on purpose
+
+Records can carry `exp=YYYY-MM-DD`. Past that date validation flags
+them for re-verification instead of letting stale facts pose as current.
+Demo: `python3 demos/demo_expiry.py`
+
+## Triggers: the right rule at the right moment
+
+`!email,send,approval` means: surface this record when a task mentions
+sending email. Guardrails, skills and preferences all ride the same
+mechanism. Example: [examples/rules.capri](examples/rules.capri)
+
+## Skills as records
+
+A skill is a handful of records: when it applies, its rules, its review
+date. An agent audits all skill triggers cheaply, then reads only the
+winners in full. Example: [examples/skill.capri](examples/skill.capri)
+
+## Validation before trust
+
+Unique ids, known kinds, known evidence levels, sane expiry dates,
+non-empty bodies — checked mechanically, errors named line by line.
+Demo: `python3 demos/demo_validate.py`
+
+## Bring your notes, keep your notes
+
+The SDK converts common note formats into records and back out to JSON,
+and a verbatim block preserves source text byte-exact when round-trip
+fidelity matters. Demo: `python3 demos/demo_convert.py`
+
+## One file, no dependencies
+
+The whole SDK is a single stdlib-only Python file: parse, validate,
+query, convert. Copy it anywhere an agent runs.
+See [USAGE.md](USAGE.capri) and [SPEC.md](SPEC.capri).
+===end===

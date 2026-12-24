@@ -1,0 +1,54 @@
+#capri/1 src=FAQ.md eol=1
+@1 f !faq ^2
+@2 f ^3
+@3 f ^4
+@4 f ^6
+@5 r ^7
+@6 f ^8
+@7 f ^9
+@8 f ^11
+@9 f ^12
+@10 f ev=verified ^13
+@11 f ^16
+@12 f ^17
+@13 f ^18
+@14 f ^20
+@15 f ^21
+@16 f ^22
+@17 f ^24
+@18 f ^25
+@19 f ^26
+@20 f ^28
+@21 f ^29
+===verbatim===
+# FAQ
+
+**Who is .capri for?**
+AI agents and the runtimes around them: anything that stores knowledge
+and needs the right slice of it at task time.
+
+**What goes in a record?**
+One retrievable unit: a rule, a fact, a decision, a procedure step, a
+skill fragment. If two ideas would be retrieved separately, they are
+two records.
+
+**Why evidence labels?**
+So an agent can weigh a checked fact differently from a guess without
+re-reading provenance prose. `verified`, `reported`, `inferred`,
+`unknown`.
+
+**Why expiry dates?**
+Knowledge goes stale. An expiry date turns "silently wrong forever"
+into "flagged for re-verification on a known day".
+
+**How does an agent find records?**
+Triggers plus BM25 over bodies. Query returns top-k slices; the agent
+loads those, not the whole base.
+
+**What does adoption look like?**
+In layers: annotate, generate an index beside existing notes, then let
+records become canonical where it pays. See [ADOPTION.md](ADOPTION.capri).
+
+**Is there a license to use this?**
+No. All rights reserved; see [LICENSE](LICENSE).
+===end===

@@ -1,0 +1,17 @@
+#capri/1 src=BENCHMARK.md eol=1
+@1 f !benchmark,capri,capabilities ^2
+@2 f ^3
+@3 f ^4
+@4 f ^5
+@5 f ^6
+@6 f ^7
+===verbatim===
+# Benchmark — .capri capabilities, measured
+
+Index form (20 files, 40-query set): recall 37/40, query 0.26 ms,
+retrieval slices average ~410 chars per hit.
+Hard queries (typos, paraphrase, compounds): recall 26/28 full corpus.
+SDK form: storage 1.052x of source text (body stored once, header
+defaults), verbatim round-trip byte-exact.
+Validation: planted schema errors caught 5/5.
+===end===

@@ -1,0 +1,30 @@
+#capri/1 src=demos/README.md eol=1
+@1 f !demos ^2
+@2 f ^5
+@3 f ^6
+@4 f ^7
+@5 f ^8
+@6 f ^11
+@7 r ^14
+@8 g ^15
+@9 f ^16
+===verbatim===
+# Demos
+
+All runnable with the stdlib-only SDK, no install:
+
+```bash
+python3 demos/demo_query.py     # ask, get small slices back
+python3 demos/demo_validate.py  # schema errors, named
+python3 demos/demo_expiry.py    # stale records get flagged
+python3 demos/demo_convert.py   # notes in, records out
+```
+
+Sample output from `demo_query.py`:
+
+```text
+Q: can I send this email  (from examples/rules.capri, 584 chars total)
+  @1 [g] Never send email without explicit approval of the exact text
+  -> returned 60 chars of body
+```
+===end===
