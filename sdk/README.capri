@@ -2,9 +2,8 @@
 ===verbatim===
 # Lane 1 — Capri SDK ports + Python runtime
 
-**License: all rights reserved. No license is granted** to use, copy, modify,
-or distribute this code. (`private: true` / `UNLICENSED` in ts/package.json,
-`LicenseRef-All-Rights-Reserved` in rust/Cargo.toml.)
+**License: MIT, copyright (c) 2026 Hamudifr.** Use, copy, modify and
+distribute under MIT terms. (`MIT` in ts/package.json and rust/Cargo.toml.)
 
 Micro-SDKs in TypeScript, Go, Rust + a fuller Python runtime, all speaking
 `.capri/1` (see `~/workspace/capri-format/SPEC.md`) extended backward-compatibly:

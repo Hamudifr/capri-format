@@ -6,5 +6,5 @@
 @5 f ev=verified !prototype Security/multi-agent 78/78 tests: poisoning revocation permission secret adversarial transactions federation attribution leases verification sync transfer cross-modal economics failure-taxonomy autonomous-proposals: security/
 @6 f ev=verified !prototype Eval/tooling 19/19 tests: open benchmark ablations messy rates CLI schemas editor LSP merge-driver precommit test-generator: tooling/
 @7 f ev=unverified !blocker CI workflow file present .github/workflows/ci.yml, push may 403 workflow permission; local equivalent steps pass
-@8 f ev=verified !conflict License stays All Rights Reserved per maintainer explicit no-use; open-license advice not adopted without maintainer license-specific override
+@8 f ev=verified !conflict License changed to MIT copyright Hamudifr per maintainer explicit override; use granted under MIT terms
 @9 f ev=unverified !limit Synthetic benchmarks only; real changed-outcome, learned trust, true semantic embeddings, visual editor GUI, cumulative cross-agent learning at scale remain unproven prototypes or blockers above

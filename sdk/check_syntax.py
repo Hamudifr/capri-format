@@ -75,7 +75,7 @@ def main() -> int:
         "trust": ["Trust", "trust", "trust", "trust"],
         "header-defaults": ["#capri/", "#capri/", "#capri/", "#capri/"],
         "include": ["#include", "#include", "#include", "#include"],
-        "license-note": ["All rights reserved"] * 4,
+        "license-note": ["MIT License"] * 4,
     }
     for concept, needles in parity.items():
         for lang, src, needle in zip(("go", "rust", "ts", "py"), (go, rust, ts, py), needles):

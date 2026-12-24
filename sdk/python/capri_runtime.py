@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Capri runtime (micro) — .capri/1 + budget/tiers/trust/supersedes/scope/JSONL.
 
-All rights reserved. No license granted. See ../README.md.
+MIT License, copyright (c) 2026 Hamudifr. See ../../LICENSE.
 Stdlib only. No network. Telemetry sidecar stores hashes/ids only, never bodies.
 """
 from __future__ import annotations

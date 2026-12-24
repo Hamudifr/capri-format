@@ -1,4 +1,4 @@
-// Capri micro-SDK (TypeScript, zero deps). All rights reserved; no license granted.
+// Capri micro-SDK (TypeScript, zero deps). MIT License, copyright (c) 2026 Hamudifr.
 // .capri/1 + budget tiers / trust / supersedes / scope / JSONL / header defaults.
 export type Tier = "hot" | "warm" | "cold";
 export interface CapriRecord {

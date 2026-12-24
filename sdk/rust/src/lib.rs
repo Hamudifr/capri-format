@@ -1,5 +1,5 @@
 //! Capri micro-SDK (Rust, std only, zero dependencies).
-//! All rights reserved; no license granted.
+//! MIT License, copyright (c) 2026 Hamudifr.
 //! Semantics mirror ../python, ../ts, ../go: header defaults, `#include`
 //! listing (resolution is the caller's job), budget tiers, trust,
 //! supersedes, scope, JSONL (flat-object codec, hand-rolled).

@@ -1,4 +1,4 @@
-#capri/1 src=README.md eol=1
+#capri/1 src=README.md eol=1 sha=7d11b568070f
 @1 f !- ^0
 @2 f ^2
 @3 f ^4
@@ -25,7 +25,7 @@
 @24 f !try,it ^40
 @25 f ^43
 @26 f !selftest,pass ^50
-@27 r ^53
+@27 f ^53
 @28 f ^56
 @29 f ^61
 @30 f ^64
@@ -52,9 +52,9 @@
 @51 f ^112
 @52 f ^114
 @53 g ^115
-@54 g ev=verified ^116
+@54 g ^116
 @55 f ^117
-@56 f ev=verified ^118
+@56 f ^118
 @57 f ^119
 @58 r ^120
 @59 f ^122
@@ -70,7 +70,7 @@
 @69 f ^140
 @70 f ^145
 @71 f ev=verified ^147
-@72 f ev=verified ^148
+@72 f ^148
 @73 f ^149
 @74 f ^150
 @75 f ^155
@@ -80,9 +80,9 @@
 @79 r ^164
 @80 g ^166
 @81 f ^167
-@82 r ^168
+@82 f ^168
 @83 f ^173
-@84 r ^175
+@84 f ^175
 @85 f ^176
 @86 f ^177
 @87 f ^182
@@ -98,8 +98,8 @@
 @97 f ^204
 @98 f ^206
 @99 f ^209
-@100 r ^210
-@101 r ^211
+@100 f ^210
+@101 f ^211
 @102 f ^212
 @103 f ^215
 @104 f ^218
@@ -109,10 +109,10 @@
 @108 g ^223
 @109 f ^224
 @110 f ^227
-@111 r !examples,and,demos ^231
+@111 f !examples,and,demos ^231
 @112 f ^232
 @113 f ^233
-@114 r ^234
+@114 f ^234
 @115 f ^235
 @116 f ^236
 @117 f ^237
@@ -173,7 +173,7 @@
 @172 f ^342
 @173 f ^343
 @174 f ^344
-@175 r ^345
+@175 f ^345
 @176 f ^346
 @177 f ^347
 @178 f ^348
@@ -189,6 +189,11 @@
 @188 f ^364
 @189 f ^365
 @190 f ^366
+@191 f !more,inside ^369
+@192 f ^370
+@193 f ^371
+@194 f ^372
+@195 f ^373
 ===verbatim===
 <div align="center">
 
@@ -509,7 +514,7 @@ loads those, not the whole base.
 <details>
 <summary><b>Is there a license to use this?</b></summary>
 
-No. All rights reserved; see [LICENSE](LICENSE).
+Yes — MIT License, copyright Hamudifr. Use, copy, modify and distribute under its terms; see [LICENSE](LICENSE).
 
 </details>
 
@@ -546,7 +551,7 @@ More: [FAQ.capri](FAQ.capri).
 
 ## License
 
-All rights reserved — no license is granted to use, copy, modify, or distribute. See [LICENSE](LICENSE).
+MIT License — copyright (c) 2026 Hamudifr. Permission is granted to use, copy, modify, merge, publish, distribute, sublicense and sell copies, subject to including the copyright and permission notices. See [LICENSE](LICENSE).
 
 ## Repository format
 
@@ -557,4 +562,11 @@ because the hosting platform requires those exact names to render
 the front page and detect the license: `README.md` and `LICENSE`.
 The `.capri` files are canonical, and this `README.md` is the single
 explanatory page.
+
+## More inside
+- `sdk/` Python runtime plus TypeScript, Go and Rust micro-SDKs
+- `intelligence/` sufficiency, regret, counterfactual, simulation, diagnostics, calibration prototypes
+- `security/` poisoning, revocation, permission-aware retrieval, federation, transfer prototypes
+- `tooling/` CLI, benchmark, schemas, editor, LSP, merge driver, pre-commit and CI examples
+- `DISPOSITION.capri` every roadmap item: done, prototype, or exact blocker
 ===end===

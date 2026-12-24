@@ -1,5 +1,5 @@
 // Package capri is a micro-SDK for .capri/1 records.
-// All rights reserved; no license granted. Stdlib only, no network.
+// MIT License, copyright (c) 2026 Hamudifr. Stdlib only, no network.
 //
 // Semantics mirror ../python and ../ts: header defaults, #include listing
 // (resolution is the caller's job in Go), budget tiers, trust, supersedes,

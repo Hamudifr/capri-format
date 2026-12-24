@@ -317,7 +317,7 @@ loads those, not the whole base.
 <details>
 <summary><b>Is there a license to use this?</b></summary>
 
-No. All rights reserved; see [LICENSE](LICENSE).
+Yes — MIT License, copyright Hamudifr. Use, copy, modify and distribute under its terms; see [LICENSE](LICENSE).
 
 </details>
 
@@ -354,7 +354,7 @@ More: [FAQ.capri](FAQ.capri).
 
 ## License
 
-All rights reserved — no license is granted to use, copy, modify, or distribute. See [LICENSE](LICENSE).
+MIT License — copyright (c) 2026 Hamudifr. Permission is granted to use, copy, modify, merge, publish, distribute, sublicense and sell copies, subject to including the copyright and permission notices. See [LICENSE](LICENSE).
 
 ## Repository format
 
