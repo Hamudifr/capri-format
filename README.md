@@ -5,6 +5,33 @@
 **A knowledge format for AI agents.** Typed, evidence-labelled, expiring,
 trigger-indexed records an agent can query in small slices.
 
+[![MIT License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![CI](https://github.com/Hamudifr/capri-format/actions/workflows/ci.yml/badge.svg)](https://github.com/Hamudifr/capri-format/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Hamudifr/capri-format)](https://github.com/Hamudifr/capri-format/releases)
+
+**Install (one command, no dependencies):**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Hamudifr/capri-format/main/install.sh | sh
+# or: pip install git+https://github.com/Hamudifr/capri-format
+```
+
+**MCP quickstart** — three tools only (`capri_query`, `capri_validate`,
+`capri_propose`); no match abstains instead of guessing:
+
+```bash
+python3 mcp_server.py   # stdio JSON-RPC; tools/list, tools/call
+```
+
+**SDKs:**
+
+| Language | Path | Status |
+|---|---|---|
+| Python | `capri_sdk.py`, `sdk/python/` | selftest PASS, 12/12 tests |
+| TypeScript | `sdk/ts/` | 6/6 tests pass |
+| Go | `sdk/go/` | written, compile unverified |
+| Rust | `sdk/rust/` | written, compile unverified |
+
 [What it is](#what-it-is) · [Try it](#try-it) · [Anatomy](#anatomy-of-a-record) ·
 [Grammar](#grammar) · [Capabilities](#capabilities) · [SDK](#sdk) ·
 [Examples & demos](#examples-and-demos) · [Measured](#measured) ·
@@ -254,6 +281,15 @@ On a real agent knowledge base (details and denominators in
 | SDK storage vs source text | 1.052× (body stored once) |
 | Verbatim round-trip | byte-exact |
 
+Same 50 labelled tasks, retrieval architectures compared head to head:
+recall@3 0.60 → 1.00 and MRR 0.413 → 1.000 with the hybrid ranker;
+`.capri` slices averaged 72 chars returned per task at recall 1.00.
+Token cost per task: 262 with slices vs 880 loading whole files.
+Stale-rule catch: expired records are flagged by `validate` and excluded
+from queries by default (see `examples/coding-assistant.capri`).
+Full before/after: [CASE-STUDY.capri](CASE-STUDY.capri). Synthetic
+labelled tasks — real-world changed-outcome proof is still open.
+
 ## Adoption
 
 In layers, each useful on its own:
@@ -372,3 +408,5 @@ explanatory page.
 - `security/` poisoning, revocation, permission-aware retrieval, federation, transfer prototypes
 - `tooling/` CLI, benchmark, schemas, editor, LSP, merge driver, pre-commit and CI examples
 - `DISPOSITION.capri` every roadmap item: done, prototype, or exact blocker
+- [CONTRIBUTING.capri](CONTRIBUTING.capri) — starter tasks, conformance fixtures
+- [CHANGELOG.capri](CHANGELOG.capri) — release notes

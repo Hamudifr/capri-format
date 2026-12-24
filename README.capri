@@ -1,4 +1,4 @@
-#capri/1 src=README.md eol=1 sha=7d11b568070f
+#capri/1 src=README.md eol=1 sha=be1dfb13fb70
 @1 f !- ^0
 @2 f ^2
 @3 f ^4
@@ -6,194 +6,218 @@
 @5 f ^7
 @6 f ^8
 @7 f ^9
-@8 f ^10
+@8 f ^11
 @9 f ^14
-@10 f ^15
-@11 f ^16
-@12 f !what,it,is ^20
-@13 r ^21
-@14 f ^22
-@15 f ^23
-@16 f ^24
-@17 f ^25
-@18 g ev=verified ^28
-@19 f ev=verified ^29
-@20 g ev=verified ^30
-@21 f ^33
-@22 f ^34
-@23 f ^35
-@24 f !try,it ^40
+@10 f !or,pip,install ^18
+@11 f ^19
+@12 f ^22
+@13 f ^25
+@14 f ^27
+@15 f ^29
+@16 f ^30
+@17 f ^31
+@18 f ^32
+@19 f ^34
+@20 f ^35
+@21 f ^36
+@22 f ^37
+@23 f ^41
+@24 f ^42
 @25 f ^43
-@26 f !selftest,pass ^50
-@27 f ^53
-@28 f ^56
-@29 f ^61
-@30 f ^64
-@31 f !valid ^68
-@32 f ^69
-@33 f ^74
-@34 f ^77
-@35 f ^80
-@36 f ^81
-@37 f ^85
-@38 f ^86
-@39 f ^87
-@40 f ^88
-@41 f ^90
-@42 f ^92
-@43 g ev=verified !anatomy,of,record ^97
-@44 f ^98
-@45 f ^99
-@46 f ^100
+@26 f !what,it,is ^47
+@27 r ^48
+@28 f ^49
+@29 f ^50
+@30 f ^51
+@31 f ^52
+@32 g ev=verified ^55
+@33 f ev=verified ^56
+@34 g ev=verified ^57
+@35 f ^60
+@36 f ^61
+@37 f ^62
+@38 f !try,it ^67
+@39 f ^70
+@40 f !selftest,pass ^77
+@41 f ^80
+@42 f ^83
+@43 f ^88
+@44 f ^91
+@45 f !valid ^95
+@46 f ^96
 @47 f ^101
-@48 f ^102
-@49 f ^103
-@50 f !grammar ^109
+@48 f ^104
+@49 f ^107
+@50 f ^108
 @51 f ^112
-@52 f ^114
-@53 g ^115
-@54 g ^116
+@52 f ^113
+@53 f ^114
+@54 f ^115
 @55 f ^117
-@56 f ^118
-@57 f ^119
-@58 r ^120
-@59 f ^122
-@60 f ^123
-@61 f ^125
-@62 f ^127
-@63 f ^128
-@64 f ^129
-@65 f ^131
-@66 f !capabilities ^136
-@67 f ^138
-@68 f ^139
-@69 f ^140
+@56 f ^119
+@57 g ev=verified !anatomy,of,record ^124
+@58 f ^125
+@59 f ^126
+@60 f ^127
+@61 f ^128
+@62 f ^129
+@63 f ^130
+@64 f !grammar ^136
+@65 f ^139
+@66 f ^141
+@67 g ^142
+@68 g ^143
+@69 f ^144
 @70 f ^145
-@71 f ev=verified ^147
-@72 f ^148
+@71 f ^146
+@72 r ^147
 @73 f ^149
 @74 f ^150
-@75 f ^155
-@76 f ^157
-@77 f ^158
-@78 f ^159
-@79 r ^164
-@80 g ^166
-@81 f ^167
-@82 f ^168
-@83 f ^173
-@84 f ^175
-@85 f ^176
-@86 f ^177
-@87 f ^182
-@88 f ^184
-@89 f ^185
-@90 f ^186
-@91 f ^191
-@92 f ^193
-@93 f ^194
-@94 f ^195
-@95 f ^199
-@96 f !sdk ^203
-@97 f ^204
-@98 f ^206
-@99 f ^209
-@100 f ^210
-@101 f ^211
-@102 f ^212
-@103 f ^215
-@104 f ^218
-@105 f ^220
-@106 f ^221
-@107 f ^222
-@108 g ^223
-@109 f ^224
-@110 f ^227
-@111 f !examples,and,demos ^231
-@112 f ^232
-@113 f ^233
-@114 f ^234
-@115 f ^235
-@116 f ^236
-@117 f ^237
-@118 f ^238
-@119 f ^239
-@120 f !measured ^243
-@121 f ^244
-@122 f ^246
-@123 f ^248
-@124 f ^249
-@125 f ^250
-@126 f ^251
-@127 f ^252
-@128 f ^253
-@129 f ^254
-@130 f !adoption ^258
-@131 f ^260
-@132 f ^261
-@133 f ^262
-@134 f ^263
-@135 f ^264
-@136 f ^265
-@137 f ^266
-@138 r ^267
-@139 f ^268
-@140 f ^269
-@141 f ^271
-@142 f !faq ^276
-@143 f ^278
-@144 f ^279
+@75 f ^152
+@76 f ^154
+@77 f ^155
+@78 f ^156
+@79 f ^158
+@80 f !capabilities ^163
+@81 f ^165
+@82 f ^166
+@83 f ^167
+@84 f ^172
+@85 f ev=verified ^174
+@86 f ^175
+@87 f ^176
+@88 f ^177
+@89 f ^182
+@90 f ^184
+@91 f ^185
+@92 f ^186
+@93 r ^191
+@94 g ^193
+@95 f ^194
+@96 f ^195
+@97 f ^200
+@98 f ^202
+@99 f ^203
+@100 f ^204
+@101 f ^209
+@102 f ^211
+@103 f ^212
+@104 f ^213
+@105 f ^218
+@106 f ^220
+@107 f ^221
+@108 f ^222
+@109 f ^226
+@110 f !sdk ^230
+@111 f ^231
+@112 f ^233
+@113 f ^236
+@114 f ^237
+@115 f ^238
+@116 f ^239
+@117 f ^242
+@118 f ^245
+@119 f ^247
+@120 f ^248
+@121 f ^249
+@122 g ^250
+@123 f ^251
+@124 f ^254
+@125 f !examples,and,demos ^258
+@126 f ^259
+@127 f ^260
+@128 f ^261
+@129 f ^262
+@130 f ^263
+@131 f ^264
+@132 f ^265
+@133 f ^266
+@134 f !measured ^270
+@135 f ^271
+@136 f ^273
+@137 f ^275
+@138 f ^276
+@139 f ^277
+@140 f ^278
+@141 f ^279
+@142 f ^280
+@143 f ^281
+@144 f ^283
 @145 f ^284
-@146 r ^286
-@147 f ^287
-@148 f ^288
-@149 f ^293
-@150 f ^295
-@151 f ^296
-@152 f ^301
-@153 f ^303
-@154 f ^304
-@155 f ^309
-@156 f ^311
-@157 f ^312
-@158 f ^317
-@159 f ^319
-@160 f ^323
-@161 f !honest,limits ^327
-@162 f ^328
-@163 f ^329
-@164 f ^330
-@165 f ^331
-@166 f !repository,contents ^335
-@167 f ^337
-@168 f ^338
-@169 f ^339
-@170 f ^340
-@171 f ^341
-@172 f ^342
-@173 f ^343
-@174 f ^344
-@175 f ^345
-@176 f ^346
-@177 f ^347
-@178 f ^348
-@179 f ^349
-@180 f ^350
-@181 f ^351
-@182 f ^352
-@183 f !license ^356
-@184 f !repository,format ^360
-@185 f ^361
-@186 f ^362
-@187 f ^363
-@188 f ^364
-@189 f ^365
-@190 f ^366
-@191 f !more,inside ^369
-@192 f ^370
-@193 f ^371
-@194 f ^372
-@195 f ^373
+@146 f ^285
+@147 f ^286
+@148 r ^287
+@149 f ^288
+@150 f ^289
+@151 f ^290
+@152 f !adoption ^294
+@153 f ^296
+@154 f ^297
+@155 f ^298
+@156 f ^299
+@157 f ^300
+@158 f ^301
+@159 f ^302
+@160 r ^303
+@161 f ^304
+@162 f ^305
+@163 f ^307
+@164 f !faq ^312
+@165 f ^314
+@166 f ^315
+@167 f ^320
+@168 r ^322
+@169 f ^323
+@170 f ^324
+@171 f ^329
+@172 f ^331
+@173 f ^332
+@174 f ^337
+@175 f ^339
+@176 f ^340
+@177 f ^345
+@178 f ^347
+@179 f ^348
+@180 f ^353
+@181 f ^355
+@182 f ^359
+@183 f !honest,limits ^363
+@184 f ^364
+@185 f ^365
+@186 f ^366
+@187 f ^367
+@188 f !repository,contents ^371
+@189 f ^373
+@190 f ^374
+@191 f ^375
+@192 f ^376
+@193 f ^377
+@194 f ^378
+@195 f ^379
+@196 f ^380
+@197 f ^381
+@198 f ^382
+@199 f ^383
+@200 f ^384
+@201 f ^385
+@202 f ^386
+@203 f ^387
+@204 f ^388
+@205 f !license ^392
+@206 f !repository,format ^396
+@207 f ^397
+@208 f ^398
+@209 f ^399
+@210 f ^400
+@211 f ^401
+@212 f ^402
+@213 f !more,inside ^405
+@214 f ^406
+@215 f ^407
+@216 f ^408
+@217 f ^409
+@218 f ^410
+@219 f ^411
 ===verbatim===
 <div align="center">
 
@@ -201,6 +225,33 @@
 
 **A knowledge format for AI agents.** Typed, evidence-labelled, expiring,
 trigger-indexed records an agent can query in small slices.
+
+[![MIT License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![CI](https://github.com/Hamudifr/capri-format/actions/workflows/ci.yml/badge.svg)](https://github.com/Hamudifr/capri-format/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/Hamudifr/capri-format)](https://github.com/Hamudifr/capri-format/releases)
+
+**Install (one command, no dependencies):**
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Hamudifr/capri-format/main/install.sh | sh
+# or: pip install git+https://github.com/Hamudifr/capri-format
+```
+
+**MCP quickstart** — three tools only (`capri_query`, `capri_validate`,
+`capri_propose`); no match abstains instead of guessing:
+
+```bash
+python3 mcp_server.py   # stdio JSON-RPC; tools/list, tools/call
+```
+
+**SDKs:**
+
+| Language | Path | Status |
+|---|---|---|
+| Python | `capri_sdk.py`, `sdk/python/` | selftest PASS, 12/12 tests |
+| TypeScript | `sdk/ts/` | 6/6 tests pass |
+| Go | `sdk/go/` | written, compile unverified |
+| Rust | `sdk/rust/` | written, compile unverified |
 
 [What it is](#what-it-is) · [Try it](#try-it) · [Anatomy](#anatomy-of-a-record) ·
 [Grammar](#grammar) · [Capabilities](#capabilities) · [SDK](#sdk) ·
@@ -451,6 +502,15 @@ On a real agent knowledge base (details and denominators in
 | SDK storage vs source text | 1.052× (body stored once) |
 | Verbatim round-trip | byte-exact |
 
+Same 50 labelled tasks, retrieval architectures compared head to head:
+recall@3 0.60 → 1.00 and MRR 0.413 → 1.000 with the hybrid ranker;
+`.capri` slices averaged 72 chars returned per task at recall 1.00.
+Token cost per task: 262 with slices vs 880 loading whole files.
+Stale-rule catch: expired records are flagged by `validate` and excluded
+from queries by default (see `examples/coding-assistant.capri`).
+Full before/after: [CASE-STUDY.capri](CASE-STUDY.capri). Synthetic
+labelled tasks — real-world changed-outcome proof is still open.
+
 ## Adoption
 
 In layers, each useful on its own:
@@ -569,4 +629,6 @@ explanatory page.
 - `security/` poisoning, revocation, permission-aware retrieval, federation, transfer prototypes
 - `tooling/` CLI, benchmark, schemas, editor, LSP, merge driver, pre-commit and CI examples
 - `DISPOSITION.capri` every roadmap item: done, prototype, or exact blocker
+- [CONTRIBUTING.capri](CONTRIBUTING.capri) — starter tasks, conformance fixtures
+- [CHANGELOG.capri](CHANGELOG.capri) — release notes
 ===end===

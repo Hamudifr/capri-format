@@ -599,7 +599,7 @@ def _read(path):
     import os
     if os.path.getsize(path)>MAX_TEXT: raise ValueError(f"file too large > {MAX_TEXT} bytes")
     return open(path,encoding="utf-8").read()
-if __name__=="__main__":
+def main():
     args=sys.argv[1:]; cmd=args[0] if args else "selftest"
     try:
         if cmd=="selftest": selftest()
@@ -629,3 +629,4 @@ if __name__=="__main__":
                   file=sys.stderr); sys.exit(2)
     except (IndexError,ValueError,OSError) as e:
         print(f"error: {e}",file=sys.stderr); sys.exit(2)
+if __name__=="__main__": main()

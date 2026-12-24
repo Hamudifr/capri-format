@@ -1,0 +1,7 @@
+#capri/1 src=CASE-STUDY
+@1 f ev=verified !before,after,case-study Before: whole knowledge files loaded per task, 880 tokens per task on the labelled set
+@2 f ev=verified !after,slices,tokens After: trigger plus BM25 slices, 262 tokens per task, same 50 labelled tasks
+@3 f ev=verified !recall,mrr Recall at 3 rose 0.60 to 1.00 and MRR 0.413 to 1.000 across 5 retrieval architectures on identical 50 tasks
+@4 f ev=verified !latency,query Query time 0.26 ms on the 20-file, 40-query set; average slice about 410 chars per hit
+@5 f ev=verified !stale,expiry,catch Expired records flagged by validate and excluded from queries by default; planted schema errors caught 5 of 5
+@6 f ev=inferred !limits,synthetic Synthetic author-labelled tasks are an upper bound; real-world changed-outcome proof remains open

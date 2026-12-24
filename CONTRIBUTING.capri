@@ -1,0 +1,6 @@
+#capri/1 src=CONTRIBUTING
+@1 r ev=verified !contribute,starter Good first tasks live in GitHub issues labelled good-first-issue
+@2 r ev=verified !conformance,fixtures Conformance: a new SDK port must pass the shared fixtures and match Python parse, validate and query behaviour
+@3 r ev=verified !go,rust,compile Go and Rust micro-SDKs are written but compile-unverified; building and fixing them is a starter task
+@4 r ev=verified !benchmark,proof Claims need denominators: measured numbers, same tasks, dumb baseline named
+@5 r ev=verified !license,mit Contributions are accepted under the MIT License

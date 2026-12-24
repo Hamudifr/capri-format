@@ -1,0 +1,6 @@
+#capri/1 src=CHANGELOG
+@1 d ev=verified !release,v0.1.0 v0.1.0 (2026-12-24): first tagged snapshot
+@2 f ev=verified !sdk,python,typescript,go,rust Single-file Python SDK plus TypeScript, Go and Rust micro-SDKs; MCP server with query, validate, propose and no-match abstention
+@3 f ev=verified !retrieval,bm25,budget Hybrid trigger plus BM25 retrieval, budget-aware gate-first packing, scope, supersedes, trust tiers, source-hash drift, review and fmt
+@4 f ev=verified !benchmark,measured Benchmarks with denominators in BENCHMARK.capri and CASE-STUDY.capri; synthetic labelled tasks, real changed-outcome proof open
+@5 f ev=verified !license,mit MIT License, copyright Hamudifr
