@@ -1,23 +1,25 @@
-#capri/1 src=SPEC.md eol=1
+#capri/1 src=SPEC.md eol=1 sha=f8683d2b5493
 @1 f !capri,core,knowledge ^2
 @2 f ^3
 @3 f ^4
 @4 f !record ^7
 @5 g ^8
-@6 g ev=verified ^9
+@6 g ^9
 @7 f ^10
-@8 f ev=verified ^11
+@8 f ^11
 @9 f ^12
-@10 r ^13
-@11 f !verbatim,block ^16
-@12 f !conformance ^19
-@13 f ^20
-@14 f ^21
-@15 f !capabilities,measured,see ^24
-@16 f ^25
-@17 f !honest,limits ^28
-@18 f ^29
-@19 f ^30
+@10 f ^13
+@11 g ^14
+@12 r ^15
+@13 f !verbatim,block ^18
+@14 f !conformance ^21
+@15 f ^22
+@16 f ^23
+@17 f !capabilities,measured,see ^26
+@18 f ^27
+@19 f !honest,limits ^30
+@20 f ^31
+@21 f ^32
 ===verbatim===
 # .capri/1 — core knowledge format for AI agents
 
@@ -26,12 +28,14 @@ query in slices. Records can be generated from existing documents or
 authored directly by agents.
 
 ## Record
-`@<id> <kind> [ev=] [exp=] [src=] [conf=0..1] [scope=] [supersedes=id] [tier=hot|warm|cold] [!trig] body`
+`@<id> <kind> [ev=] [exp=] [src=] [conf=0..1] [scope=] [supersedes=id] [rev=date] [tier=hot|warm|cold] [cost=n] [!trig] body`
 - kind: r rule · g gate · s skill · t state · p pointer · f fact · d decision · q question
 - evidence: verified · reported · inferred · unverified · waived · failed (never upgrade silently)
 - exp: after this date the record is stale; validators flag it, agents re-verify
 - src: provenance pointer (file:line, URL, message id) — claims without src are unverified
-- aliases sup=/numeric trust=/tier=L1..L4 normalize to canonical; unknown field= is an error
+- aliases sup=/review=/numeric trust= (->conf)/tier=L1..L4 normalize to canonical; unknown field= is an error
+- rev: review-by date; cost: relative retrieval cost; conf: explicit confidence 0..1
+- evidence is authored, never inferred: converters default ev=unverified; the word 'verified' in prose upgrades nothing
 - body: one claim/rule per record. One record = one retrievable unit.
 
 ## Verbatim block

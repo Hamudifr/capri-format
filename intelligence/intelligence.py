@@ -477,7 +477,7 @@ def uncertainty_interval(estimates: list[float], z: float = 1.96) -> dict:
     if n == 0:
         return {"mean": 0.0, "lo": 0.0, "hi": 0.0, "denominator": 0}
     m = _mean(estimates)
-    sd = math.sqrt(_mean([(x - m) ** 2 for x in estimates]))
+    sd = math.sqrt(sum((x - m) ** 2 for x in estimates) / (n - 1)) if n > 1 else 0.0  # sample sd
     half = z * sd / math.sqrt(n) if n > 1 else sd
     return {"mean": round(m, 6), "sd": round(sd, 6),
             "lo": round(m - half, 6), "hi": round(m + half, 6),
@@ -552,7 +552,7 @@ def calibration(preds: list[float], outcomes: list[int], bins: int = 10) -> dict
         ece += len(idx) / n * abs(conf - acc)
         bin_rows.append({"bin": [round(lo, 2), round(hi, 2)], "n": len(idx),
                          "confidence": round(conf, 6), "accuracy": round(acc, 6)})
-    return {"brier": round(brier, 6), "log_loss": round(logloss, 6),
+    return {"brier": round(brier, 6), "log_loss": round(logloss, 6) + 0.0,
             "ece": round(ece, 6), "base_rate": round(base, 6),
             "base_rate_brier": round(base_brier, 6),
             "brier_skill_vs_base": round(1 - brier / base_brier, 6) if base_brier else 0.0,

@@ -1,15 +1,13 @@
 {"$schema":"https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
  "name":"Capri","scopeName":"source.capri","fileTypes":["capri"],
  "patterns":[
-  {"name":"comment.line.header.capri","match":"^#capri/\\d+.*$"},
-  {"name":"keyword.control.verbatim.capri","match":"^#capri-verbatim.*$"},
-  {"name":"storage.type.source.capri","match":"^F\\d+\\s+\\S+\\s+[0-9a-fA-F]{8,64}\\s*$"},
-  {"name":"meta.record.capri","begin":"^(@\\d+)\\s+([nrgs tpfdq])\\s+(\\d+:\\d+)\\s*",
+  {"name":"comment.line.header.capri","match":"^#capri/1\\b.*$"},
+  {"name":"keyword.control.verbatim.capri","match":"^===(verbatim|end)===$"},
+  {"name":"meta.record.capri","begin":"^(@[A-Za-z0-9][A-Za-z0-9_-]*)\\s+([grstpfdq])\\s+",
    "beginCaptures":{"1":{"name":"entity.name.record-id.capri"},
-                    "2":{"name":"storage.type.kind.capri"},
-                    "3":{"name":"constant.numeric.source-span.capri"}},
+                    "2":{"name":"storage.type.kind.capri"}},
    "end":"$","patterns":[
-     {"name":"keyword.other.flag.capri","match":"\\b(veri|verified|stale|historical|superseded|current|waived|unverified|inferred|reported|failed)\\b"},
-     {"name":"invalid.deprecated.stale.capri","match":"\\b(superseded|historical|deprecated|obsolete)\\b"},
+     {"name":"keyword.other.meta.capri","match":"\\b(ev|exp|src|conf|trust|scope|sup|supersedes|rev|review|tier|cost)=\\S+"},
+     {"name":"keyword.other.trigger.capri","match":"![\\w\\-äöüß,]+"},
      {"name":"constant.numeric.capri","match":"\\b\\d+(\\.\\d+)?\\b"}]},
   {"name":"markup.table.capri","match":"^\\|.*$"}]}

@@ -363,7 +363,20 @@ class Store:
         dups = near_duplicate_count(text, [
             r.value for r in self.records.values()
             if r.author == rec.author and isinstance(r.value, str) and r.id != rec.id])
-        return score_poisoning(text, source_trust=rec.trust, duplicate_count=dups)
+        # Never trust self-declared rec.trust: derive from store state.
+        return score_poisoning(text, source_trust=self.effective_trust(rec, principal),
+                               duplicate_count=dups)
+
+    def effective_trust(self, rec: Record, principal: str) -> float:
+        if principal in self.revoked_principals:
+            return 0.0
+        if principal in self.admins:
+            return 0.9
+        if self._has_grant(principal, rec.namespace, "write"):
+            return 0.7
+        if principal == rec.author:
+            return 0.6
+        return 0.3
 
     def put(self, rec: Record, principal: str, fencing_token: Optional[int] = None,
             now: Optional[float] = None,
@@ -428,7 +441,7 @@ class Store:
                                     else canonical(rec.value))).lower()
             if q in hay:
                 visible.append(rec)
-        visible.sort(key=lambda r: (-r.trust, -r.lamport, r.id))
+        visible.sort(key=lambda r: (-min(r.trust, 0.9 if r.author in self.admins else 0.6), -r.lamport, r.id))
         page = visible[:limit]
         for rec in page:
             rec.access_count += 1
@@ -663,10 +676,26 @@ def resolve_contradiction(claims: list[Claim]) -> dict:
 # ---------------------------------------------------------------- verification
 class AgentRegistry:
     """HMAC attestation keys per agent (prototype; real deployment: PKI)."""
-    def __init__(self):
+    def __init__(self, admin_key: Optional[str] = None):
         self._keys: dict[str, bytes] = {}
+        self._admin_key = admin_key.encode() if admin_key else None
 
-    def register(self, agent: str, key: str) -> None:
+    def register(self, agent: str, key: str, *, registrar_key: Optional[str] = None,
+                 current_key: Optional[str] = None) -> None:
+        """First registration is first-come (or admin-gated if admin_key set);
+        an existing name can never be overwritten without proving the current
+        key (rotation) or the admin key — no forging another agent's quorum."""
+        if agent in self._keys:
+            ok_admin = self._admin_key and registrar_key and hmac.compare_digest(
+                self._admin_key, registrar_key.encode())
+            ok_current = current_key and hmac.compare_digest(
+                self._keys[agent], current_key.encode())
+            if not (ok_admin or ok_current):
+                raise PermissionDenied(f"agent {agent!r} already registered")
+        elif self._admin_key:
+            if not (registrar_key and hmac.compare_digest(
+                    self._admin_key, registrar_key.encode())):
+                raise PermissionDenied("registration requires registrar key")
         self._keys[agent] = key.encode()
 
     def sign(self, agent: str, record: Record) -> dict:
@@ -713,11 +742,13 @@ def promote_observation(store: Store, registry: AgentRegistry, record_id: str,
         raise PermissionDenied(
             f"quorum not met: {verdict['have']}/{k} valid attestors")
     assertion = replace(obs, id=obs.id + ":asserted", kind="assertion",
-                        provenance=(obs.id,), quarantined=False)
-    store.records[assertion.id] = assertion
+                        provenance=(obs.id,), quarantined=False, vv=dict(obs.vv))
+    # Through put(): permission, lease, secret and poisoning screens apply
+    # and the lamport clock ticks — no direct store.records write.
+    stored = store.put(assertion, obs.author)
     store.journal.append({"op": "promote", "from": obs.id,
                           "attestors": verdict["valid_attestors"]})
-    return assertion
+    return stored
 
 # ---------------------------------------------------------------- federation
 def arbitrate_conflict(local: Record, remote: Record, policy: str = "lww",
@@ -849,7 +880,30 @@ def compute_delta(records: Iterable[Record], peer_vv: dict) -> list[Record]:
 
 def apply_delta(store: Store, delta: list[Record], *, principal: str,
                 policy: str = "lww") -> dict:
-    """Merge a peer delta. Idempotent: re-applying changes nothing."""
+    """Merge a peer delta. Idempotent: re-applying changes nothing.
+    Every record is screened first (permission for principal, secrets,
+    poisoning with store-derived trust, self-declared trust capped);
+    a secret or permission failure aborts the whole delta unapplied."""
+    if principal in store.revoked_principals:
+        raise PermissionDenied(f"{principal} is revoked")
+    screened = []
+    for remote in delta:
+        if not (principal in store.admins or principal == remote.author
+                or remote.namespace == principal
+                or store._has_grant(principal, remote.namespace, "write")):
+            raise PermissionDenied(
+                f"{principal} cannot sync into {remote.namespace}")
+        findings = contains_secret(remote.value)
+        if findings:
+            raise SecretDetected(
+                f"delta record {remote.id} carries secret: {[f.kind for f in findings]}")
+        text = remote.value if isinstance(remote.value, str) else canonical(remote.value)
+        verdict = score_poisoning(
+            text, source_trust=store.effective_trust(remote, principal))
+        screened.append(replace(
+            remote, trust=min(remote.trust, store.effective_trust(remote, principal)),
+            quarantined=remote.quarantined or verdict.action == "quarantine"))
+    delta = screened
     applied, skipped, queued = [], [], []
     for remote in delta:
         existing = store.records.get(remote.id)
@@ -915,7 +969,8 @@ def check_compatibility(pkg_version: str, local_version: str = LOCAL_SCHEMA) -> 
     return {"status": "ok", "reason": "exact schema match"}
 
 def export_package(records: list[Record], *, schema_version: str = LOCAL_SCHEMA,
-                   capabilities: Iterable[str] = ()) -> dict:
+                   capabilities: Iterable[str] = (),
+                   signing_key: Optional[str] = None, signer: Optional[str] = None) -> dict:
     payload = [{
         "id": r.id, "namespace": r.namespace, "key": r.key, "value": r.value,
         "author": r.author, "kind": r.kind, "visibility": r.visibility,
@@ -927,21 +982,57 @@ def export_package(records: list[Record], *, schema_version: str = LOCAL_SCHEMA,
         findings = contains_secret(item["value"])
         if findings:
             raise SecretDetected(f"refusing to export {item['id']}: secret present")
+    # Tombstones travel in packages too, or package peers resurrect deletes.
+    tombstones = [{"id": r.id, "namespace": r.namespace, "key": r.key,
+                   "author": r.author, "kind": r.kind, "vv": dict(r.vv),
+                   "revoked": r.revoked}
+                  for r in records if r.tombstone or r.revoked]
     manifest = {"schema_version": schema_version,
                 "capabilities": sorted(capabilities),
-                "record_count": len(payload)}
-    manifest["checksum"] = sha256_hex(canonical(payload))
-    return {"manifest": manifest, "records": payload}
+                "record_count": len(payload),
+                "tombstone_count": len(tombstones)}
+    # Unkeyed checksum = corruption detection only. Authenticity needs the
+    # optional HMAC signature below (signing_key); import can require it.
+    manifest["checksum"] = sha256_hex(canonical(
+        {"records": payload, "tombstones": tombstones}))
+    if signing_key:
+        manifest["signer"] = signer
+        manifest["signature"] = hmac.new(
+            signing_key.encode(),
+            canonical({"manifest": {k: v for k, v in manifest.items()
+                                    if k != "signature"},
+                       "records": payload, "tombstones": tombstones}).encode(),
+            hashlib.sha256).hexdigest()
+    return {"manifest": manifest, "records": payload, "tombstones": tombstones}
 
 def import_package(pkg: dict, *, local_version: str = LOCAL_SCHEMA,
                    supported_capabilities: Iterable[str] = (),
-                   into_namespace: Optional[str] = None) -> dict:
+                   into_namespace: Optional[str] = None,
+                   verify_key: Optional[str] = None,
+                   require_signature: bool = False) -> dict:
     manifest, payload = pkg.get("manifest", {}), pkg.get("records", [])
+    tombstones = pkg.get("tombstones", [])
     compat = check_compatibility(manifest.get("schema_version", "0.0"), local_version)
     if compat["status"] == "reject":
         raise IncompatiblePackage(compat["reason"])
-    if manifest.get("checksum") != sha256_hex(canonical(payload)):
+    # Accept new checksum (records+tombstones) and legacy (records only).
+    if manifest.get("checksum") not in (
+            sha256_hex(canonical({"records": payload, "tombstones": tombstones})),
+            sha256_hex(canonical(payload))):
         raise IncompatiblePackage("checksum mismatch: package corrupted or tampered")
+    signed = bool(manifest.get("signature"))
+    if require_signature and not signed:
+        raise IncompatiblePackage("unsigned package rejected (require_signature)")
+    if signed and verify_key:
+        expected = hmac.new(
+            verify_key.encode(),
+            canonical({"manifest": {k: v for k, v in manifest.items()
+                                    if k != "signature"},
+                       "records": payload, "tombstones": tombstones}).encode(),
+            hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(expected, manifest["signature"]):
+            raise IncompatiblePackage("signature mismatch: forged or tampered package")
+    attested = signed and bool(verify_key)
     if manifest.get("record_count", len(payload)) != len(payload):
         raise IncompatiblePackage("record_count mismatch")
     missing_caps = set(manifest.get("capabilities", [])) - set(supported_capabilities)
@@ -961,13 +1052,21 @@ def import_package(pkg: dict, *, local_version: str = LOCAL_SCHEMA,
             key=clean["key"], value=clean["value"], author=clean["author"],
             kind=clean.get("kind", "assertion"),
             visibility=clean.get("visibility", "private"),
-            trust=clean.get("trust", 0.5),
+            # Self-declared trust/author are unattested unless HMAC-verified.
+            trust=clean.get("trust", 0.5) if attested else min(clean.get("trust", 0.5), 0.5),
             provenance=tuple(clean.get("provenance", ())),
             modality=clean.get("modality", "text"),
             origin_author=clean.get("origin_author") or clean["author"],
             origin_namespace=clean.get("origin_namespace") or clean["namespace"],
             importance=clean.get("importance", 0.5)))
-    return {"records": records, "compatibility": compat, "stripped": stripped}
+    dead = [Record(id=t["id"], namespace=into_namespace or t["namespace"],
+                   key=t["key"], value=None, author=t.get("author", ""),
+                   kind=t.get("kind", "assertion"), tombstone=True,
+                   revoked=bool(t.get("revoked")), vv=dict(t.get("vv", {})))
+            for t in tombstones]
+    return {"records": records, "tombstones": dead, "compatibility": compat,
+            "stripped": stripped, "attested": attested,
+            "signer": manifest.get("signer")}
 
 # ---------------------------------------------------------------- cross-modal
 @dataclass(frozen=True)
