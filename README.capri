@@ -1,4 +1,4 @@
-#capri/1 src=README.md eol=1 sha=feb5d382bcd5
+#capri/1 src=README.md eol=1 sha=500cbeb3c8bc
 @1 f !- ^0
 @2 f ^2
 @3 f ^4
@@ -198,21 +198,21 @@
 @197 f ^402
 @198 f ^403
 @199 f ^404
-@200 g ^405
+@200 f ^405
 @201 f ^406
-@202 f ^407
+@202 g ^407
 @203 f ^408
 @204 f ^409
 @205 f ^410
-@206 g ^411
+@206 f ^411
 @207 f ^412
-@208 f ^413
+@208 g ^413
 @209 f ^414
 @210 f ^415
 @211 f ^416
-@212 f !repository,contents ^420
-@213 f ^422
-@214 f ^423
+@212 f ^417
+@213 f ^418
+@214 f !repository,contents ^422
 @215 f ^424
 @216 f ^425
 @217 f ^426
@@ -227,21 +227,23 @@
 @226 f ^435
 @227 f ^436
 @228 f ^437
-@229 f !license ^441
-@230 f !repository,format ^445
-@231 f ^446
-@232 f ^447
+@229 f ^438
+@230 f ^439
+@231 f !license ^443
+@232 f !repository,format ^447
 @233 f ^448
 @234 f ^449
 @235 f ^450
 @236 f ^451
-@237 f !more,inside ^454
-@238 f ^455
-@239 f ^456
+@237 f ^452
+@238 f ^453
+@239 f !more,inside ^456
 @240 f ^457
 @241 f ^458
 @242 f ^459
 @243 f ^460
+@244 f ^461
+@245 f ^462
 ===verbatim===
 <div align="center">
 
@@ -646,7 +648,9 @@ More: [FAQ.capri](FAQ.capri).
 - Evidence labels are only as honest as their authors; converters never
   auto-label prose as verified.
 - Canonical fields across every SDK: `supersedes=`, `conf=0..1`,
-  `tier=hot|warm|cold`. Aliases `sup=`, numeric `trust=`, `tier=L1..L4`
+  `tier=hot|warm|cold`. Aliases `sup=`, `tier=L1..L4`, and legacy
+  `trust=` (numeric `trust=0..1` -> `conf`; keyword
+  `trust=system|repo|user|external` -> trust tier — do not author it)
   are accepted and normalized; unknown leading `field=` tokens are
   validation errors, never silently folded into the body. Gates rank
   first by default. Shared fixture: `sdk/conformance.capri`.

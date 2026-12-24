@@ -68,8 +68,19 @@ class Doc:
     other_lines:list=field(default_factory=list); raw:str=""
 
 def _is_capri1(text):
-    head=text[:2000]
-    return head.startswith("#capri/1") or bool(re.search(r"^@\S+ [a-z] (?:ev|exp|src|conf|supersedes|scope|tier)=",head,re.M)) or bool(re.search(r"^@\S+ [rgstp fdq] !",head,re.M))
+    if text.startswith("#capri/3") or re.search(r"^F\d+ \S+ \S+$",text,re.M):
+        return False  # legacy index profile markers win
+    if text.startswith("#capri/1"):
+        return True
+    # Headerless capri/1: record lines "@id <kind> ..." whose third
+    # token is NOT the capri/3 <file-idx>:<src-line> shape.
+    capri1=capri3=0
+    for line in text.splitlines():
+        m=re.match(r"^@\S+ ([rgstpfdq]) (\S+)",line)
+        if not m: continue
+        if re.fullmatch(r"\d+:\d+",m.group(2)): capri3+=1
+        else: capri1+=1
+    return capri1>0 and capri3==0
 
 def parse(path, text=None):
     if text is None:

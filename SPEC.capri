@@ -1,4 +1,4 @@
-#capri/1 src=SPEC.md eol=1 sha=f8683d2b5493
+#capri/1 src=SPEC.md eol=1 sha=0a35105dc393
 @1 f !capri,core,knowledge ^2
 @2 f ^3
 @3 f ^4
@@ -9,17 +9,18 @@
 @8 f ^11
 @9 f ^12
 @10 f ^13
-@11 g ^14
-@12 r ^15
-@13 f !verbatim,block ^18
-@14 f !conformance ^21
-@15 f ^22
+@11 f ^14
+@12 g ^15
+@13 r ^16
+@14 f !verbatim,block ^19
+@15 f !conformance ^22
 @16 f ^23
-@17 f !capabilities,measured,see ^26
-@18 f ^27
-@19 f !honest,limits ^30
-@20 f ^31
+@17 f ^24
+@18 f !capabilities,measured,see ^27
+@19 f ^28
+@20 f !honest,limits ^31
 @21 f ^32
+@22 f ^33
 ===verbatim===
 # .capri/1 — core knowledge format for AI agents
 
@@ -33,7 +34,8 @@ authored directly by agents.
 - evidence: verified · reported · inferred · unverified · waived · failed (never upgrade silently)
 - exp: after this date the record is stale; validators flag it, agents re-verify
 - src: provenance pointer (file:line, URL, message id) — claims without src are unverified
-- aliases sup=/review=/numeric trust= (->conf)/tier=L1..L4 normalize to canonical; unknown field= is an error
+- aliases sup=/review=/tier=L1..L4 normalize to canonical; unknown field= is an error
+- trust= dual semantics (legacy alias, do not author): numeric trust=0..1 -> conf; keyword trust=system|repo|user|external -> trust tier. Canonical authoring is conf= plus the tier field; parsers normalize both, renderers emit canonical only
 - rev: review-by date; cost: relative retrieval cost; conf: explicit confidence 0..1
 - evidence is authored, never inferred: converters default ev=unverified; the word 'verified' in prose upgrades nothing
 - body: one claim/rule per record. One record = one retrievable unit.

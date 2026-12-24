@@ -70,7 +70,6 @@ pub fn budget_tier(name: &str) -> Option<usize> {
     })
 }
 
-const FIELDS: [&str; 12] = ["ev", "exp", "src", "conf", "trust", "scope", "supersedes", "sup", "tier", "cost", "rev", "review"];
 
 fn issue(level: &'static str, code: &'static str, msg: String, id: Option<&str>, line: usize) -> Issue {
     Issue { level, code, message: msg, id: id.map(str::to_string), line }

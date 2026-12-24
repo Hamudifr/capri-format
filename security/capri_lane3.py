@@ -250,14 +250,30 @@ class Store:
         self._lamport += 1
         return self._lamport
 
+    def is_admin(self, principal: Optional[str]) -> bool:
+        """ONE admin definition: constructor admins set OR a live
+        grant(action="admin", namespace="*"). Namespace-scoped admin
+        grants confer read/write in that namespace only, never global
+        admin operations. Revoked principals are never admins."""
+        if not principal or principal in self.revoked_principals:
+            return False
+        return principal in self.admins or self._has_grant(principal, "*", "admin")
+
+    def bootstrap_admin(self, principal: str) -> None:
+        """Explicit one-time bootstrap: only while the store has NO
+        admins. After that, admin changes require an existing admin.
+        A zero-admin store denies admin ops (no silent local-operator
+        hole); call this first, deliberately."""
+        if self.admins or any(g["action"] == "admin" and g["namespace"] == "*"
+                              for gs in self.grants.values() for g in gs):
+            raise PermissionDenied("admins already exist; bootstrap closed")
+        if principal in self.revoked_principals:
+            raise PermissionDenied(f"{principal!r} is revoked")
+        self.admins.add(principal)
+
     def _require_admin(self, by: Optional[str]) -> None:
-        # Bootstrap: a store with no admins is local/single-operator.
-        # Once admins exist, admin operations require an admin principal;
-        # a caller-supplied by="admin" string alone grants nothing.
-        if self.admins and by not in self.admins:
+        if not self.is_admin(by):
             raise PermissionDenied(f"{by!r} is not an admin")
-        if by in self.revoked_principals:
-            raise PermissionDenied(f"{by!r} is revoked")
 
     def grant(self, principal: str, namespace: str, action: str,
               expires_at: Optional[float] = None, by: Optional[str] = None) -> None:
@@ -268,6 +284,8 @@ class Store:
             raise PermissionDenied("admins cannot self-grant admin (circular trust)")
         self.grants.setdefault(principal, []).append(
             {"namespace": namespace, "action": action, "expires_at": expires_at})
+        if action == "admin" and namespace == "*" and expires_at is None:
+            self.admins.add(principal)  # same power as constructor admins
 
     def _has_grant(self, principal: str, namespace: str, action: str,
                    now: Optional[float] = None) -> bool:
@@ -281,7 +299,7 @@ class Store:
     def can_read(self, rec: Record, principal: str, now: Optional[float] = None) -> bool:
         if principal in self.revoked_principals:
             return False
-        if principal in self.admins or principal == rec.author:
+        if self.is_admin(principal) or principal == rec.author:
             return True
         if principal in rec.acl_read:
             return True
@@ -294,7 +312,7 @@ class Store:
     def can_write(self, rec: Record, principal: str, now: Optional[float] = None) -> bool:
         if principal in self.revoked_principals:
             return False
-        return (principal in self.admins or principal == rec.author
+        return (self.is_admin(principal) or principal == rec.author
                 or principal in rec.acl_write
                 or self._has_grant(principal, rec.namespace, "write", now))
 
@@ -347,9 +365,9 @@ class Store:
             cur_v = existing.version if existing else 0
             if cur_v != expected_version:
                 raise VersionConflict(f"{rec.id} at v{cur_v}, expected v{expected_version}")
-        # circular trust: provenance must be acyclic and never self-referential
-        graph = {r.id: list(r.provenance) for r in self.records.values()}
-        graph[rec.id] = list(rec.provenance)
+        # Circular trust: provenance acyclic, never self-referential.
+        # Walk only rec's ancestor chain via direct record lookups —
+        # O(ancestors), no full-graph rebuild per write (was O(n)/put).
         if rec.id in rec.provenance:
             raise ValueError("record cannot cite itself as provenance")
         seen, stack = set(), list(rec.provenance)
@@ -358,7 +376,10 @@ class Store:
             if cur == rec.id:
                 raise ValueError("circular provenance chain")
             if cur not in seen:
-                seen.add(cur); stack.extend(graph.get(cur, []))
+                seen.add(cur)
+                parent = self.records.get(cur)
+                if parent is not None:
+                    stack.extend(parent.provenance)
         text = rec.value if isinstance(rec.value, str) else canonical(rec.value)
         dups = near_duplicate_count(text, [
             r.value for r in self.records.values()
@@ -370,7 +391,7 @@ class Store:
     def effective_trust(self, rec: Record, principal: str) -> float:
         if principal in self.revoked_principals:
             return 0.0
-        if principal in self.admins:
+        if self.is_admin(principal):
             return 0.9
         if self._has_grant(principal, rec.namespace, "write"):
             return 0.7
@@ -403,7 +424,7 @@ class Store:
         rec = self.records.get(record_id)
         if rec is None or rec.tombstone or rec.revoked:
             return None
-        if rec.quarantined and not (include_quarantined and principal in self.admins):
+        if rec.quarantined and not (include_quarantined and self.is_admin(principal)):
             return None
         if rec.expires_at is not None and (time.time() if now is None else now) >= rec.expires_at:
             return None
@@ -441,7 +462,7 @@ class Store:
                                     else canonical(rec.value))).lower()
             if q in hay:
                 visible.append(rec)
-        visible.sort(key=lambda r: (-min(r.trust, 0.9 if r.author in self.admins else 0.6), -r.lamport, r.id))
+        visible.sort(key=lambda r: (-min(r.trust, 0.9 if self.is_admin(r.author) else 0.6), -r.lamport, r.id))
         page = visible[:limit]
         for rec in page:
             rec.access_count += 1
@@ -495,25 +516,42 @@ class Store:
         return {"principal": principal, "grants_removed": grants_removed,
                 "leases_removed": sorted(leases_removed)}
 
-    def apply_revocation_log(self, entries: Iterable[dict]) -> list[str]:
-        """Replay a peer's revocation log. Idempotent; seq order enforced
-        by sorting, already-revoked records are skipped."""
-        applied = []
-        for e in sorted(entries, key=lambda x: x.get("seq", 0)):
-            if e.get("principal"):
-                if e["principal"] not in self.revoked_principals:
-                    self.revoke_principal(e["principal"], by=e.get("by")) if not self.admins or e.get("by") in self.admins else None
+    def apply_revocation_log_detailed(self, entries: Iterable[dict]) -> dict:
+        """Replay a peer revocation log, per-entry contained.
+
+        Returns {"applied": [...], "errors": [{"entry":..,"error":..}]}.
+        An entry is in applied ONLY if it actually took effect: entries
+        by non-admins / revoked admins are errors, never false success,
+        and one bad entry never aborts the rest of the replay."""
+        applied, errors = [], []
+        for e in sorted(entries, key=lambda x: x.get("seq", 0) if isinstance(x, dict) else 0):
+            try:
+                if not isinstance(e, dict):
+                    raise ValueError(f"bad log entry {e!r}")
+                if not self.is_admin(e.get("by")):
+                    raise PermissionDenied(f"{e.get('by')!r} is not an admin")
+                if e.get("principal"):
+                    if e["principal"] in self.revoked_principals:
+                        continue  # already applied: idempotent no-op
+                    self.revoke_principal(e["principal"], by=e.get("by"))
                     applied.append(f"principal:{e['principal']}")
-            elif e.get("record_id"):
-                if self.admins and e.get("by") not in self.admins:
-                    continue  # unauthenticated peer revocation ignored
-                for rid in sorted(self._descendants({e["record_id"]})):
-                    rec = self.records.get(rid)
-                    if rec and not rec.revoked:
-                        rec.revoked = True; rec.tombstone = True
-                        applied.append(rid)
-                        self.revocation_log.append(dict(e, record_id=rid, seq=len(self.revocation_log) + 1))
-        return applied
+                elif e.get("record_id"):
+                    for rid in sorted(self._descendants({e["record_id"]})):
+                        rec = self.records.get(rid)
+                        if rec and not rec.revoked:
+                            rec.revoked = True; rec.tombstone = True
+                            applied.append(rid)
+                            self.revocation_log.append(
+                                dict(e, record_id=rid, seq=len(self.revocation_log) + 1))
+                else:
+                    raise ValueError(f"log entry has neither principal nor record_id: {e!r}")
+            except Exception as exc:  # per-entry containment, by design
+                errors.append({"entry": e, "error": f"{type(exc).__name__}: {exc}"})
+        return {"applied": applied, "errors": errors}
+
+    def apply_revocation_log(self, entries: Iterable[dict]) -> list[str]:
+        """Applied ids only (see _detailed for per-entry errors)."""
+        return self.apply_revocation_log_detailed(entries)["applied"]
 
 # ---------------------------------------------------------------- transactions
 class Transaction:
@@ -794,7 +832,7 @@ def import_federated(store: Store, remote: Record, *, into_namespace: str,
     # Stricter than a local put: importing into a namespace needs an
     # explicit write grant (or admin, or one's own namespace), because
     # local.author is rewritten to the importer for the write path.
-    if not (principal in store.admins or into_namespace == principal
+    if not (store.is_admin(principal) or into_namespace == principal
             or store._has_grant(principal, into_namespace, "write", now)):
         raise PermissionDenied(f"{principal} cannot import into {into_namespace}")
     existing = next((r for r in store.records.values()
@@ -888,7 +926,11 @@ def apply_delta(store: Store, delta: list[Record], *, principal: str,
         raise PermissionDenied(f"{principal} is revoked")
     screened = []
     for remote in delta:
-        if not (principal in store.admins or principal == remote.author
+        # Permission derives ONLY from the authenticated principal's
+        # own rights (admin / own namespace / write grant). Record
+        # fields the peer controls (author, origin_author, trust)
+        # confer NOTHING — author-spoofing must not open namespaces.
+        if not (store.is_admin(principal)
                 or remote.namespace == principal
                 or store._has_grant(principal, remote.namespace, "write")):
             raise PermissionDenied(

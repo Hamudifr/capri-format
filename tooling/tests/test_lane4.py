@@ -208,4 +208,13 @@ class Pass4Regressions(unittest.TestCase):
         d=C.diff_docs(a,b)
         self.assertEqual([c["id"] for c in d["changed"]],[1]); self.assertEqual(d["unchanged"],1)
 
+class Pass5Headerless(unittest.TestCase):
+    def test_headerless_capri1_detected(self):
+        d=C.parse("x","@1 g Never force push\n@2 r Run the tests\n")
+        self.assertEqual((d.version,len(d.records)),("1",2))
+        self.assertEqual(d.records[0].text,"Never force push")
+    def test_headerless_capri3_shape_stays_legacy(self):
+        d=C.parse("x","@1 g 0:3 guidance text here\n")
+        self.assertNotEqual(d.version,"1"); self.assertEqual(len(d.records),1)
+
 if __name__=="__main__": unittest.main()

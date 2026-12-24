@@ -401,7 +401,9 @@ More: [FAQ.capri](FAQ.capri).
 - Evidence labels are only as honest as their authors; converters never
   auto-label prose as verified.
 - Canonical fields across every SDK: `supersedes=`, `conf=0..1`,
-  `tier=hot|warm|cold`. Aliases `sup=`, numeric `trust=`, `tier=L1..L4`
+  `tier=hot|warm|cold`. Aliases `sup=`, `tier=L1..L4`, and legacy
+  `trust=` (numeric `trust=0..1` -> `conf`; keyword
+  `trust=system|repo|user|external` -> trust tier — do not author it)
   are accepted and normalized; unknown leading `field=` tokens are
   validation errors, never silently folded into the body. Gates rank
   first by default. Shared fixture: `sdk/conformance.capri`.

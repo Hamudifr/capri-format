@@ -135,7 +135,10 @@ def main() -> int:
     if FAIL:
         print("\nFAILURES:"); [print(" -", f) for f in FAIL]
         return 1
-    print("\nstructural checks passed (Go/Rust compile still UNVERIFIED: no toolchain)")
+    import shutil
+    go_ok, rust_ok = bool(shutil.which("go")), bool(shutil.which("cargo"))
+    print(f"\nstructural checks passed (toolchains present: go={go_ok} cargo={rust_ok}; "
+          "compile evidence comes from sdk/run_tests.sh / CI, not this script)")
     return 0
 
 
