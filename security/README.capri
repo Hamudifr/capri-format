@@ -1,0 +1,48 @@
+#capri/2 canonical
+===verbatim===
+# Lane 3 — security / multi-agent prototype
+
+Stdlib-only Python, in-memory, deterministic (time injected where it matters).
+Run: `python3 -m unittest test_lane3 -v` → **78/78 tests pass** (0.01s).
+
+Files: `capri_lane3.py` (1,152 lines), `test_lane3.py` (632 lines).
+
+## Coverage map (task item → implementation → tests)
+
+| Item | Implementation | Tests |
+|---|---|---|
+| Secret detection | `scan_secrets`/`redact_secrets`: AWS/GitHub/OpenAI keys, private keys, JWT, bearer, credential assignments, URL creds, high-entropy tokens; hashes excluded; findings carry masked previews only; `put`/export/import reject secrets | 9/9 |
+| Poisoning detection | `score_poisoning`: injection/exfiltration/authority/secrecy/identity-rewrite patterns weighted by source trust, corroboration, duplicate flooding → allow/flag/quarantine; quarantined records hidden from search/get (admin-only inspection) | 7/7 |
+| Permission-aware retrieval | `Store.search/get`: permission filter **before** match/rank/count, so `total` cannot leak private records; forbidden ≡ absent; ACLs, namespace grants with expiry, visibility tiers, kind filter | 9/9 |
+| Revocation propagation | `revoke_record`/`revoke_source` BFS over provenance descendants; `revoke_principal` cuts grants+leases+access; seq-ordered replayable log, idempotent `apply_revocation_log` | 4/4 |
+| Atomic transactions | `Transaction`: validate-all-then-apply-all (permission/secret/version/lease), duplicate-id abort, optimistic concurrency, deletes, rollback | part of 7/7 |
+| Leases | TTL leases + monotonic fencing tokens; stale-token writes rejected | part of 7/7 |
+| Adversarial contradiction | `detect_contradictions` (value/polarity, numeric tolerance, temporal windows); `resolve_contradiction` with per-author dedupe + per-namespace cap (sybil flood loses, cross-namespace corroboration wins), adversarial-shape flag, close-call review | 5/5 |
+| Cross-agent verification | HMAC attestation registry, content-hash binding, k-of-n distinct non-author quorum; `promote_observation` (observation→assertion only via quorum, provenance kept) | 4/4 |
+| Federation | Namespaces + qualified keys, `import_federated` (namespace remap, origin attribution preserved, observation stays observation, explicit write grant required, secret screen), conflict arbitration policies lww/trust/manual-queue | 6/6 |
+| Incremental CRDT-ish sync | Version vectors, `compute_delta` (only what peer lacks; tombstones always travel), idempotent `apply_delta` (stale copy cannot resurrect revoked/tombstoned), LWW register, OR-set (concurrent add beats remove), G-counter | 7/7 + 200/200 randomized OR-set merge-law checks (commutative/idempotent) run ad hoc |
+| Transfer package compatibility | Semver-ish schema gate (major reject / newer-minor strip unknown fields / older-minor defaults), checksum + record-count integrity, capability negotiation, secret refusal both directions, namespace remap with attribution | 6/6 |
+| Cross-modal refs | `CrossRef` + `validate_refs`: dangling, hash mismatch, modality mismatch, illegal relation matrix, cycle detection | 3/3 |
+| Economics / retention | `retention_plan`: value = importance × access × recency decay, greedy value-density knapsack under byte budget, protected (pinned/legal-hold/sole-provenance) always kept + over-budget flagged, archive/compact/delete paths, monthly saving estimate | 4/4 + protected invariant checked across budgets ad hoc |
+| Failure taxonomy | `classify_failure`/`summarize_failures`: 12 categories with retryable/severity/action; 429 = hard stop, not retry | 3/3 (12 category cases as subTests) |
+| Autonomous optimization proposals | `propose_optimizations`: evidence-gated (min samples), ranked by gain/risk, approval flags, guardrails per proposal, hard ban on proposing weakened auth/validation/secret-scan; proposes only, never applies | 4/4 |
+
+Cross-cutting rules: permission filtering before counting; secrets never
+echoed (masked previews); observations are not facts until quorum-promoted;
+revocation cascades and replays; optimization never weakens a control.
+
+## Honest limits (prototype, not production)
+
+- In-memory only; no persistence, WAL, or crash recovery (journal is a list).
+- HMAC shared-secret attestation, not PKI/signatures; key distribution unsolved.
+- Poisoning/secret detection is pattern+heuristic based — evadable by
+  paraphrase/encoding; scores are calibrated by tests, not by a corpus.
+- Local `put` lets an author write into any namespace (federated import is
+  stricter); namespace ownership policy is a deployment decision left open.
+- CRDT sync is record-level LWW + OR-set/G-counter primitives, not a full
+  document CRDT; manual-arbitration queue has no resolution UI.
+- Retention value model and optimization gains are plausible formulas, not
+  measured economics; proposals need real metrics before acting.
+- No concurrency control beyond leases/fencing (single-process assumption).
+
+===end===

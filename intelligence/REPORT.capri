@@ -1,0 +1,64 @@
+#capri/2 canonical
+===verbatim===
+# Lane2 intelligence prototype — report
+
+One stdlib-only Python module, no downloads/network, deterministic.
+Synthetic seeded benchmarks: they prove each mechanism beats its named
+baseline on constructed data with explicit denominators. They do **not**
+prove real-world quality — several labels align with the rule being tested
+(sufficiency, health, dependency), so those wins are sanity checks, not
+evidence of generalisation. Retrieval/calibration/stage/regret/simulation
+benchmarks are the least tautological.
+
+## Files
+- `intelligence.py` — all primitives (below)
+- `test_intelligence.py` — 18 unit tests, all passing (`python3 -m unittest -v`)
+- `benchmark.py` — seeded benchmark vs baselines (`python3 benchmark.py`)
+
+## Coverage map
+| Requested | Implementation |
+|---|---|
+| embeddings L4 local hashing/TF-IDF semantic | `HashingEmbedder` (signed feature hashing, stemmed tokens + char 3/4-grams, synonym canonicalisation, IDF), `TfidfIndex.search`, `keyword_baseline_search` |
+| sufficiency | `sufficiency()` facet coverage × quality × recency, diversity discount, missing facets |
+| regret | `RegretTracker` mean/cumulative regret, oracle hit rate per policy |
+| counterfactual replay | `counterfactual_replay()` intervention/policy swap, states held fixed (limitation returned in result) |
+| simulation merge | `merge_simulations()` weighted pooled mean/std/p10/p50/p90, between-run disagreement |
+| diagnostics health | `health()` weighted warn/fail penalties, ok/degraded/down |
+| predictive / task-stage | `StagePredictor` Markov next-stage distribution + median-duration remaining-time path |
+| hierarchy/compression query-aware | `compress_hierarchy()` relevance-per-token greedy, ancestors preserved, token budget; `head_truncation_baseline()` |
+| decomposition/inheritance/uncertainty/causal/boundaries/open-q | `decompose()`, `inherit_constraints()` (child can tighten, never loosen), `uncertainty_interval()`, `causal_effect()` (linear DAG path products), `check_boundary()` (fail-closed), `rank_open_questions()` (blocking×uncertainty/cost) |
+| epistemic calibration | `calibration()` Brier/log-loss/ECE/base-rate skill; `recalibrate()` monotone bin mapping |
+| dependency impact | `dependency_impact()` transitive blast radius, weighted impact, depth; `critical_path()` |
+| observability | `Observability` spans/counters, error rate, p50/p95/max latency |
+
+## Benchmark results (seed 20261224, synthetic)
+| benchmark | metric | ours | baseline | delta | denominator |
+|---|---|---|---|---|---|
+| retrieval paraphrase | recall@3 (topic) | 1.0 | 0.25 exact-keyword | +0.75 | 40 queries / 40 docs |
+| sufficiency gate | decision accuracy | 1.0 | 0.5 always-sufficient | +0.5 | 40 |
+| task-stage prediction | next-stage accuracy | 0.8824 | 0.3382 majority | +0.5441 | 340 transitions |
+| hierarchy compression | relevant recall @16 tok | 1.0 | 0.0 head-truncation | +1.0 | 2 relevant nodes |
+| epistemic calibration | Brier (lower better) | 0.217 recalibrated | 0.2184 raw (base-rate 0.25) | −0.0014 | 1000 |
+| dependency impact | impacted recall | 1.0 transitive | 0.05 direct-only | +0.95 | 20 nodes |
+| regret | mean regret (lower better) | 0.1153 ε-greedy | 0.4 fixed arm | −0.2847 | 300 steps |
+| simulation merge | mean \|error\| (lower better) | 0.2341 pooled×5 | 0.4948 single run | −0.2607 | 50 trials |
+| diagnostics health | fault-detection accuracy | 1.0 | 0.5 always-ok | +0.5 | 40 |
+
+Wins 9/9 on constructed data. Counterfactual replay: swapping action a→b
+over 10 steps, delta +4.0 (denominator 10). Retrieval throughput ~747
+queries/s over 40 docs (400 queries, machine-dependent).
+
+Calibration honesty: recalibration Brier gain is tiny (−0.0014); ECE
+improves 0.148 → 0.092. Do not oversell.
+
+## Limitations / next real test
+- Synonym map is small and hand-built; hashing collisions at dim 512;
+  char-ngrams help morphology, not true semantics. Real test: labelled
+  paraphrase set from actual Capri memory/docs vs keyword baseline.
+- Counterfactual replay has no transition dynamics; causal effect assumes
+  a correct linear DAG — both are scaffolding, not identification.
+- Sufficiency/health thresholds are uncalibrated defaults; need labelled
+  real cases before gating anything on them.
+- Stage predictor is first-order Markov; no context features.
+
+===end===

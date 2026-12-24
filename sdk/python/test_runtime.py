@@ -1,0 +1,110 @@
+#!/usr/bin/env python3
+"""Stdlib unittest suite. Run: python3 -m unittest test_runtime -v"""
+import json, tempfile, unittest
+from pathlib import Path
+from capri_runtime import Capri, parse_text, parse_jsonl, validate_records
+
+EX = Path(__file__).parent.parent / "examples" / "sample.capri"
+SAMPLE = """#capri/1 ev=reported scope=repo/capri tier=warm trust=0.7
+@1 g ev=verified src=s:1 trust=0.9 tier=hot !merge,ci Merge only when checks green
+@2 r !memory Search memory before history answers
+@3 f ev=verified src=b:1 supersedes=old trust=0.85 !format Retrieval fewer chars
+@old f exp=2020-01-01 !format Old retrieval claim
+@4 d scope=repo/other tier=cold !format Other format decision
+"""
+
+
+class TestRuntime(unittest.TestCase):
+    def setUp(self):
+        self.c = Capri.from_text(SAMPLE)
+
+    def test_header_defaults(self):
+        r = self.c.by_id["2"]
+        self.assertEqual((r.ev, r.scope, r.tier, r.trust), ("reported", "repo/capri", "warm", 0.7))
+
+    def test_parse_verbatim_and_include(self):
+        c = Capri.open(EX)
+        self.assertIn("base1", c.by_id)               # include resolved
+        self.assertEqual(c.verbatim, ["byte-exact block"])
+        self.assertTrue(c.validate()["ok"], c.validate())
+
+    def test_include_escape_rejected(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "a.capri"; p.write_text("#include ../secret.capri\n@1 r hi there\n")
+            v = Capri.open(p).validate()
+            self.assertFalse(v["ok"])
+            self.assertTrue(any(i["code"] == "include-escape" for i in v["errors"]))
+
+    def test_validate_errors(self):
+        bad = Capri.from_text("@1 x ev=nope trust=2 tier=warm body here\n@1 r dup body\n@2 r supersedes=2 self\n")
+        codes = {i["code"] for i in bad.validate()["errors"]}
+        self.assertTrue({"kind", "ev", "trust", "dup-id", "supersedes"} <= codes)
+
+    def test_supersedes_cycle(self):
+        c = Capri.from_text("@a r supersedes=b alpha\n@b r supersedes=a beta\n")
+        self.assertTrue(any(i["code"] == "supersedes-cycle" for i in c.validate()["errors"]))
+
+    def test_retrieve_scope_tier_superseded_expired(self):
+        ids = [r["id"] for r in self.c.retrieve("format retrieval", scope="repo/capri")]
+        self.assertIn("3", ids); self.assertNotIn("old", ids)   # superseded+expired
+        self.assertNotIn("4", ids)                              # scope filtered
+        warm = [r["id"] for r in self.c.retrieve("format", max_tier="warm")]
+        self.assertNotIn("4", warm)                             # cold excluded
+
+    def test_retrieve_budget(self):
+        out = self.c.retrieve("merge memory format", budget=60, k=10)
+        self.assertLessEqual(sum(r["cost"] for r in out), 60)
+        self.assertEqual(self.c.retrieve("merge", budget=5), [])  # honest no-fit
+        self.assertTrue(self.c.retrieve("merge", budget_tier="tiny"))
+        with self.assertRaises(ValueError):
+            self.c.retrieve("merge", budget_tier="huge")
+
+    def test_assess_explain_trace(self):
+        self.assertEqual(self.c.assess("1")["grade"], "strong")
+        self.assertLess(self.c.assess("old")["score"], self.c.assess("3")["score"])
+        self.assertIn("superseded by: 3", self.c.explain("old"))
+        self.assertEqual(self.c.trace("3")["supersedes_chain"], ["old"])
+        self.assertEqual(self.c.trace("old")["superseded_by_chain"], ["3"])
+
+    def test_compare_propose_review(self):
+        other = Capri.from_text(SAMPLE.replace("trust=0.9", "trust=0.4") + "@9 r new rule\n")
+        d = self.c.compare(other)
+        self.assertEqual(d["only_other"], ["9"])
+        self.assertTrue(any(c["id"] == "1" for c in d["changed"]))
+        p = self.c.propose({"id": "5", "kind": "r", "body": "New rule", "ev": "verified"})
+        self.assertTrue(p["acceptable"])
+        self.assertEqual(self.c.review(p)["verdict"], "reject")  # verified, no src
+        p2 = self.c.propose({"id": "5", "kind": "r", "body": "New rule",
+                             "ev": "verified", "src": "x:1"})
+        self.assertEqual(self.c.review(p2)["verdict"], "approve")
+
+    def test_jsonl_roundtrip_and_export(self):
+        out = self.c.export("jsonl")
+        recs, iss = parse_jsonl(out)
+        self.assertEqual(iss, []); self.assertEqual(len(recs), len(self.c.records))
+        self.assertEqual(json.loads(out.splitlines()[0])["id"], "1")
+        self.assertIn("@1 g", self.c.export("capri"))
+        self.assertIn("**@1**", self.c.export("md"))
+        with self.assertRaises(ValueError):
+            self.c.export("yaml")
+
+    def test_telemetry_sidecar_no_bodies(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "x.capri"; p.write_text(SAMPLE)
+            c = Capri.open(p, telemetry=True)
+            c.retrieve("merge checks"); c.validate()
+            side = Path(str(p) + ".telemetry.jsonl")
+            rows = [json.loads(x) for x in side.read_text().splitlines()]
+            self.assertEqual([r["event"] for r in rows], ["retrieve", "validate"])
+            self.assertNotIn("Merge only", side.read_text())
+            self.assertNotIn("merge checks", side.read_text())
+
+    def test_secret_like_flagged_redacted(self):
+        c = Capri.from_text("@1 f token=supersecretvalue123 leaked\n")
+        w = c.validate()["warnings"]
+        self.assertTrue(any(i["code"] == "secret-like" for i in w))
+        self.assertNotIn("supersecretvalue123", json.dumps(w))
+
+
+if __name__ == "__main__":
+    unittest.main()

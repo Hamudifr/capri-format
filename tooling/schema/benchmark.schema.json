@@ -1,0 +1,13 @@
+{"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"capri/benchmark-result",
+ "title":"benchmark.py result","type":"object","required":["seed","corpus","systems","ablation"],
+ "properties":{"seed":{"type":"integer"},
+  "corpus":{"type":"object","required":["files","records","queries"]},
+  "systems":{"type":"object","additionalProperties":{"$ref":"#/$defs/metrics"}},
+  "ablation":{"type":"object","additionalProperties":{"$ref":"#/$defs/metrics"}},
+  "notes":{"type":"array","items":{"type":"string"}}},
+ "$defs":{"metrics":{"type":"object",
+   "required":["recall@1","recall@3","recall@5","recall@10","precision@5","mrr",
+               "false_positive_rate","stale_hit@3","contradiction_hit@3",
+               "attribution_accuracy","tokens_per_task",
+               "latency_ms_p50","latency_ms_p95","latency_ms_p99"],
+   "additionalProperties":{"type":"number"}}}}

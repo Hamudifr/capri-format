@@ -1,0 +1,76 @@
+#!/usr/bin/env python3
+"""Minimal LSP server for .capri over stdio (stdlib only).
+Supports: initialize, initialized, shutdown, exit, textDocument/didOpen|didChange
+(diagnostics from capri.validate), textDocument/hover (kind meaning),
+textDocument/documentSymbol (records), textDocument/completion (kinds/flags)."""
+import json, os, sys
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+import capri as C
+
+def send(obj):
+    body=json.dumps(obj).encode()
+    sys.stdout.buffer.write(b"Content-Length: %d\r\n\r\n"%len(body)+body); sys.stdout.buffer.flush()
+def read_msg():
+    length=None
+    while True:
+        line=sys.stdin.buffer.readline()
+        if not line: return None
+        line=line.strip()
+        if not line: break
+        if line.lower().startswith(b"content-length:"): length=int(line.split(b":")[1])
+    if length is None: return None
+    return json.loads(sys.stdin.buffer.read(length))
+
+class Server:
+    def __init__(self): self.docs={}
+    def diagnostics(self,uri):
+        doc=C.parse(uri,self.docs.get(uri,""))
+        diags=[{"range":{"start":{"line":max(0,i["line"]-1),"character":0},
+                         "end":{"line":max(0,i["line"]-1),"character":1}},
+                "severity":1 if i["level"]=="error" else 2,
+                "code":i["code"],"source":"capri","message":i["message"]}
+               for i in C.validate(doc)]
+        send({"jsonrpc":"2.0","method":"textDocument/publishDiagnostics",
+              "params":{"uri":uri,"diagnostics":diags}})
+    def handle(self,m):
+        method=m.get("method",""); mid=m.get("id"); p=m.get("params") or {}
+        reply=lambda result: send({"jsonrpc":"2.0","id":mid,"result":result})
+        if method=="initialize":
+            reply({"capabilities":{"textDocumentSync":1,"hoverProvider":True,
+                   "documentSymbolProvider":True,
+                   "completionProvider":{"triggerCharacters":["@"," "]}},
+                   "serverInfo":{"name":"capri-lsp","version":"0.1.0"}})
+        elif method in ("textDocument/didOpen","textDocument/didChange"):
+            td=p.get("textDocument",{}); uri=td.get("uri","")
+            self.docs[uri]=td.get("text") or (p.get("contentChanges") or [{}])[-1].get("text","")
+            self.diagnostics(uri)
+        elif method=="textDocument/hover":
+            uri=p["textDocument"]["uri"]; line=p["position"]["line"]
+            doc=C.parse(uri,self.docs.get(uri,""))
+            rec=next((r for r in doc.records if r.line_no==line+1),None)
+            reply({"contents":{"kind":"markdown","value":
+                   f"**@{rec.id} {rec.kind}** ({C.KINDS.get(rec.kind,'unknown')}) "
+                   f"src {rec.file_idx}:{rec.src_line} flags={rec.flags} stale={rec.stale}\n\n{rec.text}"}}
+                  if rec else None)
+        elif method=="textDocument/documentSymbol":
+            uri=p["textDocument"]["uri"]; doc=C.parse(uri,self.docs.get(uri,""))
+            reply([{"name":f"@{r.id} {r.kind} {r.text[:40]}","kind":15,
+                    "range":{"start":{"line":r.line_no-1,"character":0},
+                             "end":{"line":r.line_no-1,"character":len(r.text)}},
+                    "selectionRange":{"start":{"line":r.line_no-1,"character":0},
+                                      "end":{"line":r.line_no-1,"character":4}}}
+                   for r in doc.records])
+        elif method=="textDocument/completion":
+            items=[{"label":k,"detail":v,"kind":14} for k,v in C.KINDS.items()]
+            items+=[{"label":f,"detail":"flag","kind":14} for f in sorted(C.FLAGS)]
+            reply(items)
+        elif method=="shutdown": reply(None)
+        elif method=="exit": raise SystemExit(0)
+        elif mid is not None:
+            send({"jsonrpc":"2.0","id":mid,"error":{"code":-32601,"message":f"unknown {method}"}})
+if __name__=="__main__":
+    srv=Server()
+    while True:
+        m=read_msg()
+        if m is None: break
+        srv.handle(m)

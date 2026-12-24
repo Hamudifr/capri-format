@@ -1,0 +1,9 @@
+#capri/3 generated-from fixtures/bravo.md do-not-edit-md-canonical
+F0 bravo.md 9531985d
+@0 n 0:1 bravo claim lease owner expiry detail0
+@1 r 0:2 bravo claim lease owner expiry detail1
+@2 n 0:3 bravo claim lease owner expiry detail2
+@3 n 0:4 bravo claim lease owner expiry detail3
+@4 s 0:5 bravo claim lease owner expiry detail4
+@5 s 0:6 bravo claim lease owner expiry detail5
+@6 n 0:9 superseded historical bravo claim lease owner expiry obsolete

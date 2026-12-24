@@ -1,0 +1,3 @@
+# git config merge.capri.name "capri record-level merge"
+# git config merge.capri.driver "python3 /ABS/PATH/lane4/merge/capri_merge.py %O %A %B %P"
+# then put merge/.gitattributes.example content into the repo .gitattributes

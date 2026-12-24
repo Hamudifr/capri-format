@@ -1,0 +1,33 @@
+#capri/2 canonical
+===verbatim===
+# Benchmark (seed 42, {'files': 12, 'records': 336, 'queries': 59, 'query_types': {'normal': 12, 'keyword': 12, 'adversarial-stale': 12, 'adversarial-negation': 12, 'identifier': 10, 'no-answer': 1}})
+
+| system | recall@1 | recall@3 | recall@5 | recall@10 | precision@5 | mrr | false_positive_rate | stale_hit@3 | contradiction_hit@3 | attribution_accuracy | adversarial_recall@5 | tokens_per_task | latency_ms_p50 | latency_ms_p95 | latency_ms_p99 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| capri | 0.1813 | 0.2319 | 0.2901 | 0.4442 | 0.6276 | 0.6365 | 0.1559 | 0.2034 | 0.4746 | 0.9831 | 0.114 | 261.9153 | 1.593 | 1.92 | 2.338 |
+| bm25 | 0.0089 | 0.0527 | 0.1019 | 0.2519 | 0.5138 | 0.424 | 0.2475 | 0.2542 | 0.4237 | 0.0 | 0.0775 | 233.7288 | 0.537 | 1.448 | 2.166 |
+| grep | 0.0225 | 0.0575 | 0.104 | 0.2456 | 0.4414 | 0.3874 | 0.4322 | 0.4915 | 0.3559 | 0.0 | 0.0558 | 351.8983 | 0.621 | 1.21 | 1.286 |
+| whole-file | 0.0329 | 0.0329 | 0.0329 | 0.0846 | 0.1655 | 0.8382 | 0.9136 | 0.2542 | 0.0 | 0.0 | 0.0397 | 879.8983 | 0.402 | 0.829 | 0.85 |
+| json | 0.1799 | 0.2216 | 0.2682 | 0.3914 | 0.5172 | 0.5532 | 0.2864 | 0.2881 | 0.4237 | 0.9831 | 0.0643 | 489.7797 | 0.512 | 0.936 | 1.241 |
+| yaml | 0.1799 | 0.2216 | 0.2682 | 0.3914 | 0.5172 | 0.5532 | 0.2864 | 0.2881 | 0.4237 | 0.9831 | 0.0643 | 464.2712 | 0.522 | 0.818 | 0.934 |
+| rag-chunk | 0.0668 | 0.1969 | 0.2277 | 0.2614 | 0.3138 | 0.6399 | 0.7415 | 0.5085 | 0.7119 | 0.0 | 0.0644 | 834.0678 | 0.378 | 0.69 | 0.721 |
+
+## Ablation (capri)
+
+| variant | recall@5 | mrr | stale_hit@3 | tokens/task |
+|---|---|---|---|---|
+| capri_full | 0.2901 | 0.6365 | 0.2034 | 261.9153 |
+| capri_no_stale_penalty | 0.2743 | 0.5945 | 0.2881 | 268.339 |
+| capri_exclude_stale | 0.2549 | 0.5917 | 0.0 | 254.1186 |
+| capri_no_idf | 0.2984 | 0.6609 | 0.1017 | 261.3729 |
+| capri_no_len_norm | 0.2805 | 0.5589 | 0.2034 | 280.5085 |
+
+## Notes
+- synthetic corpus: measures harness + format overhead, not real-world superiority
+- recall@k denominator = all gold (many per topic) so values are small by construction; compare across systems, not absolute
+- tokens/task = est. tokens of returned top-10 context (chars/4)
+- latency: mean of 5 reps/query, tiny corpus, noise-dominated
+- whole-file MRR is inflated: flattening a whole file puts some gold early; its tokens/task and precision tell the real story
+- identifier queries favour formats carrying @id in-unit (capri/json/yaml) over bare text (bm25/grep/rag)
+
+===end===

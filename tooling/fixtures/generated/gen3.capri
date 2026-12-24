@@ -1,0 +1,9 @@
+#capri/3 generated-from fixtures/delta.md do-not-edit-md-canonical
+F0 delta.md a170b338
+@0 n 0:1 delta backup manifest restore copy detail0
+@1 s 0:2 delta backup manifest restore copy detail1
+@2 n 0:3 delta backup manifest restore copy detail2
+@3 r 0:4 delta backup manifest restore copy detail3
+@4 n 0:5 delta backup manifest restore copy detail4
+@5 r 0:6 delta backup manifest restore copy detail5
+@6 n 0:9 superseded historical delta backup manifest restore copy obsolete

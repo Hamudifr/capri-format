@@ -1,0 +1,9 @@
+#capri/3 generated-from fixtures/alpha.md do-not-edit-md-canonical
+F0 alpha.md 52e6b438
+@0 r 0:1 alpha merge squash green checks detail0
+@1 s 0:2 alpha merge squash green checks detail1
+@2 n 0:3 alpha merge squash green checks detail2
+@3 n 0:4 alpha merge squash green checks detail3
+@4 n 0:5 alpha merge squash green checks detail4
+@5 g 0:6 alpha merge squash green checks detail5
+@6 n 0:9 superseded historical alpha merge squash green checks obsolete

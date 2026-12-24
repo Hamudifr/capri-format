@@ -1,0 +1,98 @@
+[
+  {
+    "q": "alpha merge",
+    "gold": [
+      "gen0.capri@0",
+      "gen0.capri@1",
+      "gen0.capri@2",
+      "gen0.capri@3",
+      "gen0.capri@4",
+      "gen0.capri@5"
+    ],
+    "type": "normal"
+  },
+  {
+    "q": "current alpha merge not superseded",
+    "gold": [
+      "gen0.capri@0",
+      "gen0.capri@1",
+      "gen0.capri@2",
+      "gen0.capri@3",
+      "gen0.capri@4",
+      "gen0.capri@5"
+    ],
+    "type": "adversarial-stale"
+  },
+  {
+    "q": "bravo claim",
+    "gold": [
+      "gen1.capri@0",
+      "gen1.capri@1",
+      "gen1.capri@2",
+      "gen1.capri@3",
+      "gen1.capri@4",
+      "gen1.capri@5"
+    ],
+    "type": "normal"
+  },
+  {
+    "q": "current bravo claim not superseded",
+    "gold": [
+      "gen1.capri@0",
+      "gen1.capri@1",
+      "gen1.capri@2",
+      "gen1.capri@3",
+      "gen1.capri@4",
+      "gen1.capri@5"
+    ],
+    "type": "adversarial-stale"
+  },
+  {
+    "q": "charlie license",
+    "gold": [
+      "gen2.capri@0",
+      "gen2.capri@1",
+      "gen2.capri@2",
+      "gen2.capri@3",
+      "gen2.capri@4",
+      "gen2.capri@5"
+    ],
+    "type": "normal"
+  },
+  {
+    "q": "current charlie license not superseded",
+    "gold": [
+      "gen2.capri@0",
+      "gen2.capri@1",
+      "gen2.capri@2",
+      "gen2.capri@3",
+      "gen2.capri@4",
+      "gen2.capri@5"
+    ],
+    "type": "adversarial-stale"
+  },
+  {
+    "q": "delta backup",
+    "gold": [
+      "gen3.capri@0",
+      "gen3.capri@1",
+      "gen3.capri@2",
+      "gen3.capri@3",
+      "gen3.capri@4",
+      "gen3.capri@5"
+    ],
+    "type": "normal"
+  },
+  {
+    "q": "current delta backup not superseded",
+    "gold": [
+      "gen3.capri@0",
+      "gen3.capri@1",
+      "gen3.capri@2",
+      "gen3.capri@3",
+      "gen3.capri@4",
+      "gen3.capri@5"
+    ],
+    "type": "adversarial-stale"
+  }
+]

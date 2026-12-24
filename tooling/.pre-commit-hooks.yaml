@@ -1,0 +1,14 @@
+- id: capri-validate
+  name: capri validate
+  entry: python3 capri.py validate
+  language: system
+  types: [file]
+  files: \.capri$
+- id: capri-fmt-check
+  name: capri fmt --check
+  entry: python3 capri.py fmt --check
+  language: system
+  types: [file]
+  files: \.capri$
+  # note: fmt takes one path; pre-commit passes files one batch — use
+  # require_serial + a wrapper if adopting for many files (see README).

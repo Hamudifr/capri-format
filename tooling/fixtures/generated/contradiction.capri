@@ -1,0 +1,4 @@
+#capri/3 generated-from x.md
+F0 x.md aabbccdd
+@0 r 0:1 always merge gate required
+@1 r 0:2 never merge gate forbidden

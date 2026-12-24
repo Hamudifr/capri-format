@@ -1,0 +1,25 @@
+#capri/2 canonical
+===verbatim===
+# Messy-repo warning rates (local .capri, 2026-12-24)
+
+Scope: `~/workspace/capri-coordination/*.capri` + `~/workspace/custom-skills/*/SKILL.capri`
+— 82 files, 2187 records, ~228483 est. tokens, versions {'3': 82}, kinds {'n': 1182, 't': 89, 'r': 278, 'g': 466, 's': 133, 'p': 39}.
+Bounded sample, not the whole workspace (4,343 .capri files exist workspace-wide).
+
+| code | count | % files | per 1k records |
+|---|---|---|---|
+| no-final-newline | 82 | 100.0% | 37.49 |
+| zero-width | 46 | 56.1% | 21.03 |
+| stale-marker | 44 | 25.6% | 20.12 |
+| possible-contradiction | 39 | 20.7% | 17.83 |
+| possible-secret | 1 | 1.2% | 0.46 |
+| todo | 1 | 1.2% | 0.46 |
+
+Reading: no-final-newline is universal (generator habit, cosmetic); zero-width chars
+in 56% of files (invisible, breaks exact-match grep); stale markers are common enough
+that stale-aware ranking matters; possible-contradiction is a heuristic flag for human
+adjudication, not proof; 1 possible-secret hit needs a human look (content not reproduced here).
+Zero errors after fixing two parser false positives found by this audit
+(`source=` provenance variant, `#capri-verbatim` section marker).
+
+===end===

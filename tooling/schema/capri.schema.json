@@ -1,0 +1,18 @@
+{"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"capri/document",
+ "title":"Parsed .capri document (capri.py parse output shape)",
+ "type":"object","required":["path","version","records"],
+ "properties":{
+  "path":{"type":"string"},"header":{"type":"string"},
+  "version":{"type":"string","enum":["1","2","3",""]},
+  "generated_from":{"type":"string"},
+  "sources":{"type":"array","items":{"type":"object","required":["idx","name","hash"],
+    "properties":{"idx":{"type":"integer","minimum":0},"name":{"type":"string"},
+                  "hash":{"type":"string","pattern":"^[0-9a-fA-F]{8,64}$"}}}},
+  "records":{"type":"array","items":{"$ref":"#/$defs/record"}}},
+ "$defs":{"record":{"type":"object",
+   "required":["id","kind","file_idx","src_line","flags","text","path","line_no"],
+   "properties":{"id":{"type":"integer","minimum":0},
+     "kind":{"type":"string","pattern":"^[a-z]$"},
+     "file_idx":{"type":"integer","minimum":0},"src_line":{"type":"integer","minimum":0},
+     "flags":{"type":"array","items":{"type":"string"}},"text":{"type":"string"},
+     "path":{"type":"string"},"line_no":{"type":"integer","minimum":0}}}}}

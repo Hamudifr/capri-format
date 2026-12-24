@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""Syntax-check alternative for Go/Rust when no toolchain exists.
+
+NOT a compiler: checks delimiter balance (string/comment aware), API parity
+across the 4 SDKs, test presence, and no-network/no-dep invariants.
+Go/Rust compile+test remain UNVERIFIED until `go test ./...` / `cargo test`
+run on a machine with those toolchains.
+"""
+import re, sys
+from pathlib import Path
+
+ROOT = Path(__file__).parent
+FAIL = []
+
+
+def strip_strings_comments(src: str, lang: str) -> str:
+    out, i, n = [], 0, len(src)
+    while i < n:
+        c, nxt = src[i], src[i + 1] if i + 1 < n else ""
+        if c == "/" and nxt == "/":
+            while i < n and src[i] != "\n":
+                i += 1
+        elif c == "/" and nxt == "*":
+            i += 2
+            while i + 1 < n and src[i:i + 2] != "*/":
+                i += 1
+            i += 2
+        elif c in "\"'`":
+            quote, i = c, i + 1
+            # Rust lifetimes ('a) are not char literals: only treat 'x' / '\n' as char
+            if lang == "rust" and quote == "'" and not (
+                    i + 1 < n and src[i + 1] == "'" or (i < n and src[i] == "\\")):
+                out.append(c); continue
+            while i < n and src[i] != quote:
+                i += 2 if src[i] == "\\" and quote != "`" else 1
+            i += 1
+            out.append('""')
+        else:
+            out.append(c); i += 1
+    return "".join(out)
+
+
+def check_balance(path: Path, lang: str) -> None:
+    src = strip_strings_comments(path.read_text(), lang)
+    pairs, stack = {")": "(", "]": "[", "}": "{"}, []
+    for pos, c in enumerate(src):
+        if c in "([{":
+            stack.append(c)
+        elif c in ")]}":
+            if not stack or stack.pop() != pairs[c]:
+                FAIL.append(f"{path.name}: unbalanced {c} at stripped offset {pos}")
+                return
+    if stack:
+        FAIL.append(f"{path.name}: unclosed {stack}")
+    else:
+        print(f"ok balance {path.relative_to(ROOT)}")
+
+
+def main() -> int:
+    for p, lang in [(ROOT / "go/capri.go", "go"), (ROOT / "go/capri_test.go", "go"),
+                    (ROOT / "rust/src/lib.rs", "rust"), (ROOT / "ts/capri.ts", "ts")]:
+        check_balance(p, lang)
+
+    go, rust, ts, py = [(ROOT / p).read_text() for p in
+                        ("go/capri.go", "rust/src/lib.rs", "ts/capri.ts", "python/capri_runtime.py")]
+    parity = {  # concept -> per-language needle
+        "parse": ["func Parse(", "pub fn parse(", "export function parse(", "def parse_text("],
+        "validate": ["func Validate(", "pub fn validate(", "export function validate(", "def validate_records("],
+        "query": ["func Query(", "pub fn query(", "export function query(", "def retrieve("],
+        "jsonl-in": ["func ParseJSONL(", "pub fn parse_jsonl(", "export function parseJsonl(", "def parse_jsonl("],
+        "jsonl-out": ["func ToJSONL(", "pub fn to_jsonl(", "export function toJsonl(", '"jsonl"'],
+        "budget-tiers": ["BudgetTiers", "budget_tier", "BUDGET_TIERS", "BUDGET_TIERS"],
+        "supersedes": ["Supersedes", "supersedes", "supersedes", "supersedes"],
+        "scope": ["Scope", "scope", "scope", "scope"],
+        "trust": ["Trust", "trust", "trust", "trust"],
+        "header-defaults": ["#capri/", "#capri/", "#capri/", "#capri/"],
+        "include": ["#include", "#include", "#include", "#include"],
+        "license-note": ["All rights reserved"] * 4,
+    }
+    for concept, needles in parity.items():
+        for lang, src, needle in zip(("go", "rust", "ts", "py"), (go, rust, ts, py), needles):
+            if needle not in src:
+                FAIL.append(f"parity: {lang} missing {concept} ({needle!r})")
+    print(f"ok parity {len(parity)} concepts x 4 SDKs" if not FAIL else "parity failures below")
+
+    go_tests = len(re.findall(r"^func Test\w+", (ROOT / "go/capri_test.go").read_text(), re.M))
+    rust_tests = rust.count("#[test]")
+    print(f"go tests declared: {go_tests}; rust tests declared: {rust_tests}")
+    if go_tests < 5 or rust_tests < 5:
+        FAIL.append("expected >=5 declared tests in each of go/rust")
+
+    for name, src in (("go", go), ("rust", rust), ("ts", ts), ("py", py)):
+        for bad in ("http.Get", "reqwest", "fetch(", "urllib", "requests."):
+            if bad in src:
+                FAIL.append(f"opsec: {name} contains network call {bad}")
+    if "[dependencies]\n" not in (ROOT / "rust/Cargo.toml").read_text():
+        FAIL.append("rust Cargo.toml missing empty [dependencies]")
+    print("ok opsec: no network calls in any SDK; rust deps empty")
+
+    if FAIL:
+        print("\nFAILURES:"); [print(" -", f) for f in FAIL]
+        return 1
+    print("\nstructural checks passed (Go/Rust compile still UNVERIFIED: no toolchain)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

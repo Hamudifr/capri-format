@@ -365,3 +365,10 @@ because the hosting platform requires those exact names to render
 the front page and detect the license: `README.md` and `LICENSE`.
 The `.capri` files are canonical, and this `README.md` is the single
 explanatory page.
+
+## More inside
+- `sdk/` Python runtime plus TypeScript, Go and Rust micro-SDKs
+- `intelligence/` sufficiency, regret, counterfactual, simulation, diagnostics, calibration prototypes
+- `security/` poisoning, revocation, permission-aware retrieval, federation, transfer prototypes
+- `tooling/` CLI, benchmark, schemas, editor, LSP, merge driver, pre-commit and CI examples
+- `DISPOSITION.capri` every roadmap item: done, prototype, or exact blocker

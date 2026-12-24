@@ -1,0 +1,5 @@
+#capri/3 generated-from fixtures/sample.md do-not-edit-md-canonical
+F0 sample.md aabbccdd
+@0 r 0:1 merge gate squash requires green checks clean main and expected head
+@1 n 0:2 claim lease acquire before shared work owner expiry
+@4 g 0:5 backup manifest detects drift not a backup

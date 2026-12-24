@@ -1,0 +1,4 @@
+{"comments":{"lineComment":"#"},"brackets":[["[","]"],["(",")"]],
+ "autoClosingPairs":[["[","]"],["(",")"],["\"","\""]],
+ "wordPattern":"[A-Za-z0-9_@./-]+",
+ "folding":{"markers":{"start":"^#capri/","end":"^#capri-verbatim"}}}

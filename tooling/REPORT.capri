@@ -1,0 +1,62 @@
+#capri/2 canonical
+===verbatim===
+# Lane 4 report — eval/tooling (2026-12-24)
+
+Status: done locally; CI unverified (push blocker below). No edits outside lane4/.
+
+## Built
+- CLI wrapper `./capri` → `capri.py`: search / explain / validate / doctor /
+  review / diff / fmt / prune, all `--json`-capable where sensible, stdlib only.
+- `benchmark.py`: seeded (42) reproducible benchmark, capri vs whole-file /
+  grep / BM25 / JSON / YAML / RAG-chunk; recall@1/3/5/10, precision@k, MRR,
+  false-positive, stale-hit@3, contradiction-hit@3, attribution, adversarial
+  recall@5, tokens/task, latency p50/p95/p99, 4 ablations.
+- `gen_tests.py` fixture/mutant generator; `schema/` 3 JSON Schemas;
+  `editor/` tmLanguage + language config + VS Code package.json;
+  `lsp/capri_lsp.py` minimal LSP (diagnostics/hover/symbols/completion);
+  `merge/capri_merge.py` git merge driver; `.pre-commit-hooks.yaml` + example;
+  `ci/capri-lane4.yml` workflow file.
+- Tests: 19 unittest, all passing (`python3 -m unittest discover -s tests`).
+
+## Verified numbers (synthetic benchmark, results/benchmark.md)
+- capri: recall@5 0.290, MRR 0.637, precision@5 0.628, FP 0.156,
+  stale-hit@3 0.203, attribution 0.983, 262 tokens/task.
+- JSON 490 / YAML 464 tokens/task at lower recall@5 (0.268) — serialization
+  overhead is structural. Whole-file 880 tokens, precision@5 0.166, FP 0.914.
+  RAG-chunk 834 tokens, FP 0.742, stale-hit@3 0.509, attribution 0.
+  Bare BM25 cheapest (234 tokens) but no attribution, no stale handling,
+  recall@5 0.102 (identifier + adversarial-stale queries expose that).
+- Ablation: removing stale penalty raises stale-hit@3 0.203→0.288 and lowers
+  recall@5; excluding stale zeroes stale hits but also drops recall@5
+  (0.290→0.255) — demote, don't delete. No-IDF slightly *helps* on this
+  synthetic corpus (0.298) — reported, not hidden; corpus artifact risk.
+- Caveat: synthetic corpus = harness + format overhead evidence only.
+  Contradiction-hit@3 stays high everywhere (0.36–0.71): negation queries
+  lexically match the "never…" records; no system here does polarity logic.
+
+## Messy-repo warning rates (results/messy-local.md)
+82 local files / 2,187 records: no-final-newline 100% of files, zero-width
+chars 56.1%, stale-marker 25.6%, possible-contradiction 20.7% (heuristic,
+human adjudication), possible-secret 1 file (human look needed, content not
+reproduced), TODO 1. Zero errors. Audit fixed 2 parser false positives
+(`source=` provenance variant in SKILL.capri, `#capri-verbatim` marker) and
+one stale-heuristic false positive (bare "frozen" — "Notion frozen" is a
+current rule, not stale).
+
+## CI push blocker
+`ci/capri-lane4.yml` does not run from lane4/. It must be copied to
+`<repo>/.github/workflows/capri-lane4.yml` and pushed. Not done: lane rule
+"no edits outside lane4" + GitHub work stopped pending maintainer approval
+(2026-12-23 rate-limit stop). Local equivalent of the CI steps was run
+(tests + benchmark + fixture validate) and passes; CI itself is unverified.
+
+## Limits / next
+- Benchmark needs a real gold set from the actual corpus before any
+  superiority claim; synthetic only proves the harness discriminates.
+- fmt moves continuation lines after records (generated shape); check first.
+- Contradiction detection is a same-noun polarity heuristic, not semantics.
+- LSP is minimal (full-sync, no rename/definition); merge driver drops
+  continuation lines and other-lines on merge (records only) — documented
+  risk if adopted on files with verbatim sections.
+
+===end===

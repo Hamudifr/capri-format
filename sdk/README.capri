@@ -1,0 +1,96 @@
+#capri/2 canonical
+===verbatim===
+# Lane 1 — Capri SDK ports + Python runtime
+
+**License: all rights reserved. No license is granted** to use, copy, modify,
+or distribute this code. (`private: true` / `UNLICENSED` in ts/package.json,
+`LicenseRef-All-Rights-Reserved` in rust/Cargo.toml.)
+
+Micro-SDKs in TypeScript, Go, Rust + a fuller Python runtime, all speaking
+`.capri/1` (see `~/workspace/capri-format/SPEC.md`) extended backward-compatibly:
+
+```
+#capri/1 ev=reported scope=repo/capri tier=warm trust=0.7   <- header defaults
+#include base.capri                                          <- include (Python resolves)
+@1 g ev=verified src=s:1 trust=0.9 tier=hot !merge,ci Merge only when checks green
+@3 f ev=verified src=b:1 supersedes=old trust=0.85 !format Retrieval fewer chars
+@old f exp=2020-01-01 !format Old retrieval claim
+```
+
+Record fields: `@id kind [ev=] [exp=] [src=] [trust=0..1] [scope=a/b]
+[supersedes=id,id] [tier=hot|warm|cold] [cost=chars] [!triggers] body`.
+Kinds `r g s t p f d q`; evidence `verified reported inferred unverified
+waived failed`. Header defaults apply to following records until replaced.
+
+## Shared semantics (all 4 implementations)
+
+- **parse** — records, `===verbatim===` blocks, header defaults, `#include`
+  listing (only Python resolves includes; TS/Go/Rust list them for the caller).
+- **validate** — dup ids, kind/evidence/tier, trust range, cost, empty body,
+  scope shape, expiry format + expired warning, verified-without-src warning,
+  secret-like body warning (redacted, never echoed), self-supersede,
+  supersedes-missing warning, supersedes cycles.
+- **query/retrieve** — BM25-lite + trigger boost, weighted by trust × evidence
+  × tier; filters: scope (prefix, `global` always matches), max tier,
+  superseded excluded, expired excluded; packed greedily by score/cost into a
+  char **budget** or **budget tier** (`tiny` 500 / `small` 2000 / `medium`
+  8000 / `large` 32000). Nothing fitting the budget returns empty — no silent
+  overflow.
+- **JSONL** — parse + serialize, one flat record object per line.
+
+## Python runtime (`python/capri_runtime.py`, stdlib only)
+
+```python
+from capri_runtime import Capri
+c = Capri.open("examples/sample.capri", telemetry=True)  # resolves #include
+c.retrieve("merge checks", budget_tier="small", scope="repo/capri")
+c.validate()            # {ok, errors, warnings, records}
+c.assess("1")           # evidence x trust x freshness x superseded -> grade
+c.explain("old")        # human-readable status incl. superseded-by
+c.trace("3")            # supersedes / superseded-by chains
+c.compare(other)        # added / removed / changed by id
+p = c.propose({...})    # candidate record + issues; never writes
+c.review(p)             # approve/reject + reasons (verified w/o src rejects)
+c.export("jsonl"|"capri"|"md", path=None)
+```
+
+**Sidecar telemetry** (opt-in): appends `<file>.telemetry.jsonl` rows
+`{ts, event, query_hash, ids, budget, used}` — hashes and ids only, never
+query text or record bodies.
+
+**Opsec:** no network anywhere; includes must stay inside the entry file's
+tree (`../` escape rejected), include depth ≤ 8, cycles rejected, file ≤ 5 MB,
+records ≤ 100k; secret-like bodies flagged redacted in validation.
+
+## Tests
+
+```sh
+./run_tests.sh
+```
+
+| SDK | Command | Status on this box (2026-12-24) |
+|---|---|---|
+| Python | `python3 -m unittest test_runtime` | ✅ 12/12 pass |
+| TypeScript | `node test.ts` (Node 24 type-stripping) + `bun build` | ✅ 6/6 pass; `tsc` typecheck unverified (no tsc installed, no network install) |
+| Go | `go test ./...` | ⚠️ **blocked: no Go toolchain** (`go: command not found`, none in /usr/local, /opt, ~/.cargo) — 5 tests declared, compile unverified |
+| Rust | `cargo test` | ⚠️ **blocked: no rustc/cargo** — 5 tests declared, compile unverified |
+
+Go/Rust fallback: `check_syntax.py` verifies delimiter balance
+(string/comment-aware), API parity across all 4 SDKs (12 concepts), declared
+test counts, and no-network/no-dependency invariants. That is a structural
+check, **not** a compile — first run on a Go/Rust machine is the real proof.
+Known Rust std-only quirk: no date source without deps, so `QueryOpts.today`
+must be passed by the caller (default keeps everything).
+
+## Files
+
+```
+python/capri_runtime.py  python/test_runtime.py
+ts/capri.ts  ts/test.ts  ts/package.json
+go/capri.go  go/capri_test.go  go/go.mod
+rust/src/lib.rs  rust/Cargo.toml
+examples/sample.capri  examples/base.capri
+check_syntax.py  run_tests.sh  README.md
+```
+
+===end===

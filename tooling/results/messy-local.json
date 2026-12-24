@@ -1,0 +1,65 @@
+{
+  "files": 82,
+  "records": 2187,
+  "chars": 913919,
+  "est_tokens": 228483,
+  "versions": {
+    "3": 82
+  },
+  "kinds": {
+    "n": 1182,
+    "t": 89,
+    "r": 278,
+    "g": 466,
+    "s": 133,
+    "p": 39
+  },
+  "issues": {
+    "warning": 213
+  },
+  "warning_rates": {
+    "no-final-newline": {
+      "count": 82,
+      "per_file": 1.0,
+      "per_1000_records": 37.49,
+      "files_affected": 82,
+      "file_rate": 1.0
+    },
+    "zero-width": {
+      "count": 46,
+      "per_file": 0.561,
+      "per_1000_records": 21.03,
+      "files_affected": 46,
+      "file_rate": 0.561
+    },
+    "stale-marker": {
+      "count": 44,
+      "per_file": 0.5366,
+      "per_1000_records": 20.12,
+      "files_affected": 21,
+      "file_rate": 0.2561
+    },
+    "possible-contradiction": {
+      "count": 39,
+      "per_file": 0.4756,
+      "per_1000_records": 17.83,
+      "files_affected": 17,
+      "file_rate": 0.2073
+    },
+    "possible-secret": {
+      "count": 1,
+      "per_file": 0.0122,
+      "per_1000_records": 0.46,
+      "files_affected": 1,
+      "file_rate": 0.0122
+    },
+    "todo": {
+      "count": 1,
+      "per_file": 0.0122,
+      "per_1000_records": 0.46,
+      "files_affected": 1,
+      "file_rate": 0.0122
+    }
+  },
+  "files_with_errors": 0
+}

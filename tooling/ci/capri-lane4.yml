@@ -1,0 +1,26 @@
+# GitHub Actions workflow for lane4 eval/tooling.
+# BLOCKER (2026-12-24): this file lives in lane4/ci/ only. It does NOT run
+# until copied to <repo>/.github/workflows/capri-lane4.yml and pushed.
+# Lane rule was "no edits outside lane4", and GitHub work is stopped pending
+# maintainer approval (rate-limit stop, 2026-12-23) — so no push was attempted.
+# Paths below assume lane4 content lands at repo root as lane4/; adjust if not.
+name: capri-lane4
+on:
+  push: {paths: ["lane4/**", ".github/workflows/capri-lane4.yml"]}
+  pull_request: {paths: ["lane4/**"]}
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - name: unit tests (stdlib only, no installs)
+        working-directory: lane4
+        run: python3 -m unittest discover -s tests -v
+      - name: benchmark smoke (seeded, deterministic corpus)
+        working-directory: lane4
+        run: python3 benchmark.py --out /tmp/bench && cat /tmp/bench/benchmark.md
+      - name: validate fixtures
+        working-directory: lane4
+        run: python3 capri.py validate fixtures/sample.capri fixtures/sample-v2.capri

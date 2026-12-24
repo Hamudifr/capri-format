@@ -1,0 +1,82 @@
+#capri/2 canonical
+===verbatim===
+# Lane 4 — eval / tooling for `.capri`
+
+Stdlib-only Python. Nothing here edits outside `lane4/`.
+
+## CLI (`./capri` wrapper → `capri.py`)
+
+```
+./capri search  "merge gate" <paths...> [-k 10] [--kind r] [--no-stale] [--json]
+./capri explain "merge gate" <paths...>        # search + per-term BM25 breakdown
+./capri validate <paths...> [--strict] [--json]  # exit 1 on errors (or any issue if --strict)
+./capri doctor   <paths...> [--json]           # corpus stats + warning rates
+./capri review   <paths...> [--json]           # doctor + suggested action per warning code
+./capri diff     a.capri b.capri [--json]      # record-level added/removed/changed
+./capri fmt      file.capri [--check|--write] [--renumber]
+./capri prune    file.capri [--check|--write] [--drop-stale]   # default: print, dry-run
+```
+
+Paths may be files or directories (recursive `*.capri`). Search is BM25 over
+records with stale demotion (×0.5) and exact `@id` boost; every hit carries
+attribution `path@id (src file:line)`.
+
+Format parsed (observed in local corpus): `#capri/3` header with
+`generated-from <path>` **or** `source=<path>`, `F<idx> <name> <hex>` source
+table, `@<id> <kind> <file>:<line> [flags] <text>`, `|` continuations,
+`#capri-verbatim` sections. Kinds: n/r/g/s/t/p/f/d/q. Unknown kinds warn, not fail.
+
+`fmt` caveat: canonicalizes header spacing, record spacing, trailing
+whitespace, final newline; continuation/other lines are emitted after records
+(generated-file shape). Don't `fmt --write` a hand-ordered file blindly —
+`--check` first, diff after. `prune` never deletes files; it drops
+empty/duplicate (and with `--drop-stale`, stale-marked) records, dry-run default.
+
+## Benchmark (`benchmark.py`, seed 42)
+
+Seeded synthetic corpus (12 files, 336 records, 59 gold queries: normal /
+keyword / adversarial-stale / adversarial-negation / identifier / no-answer,
+with stale twins, contradiction records, keyword-stuffed distractors).
+Systems: capri vs whole-file vs grep vs bare BM25 vs JSON vs YAML vs RAG-chunk
+(400-char windows). Metrics: recall@1/3/5/10, precision@k, MRR, false-positive
+rate, stale-hit@3, contradiction-hit@3, attribution accuracy, adversarial
+recall@5, tokens/task (returned context, chars/4), latency p50/p95/p99, plus
+capri ablations (no stale penalty / exclude stale / no IDF / no length norm).
+Results: `results/benchmark.md` + `results/benchmark.json`
+(schema: `schema/benchmark.schema.json`). Reproduce: `python3 benchmark.py`.
+
+Honesty: synthetic corpus measures the harness and format overheads (token
+cost, attribution, stale handling), **not** real-world superiority. Recall
+denominator is all gold per topic, so absolutes are small; compare across
+systems. Whole-file MRR is inflated by flattening; its precision/tokens are
+the real story. Identifier queries favour formats carrying `@id` in-unit.
+
+## Messy-repo audit (`results/messy-local.md`)
+
+`capri doctor` over local coordination + skill `.capri` files (82 files,
+2,187 records): warning rates per code. The audit itself found and fixed two
+parser false positives (`source=` provenance, `#capri-verbatim`).
+
+## Other pieces
+
+- `gen_tests.py` — deterministic fixture generator (valid corpus + gold
+  queries + mutants: dup-id, malformed, empty, no-header, contradiction).
+- `schema/` — JSON Schemas: parsed document, benchmark result, validate issue.
+- `editor/` — VS Code tmLanguage grammar + language-configuration + package.json.
+- `lsp/capri_lsp.py` — minimal stdio LSP: diagnostics on open/change, hover
+  (kind/flags/stale), document symbols, kind/flag completion.
+- `merge/capri_merge.py` — git merge driver, record-level 3-way merge with
+  conflict markers + exit 1 on same-id divergence / delete-vs-modify.
+  Setup in `merge/git-config.example` + `merge/.gitattributes.example`.
+- `.pre-commit-hooks.yaml` + `examples/.pre-commit-config.yaml`.
+- `ci/capri-lane4.yml` — GitHub Actions workflow. **Blocker:** it only runs
+  once copied to `<repo>/.github/workflows/` and pushed; lane rule (no edits
+  outside lane4) and the GitHub stop pending maintainer approval mean no push was
+  attempted. CI is therefore *unverified*, not green.
+
+## Tests
+
+`python3 -m unittest discover -s tests -v` — 19 tests, stdlib only
+(PyYAML used opportunistically for YAML syntax check, skipped if absent).
+
+===end===

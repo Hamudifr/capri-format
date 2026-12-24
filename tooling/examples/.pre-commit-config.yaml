@@ -1,0 +1,9 @@
+# Example consumer config (adjust repo/path to where lane4 lands).
+repos:
+  - repo: local
+    hooks:
+      - id: capri-validate
+        name: capri validate
+        entry: python3 lane4/capri.py validate
+        language: system
+        files: \.capri$
