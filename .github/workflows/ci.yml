@@ -7,6 +7,29 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
-      - run: python3 capri_sdk.py selftest
-      - run: python3 benchmarks/bench.py
-      - run: for f in $(find . -name '*.capri'); do python3 capri_sdk.py validate "$f" || true; done
+      - uses: actions/setup-node@v4
+        with: {node-version: "22"}
+      - uses: actions/setup-go@v5
+        with: {go-version: "1.22"}
+      - uses: dtolnay/rust-toolchain@stable
+      - name: core SDK selftest + MCP selftest
+        run: |
+          python3 capri_sdk.py selftest
+          python3 mcp_server.py --selftest
+      - name: multi-language SDK tests (python/ts/go/rust)
+        run: sh sdk/run_tests.sh
+      - name: unit tests (tooling, security, intelligence)
+        run: |
+          python3 -m unittest discover -s tooling/tests -v
+          python3 -m unittest discover -s security -v
+          python3 -m unittest discover -s intelligence -v
+      - name: benchmark
+        run: python3 benchmarks/bench.py
+      - name: validate canonical capri/1 files (must pass)
+        run: |
+          fail=0
+          for f in ADOPTION.capri BENCHMARK.capri CAPABILITIES.capri CASE-STUDY.capri CHANGELOG.capri CONTRIBUTING.capri FAQ.capri LICENSE.capri README.capri SPEC.capri USAGE.capri examples/agent-core.capri examples/memory.capri examples/project.capri examples/rules.capri examples/skill.capri; do python3 capri_sdk.py validate "$f" || fail=1; done
+          exit $fail
+      - name: expired example is flagged (must fail validation)
+        run: |
+          if python3 capri_sdk.py validate examples/coding-assistant.capri; then echo "expected expired record to be flagged"; exit 1; fi
