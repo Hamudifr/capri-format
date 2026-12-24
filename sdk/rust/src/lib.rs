@@ -70,7 +70,7 @@ pub fn budget_tier(name: &str) -> Option<usize> {
     })
 }
 
-const FIELDS: [&str; 8] = ["ev", "exp", "src", "trust", "scope", "supersedes", "tier", "cost"];
+const FIELDS: [&str; 12] = ["ev", "exp", "src", "conf", "trust", "scope", "supersedes", "sup", "tier", "cost", "rev", "review"];
 
 fn issue(level: &'static str, code: &'static str, msg: String, id: Option<&str>, line: usize) -> Issue {
     Issue { level, code, message: msg, id: id.map(str::to_string), line }
@@ -81,8 +81,11 @@ fn split_csv(s: &str) -> Vec<String> {
 }
 
 fn apply_kv(r: &mut Record, kv: &[(String, String)], issues: &mut Vec<Issue>, line: usize) {
-    for (k, v) in kv {
-        match k.as_str() {
+    for (k0, v0) in kv {
+        let k = match k0.as_str() { "sup" => "supersedes", "conf" => "trust", "review" => "rev", x => x };
+        let v = if k == "tier" { match v0.as_str() { "L1" => "hot", "L2"|"L3" => "warm", "L4" => "cold", x => x } } else { v0.as_str() };
+        let v = &v.to_string();
+        match k {
             "ev" => r.ev = v.clone(),
             "exp" => r.exp = Some(v.clone()),
             "src" => r.src = Some(v.clone()),
@@ -97,7 +100,9 @@ fn apply_kv(r: &mut Record, kv: &[(String, String)], issues: &mut Vec<Issue>, li
                 Ok(n) => r.cost = n,
                 Err(_) => issues.push(issue("error", "cost", format!("bad cost {v}"), Some(&r.id.clone()), line)),
             },
-            _ => issues.push(issue("warn", "unknown-field", format!("unknown field {k}"), Some(&r.id.clone()), line)),
+            "rev" => {},
+            _ => { issues.push(issue("error", "unknown-field", format!("unknown field {k}"), Some(&r.id.clone()), line));
+                   if ["token","secret","password","api_key","api-key"].contains(&k) { issues.push(issue("warn", "secret-like", "field looks secret-like (redacted)".into(), Some(&r.id.clone()), line)); } },
         }
     }
 }
@@ -146,7 +151,7 @@ pub fn parse(text: &str) -> Parsed {
                 if let Some(trig) = tok.strip_prefix('!') {
                     r.triggers = split_csv(trig);
                 } else if let Some((k, v)) = tok.split_once('=') {
-                    if !FIELDS.contains(&k) { break; }
+                    if k.is_empty() || !k.chars().next().unwrap().is_ascii_lowercase() || !k.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') { break; }
                     apply_kv(&mut r, &[(k.to_string(), v.to_string())], &mut out.issues, ln);
                 } else {
                     break;
@@ -543,11 +548,11 @@ pub fn query(records: &[Record], q: &str, opts: &QueryOpts) -> Vec<Hit> {
 mod tests {
     use super::*;
 
-    const SAMPLE: &str = "#capri/1 ev=reported scope=repo/capri tier=warm trust=0.7\n\
+    const SAMPLE: &str = "#capri/1 ev=reported scope=repo/capri tier=warm conf=0.7\n\
         #include base.capri\n\
-        @1 g ev=verified src=s:1 trust=0.9 tier=hot !merge,ci Merge only when checks green\n\
+        @1 g ev=verified src=s:1 conf=0.9 tier=hot !merge,ci Merge only when checks green\n\
         @2 r !memory Search memory before history answers\n\
-        @3 f ev=verified src=b:1 supersedes=old trust=0.85 !format Retrieval fewer chars\n\
+        @3 f ev=verified src=b:1 supersedes=old conf=0.85 !format Retrieval fewer chars\n\
         @old f exp=2020-01-01 !format Old retrieval claim\n\
         @4 d scope=repo/other tier=cold !format Other format decision\n\
         ===verbatim===\nexact block\n===end===\n";
@@ -570,7 +575,7 @@ mod tests {
     fn validate_clean_and_errors() {
         assert!(validate(&parse(SAMPLE).records, "2026-12-24")
             .iter().all(|i| i.level != "error"));
-        let bad = parse("@1 x ev=nope trust=2 body\n@1 r dup\n@a r supersedes=b alpha\n@b r supersedes=a beta\n");
+        let bad = parse("@1 x ev=nope conf=2 body\n@1 r dup\n@a r supersedes=b alpha\n@b r supersedes=a beta\n");
         let codes: HashSet<&str> = validate(&bad.records, "2026-12-24")
             .iter().map(|i| i.code).collect();
         for c in ["kind", "ev", "trust", "dup-id", "supersedes-cycle"] {
@@ -606,7 +611,19 @@ mod tests {
 
     #[test]
     fn secret_like_flagged() {
-        let recs = parse("@1 f token=supersecretvalue123 leaked\n").records;
-        assert!(validate(&recs, "2026-12-24").iter().any(|i| i.code == "secret-like"));
+        let p = parse("@1 f token=supersecretvalue123\n");
+        assert!(p.issues.iter().chain(validate(&p.records, "2026-12-24").iter()).any(|i| i.code == "secret-like"));
+    }
+
+    #[test]
+    fn conformance_aliases_unknown() {
+        let p = parse("@old f old body\n@2 f supersedes=old conf=0.85 tier=L1 !email New\n@3 f sup=old trust=0.6 tier=L4 !email Alias\n");
+        assert_eq!(p.records.len(), 3);
+        assert_eq!(p.records[2].supersedes, vec!["old"]);
+        assert_eq!(p.records[2].trust, 0.6);
+        assert_eq!((p.records[1].tier.as_str(), p.records[2].tier.as_str()), ("hot", "cold"));
+        let bad = parse("@1 f bogus=1 body here\n");
+        assert!(bad.issues.iter().any(|i| i.code == "unknown-field" && i.level == "error"));
+        assert_eq!(bad.records[0].body, "body here");
     }
 }

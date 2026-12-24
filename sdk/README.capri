@@ -9,14 +9,14 @@ Micro-SDKs in TypeScript, Go, Rust + a fuller Python runtime, all speaking
 `.capri/1` (see `~/workspace/capri-format/SPEC.md`) extended backward-compatibly:
 
 ```
-#capri/1 ev=reported scope=repo/capri tier=warm trust=0.7   <- header defaults
+#capri/1 ev=reported scope=repo/capri tier=warm conf=0.7   <- header defaults
 #include base.capri                                          <- include (Python resolves)
-@1 g ev=verified src=s:1 trust=0.9 tier=hot !merge,ci Merge only when checks green
-@3 f ev=verified src=b:1 supersedes=old trust=0.85 !format Retrieval fewer chars
+@1 g ev=verified src=s:1 conf=0.9 tier=hot !merge,ci Merge only when checks green
+@3 f ev=verified src=b:1 supersedes=old conf=0.85 !format Retrieval fewer chars
 @old f exp=2020-01-01 !format Old retrieval claim
 ```
 
-Record fields: `@id kind [ev=] [exp=] [src=] [trust=0..1] [scope=a/b]
+Record fields: `@id kind [ev=] [exp=] [src=] [conf=0..1] [scope=a/b]
 [supersedes=id,id] [tier=hot|warm|cold] [cost=chars] [!triggers] body`.
 Kinds `r g s t p f d q`; evidence `verified reported inferred unverified
 waived failed`. Header defaults apply to following records until replaced.

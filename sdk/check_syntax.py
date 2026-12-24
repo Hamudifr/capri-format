@@ -82,6 +82,40 @@ def main() -> int:
             if needle not in src:
                 FAIL.append(f"parity: {lang} missing {concept} ({needle!r})")
     print(f"ok parity {len(parity)} concepts x 4 SDKs" if not FAIL else "parity failures below")
+    # Actual conformance: shared fixture parsed by core + runtime + TS;
+    # Go/Rust run same assertions in their test suites under CI toolchains.
+    import json as _json, subprocess as _sp, sys as _sys
+    _sys.path.insert(0, str(ROOT.parent)); _sys.path.insert(0, str(ROOT / "python"))
+    import capri_sdk as _core
+    from capri_runtime import Capri as _Capri
+    fixture = (ROOT / "conformance.capri").read_text()
+    expected = _json.loads((ROOT / "conformance.json").read_text())
+    core = {r["id"]: r for r in _core.parse(fixture)}
+    run = {r.id: r for r in _Capri.from_text(fixture).records}
+    checks = [
+        len(core) == expected["records"] == len(run),
+        core["2"]["supersedes"] == "old" and run["2"].supersedes == ["old"],
+        core["3"]["supersedes"] == "old" and run["3"].supersedes == ["old"],
+        core["1"]["conf"] == 0.9 and run["1"].trust == 0.9,
+        core["3"]["conf"] == 0.6 and run["3"].trust == 0.6,
+        (core["2"]["tier"], core["3"]["tier"]) == ("hot", "cold"),
+        (run["2"].tier, run["3"].tier) == ("hot", "cold"),
+        bool(_core.validate("@1 f bogus=1 body here\n")),
+        _core.query(_core.parse(fixture), "email")[0]["kind"] == "g",
+    ]
+    tsrun = _sp.run(["node", "-e",
+        "import('./ts/capri.ts').then(async m=>{const fs=await import('fs');"
+        "const p=m.parse(fs.readFileSync('conformance.capri','utf8'));"
+        "const by=Object.fromEntries(p.records.map(r=>[r.id,r]));"
+        "console.log(JSON.stringify([p.records.length,by['2'].supersedes,by['3'].supersedes,by['1'].trust,by['3'].trust,by['2'].tier,by['3'].tier]))})"],
+        cwd=ROOT, capture_output=True, text=True)
+    try: ts_vals = _json.loads(tsrun.stdout.strip().splitlines()[-1])
+    except Exception: ts_vals = None
+    checks.append(ts_vals == [4, ["old"], ["old"], 0.9, 0.6, "hot", "cold"])
+    if not all(checks):
+        FAIL.append(f"conformance fixture mismatch checks={checks} ts={ts_vals} err={tsrun.stderr[:200]}")
+    else:
+        print(f"ok conformance fixture {sum(checks)}/{len(checks)} core+runtime+ts actual parse/query; go/rust same assertions in CI")
 
     go_tests = len(re.findall(r"^func Test\w+", (ROOT / "go/capri_test.go").read_text(), re.M))
     rust_tests = rust.count("#[test]")

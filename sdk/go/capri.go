@@ -53,7 +53,8 @@ var (
 	Evidence    = map[string]float64{"verified": 1, "reported": 0.8, "inferred": 0.6, "unverified": 0.4, "waived": 0.3, "failed": 0.1}
 	Tiers       = map[string]int{"hot": 0, "warm": 1, "cold": 2}
 	BudgetTiers = map[string]int{"tiny": 500, "small": 2000, "medium": 8000, "large": 32000}
-	fields      = map[string]bool{"ev": true, "exp": true, "src": true, "trust": true, "scope": true, "supersedes": true, "tier": true, "cost": true}
+	fields      = map[string]bool{"ev": true, "exp": true, "src": true, "conf": true, "trust": true, "scope": true, "supersedes": true, "sup": true, "tier": true, "cost": true, "rev": true, "review": true}
+	fieldRe     = regexp.MustCompile(`^[a-z][a-z0-9_]*=\S+$`)
 	secretRe    = regexp.MustCompile(`(?i)(AKIA[0-9A-Z]{16}|-----BEGIN|ghp_[A-Za-z0-9]{20,}|(api[_-]?key|secret|password|token)\s*[:=]\s*\S+)`)
 	tokenRe     = regexp.MustCompile(`[a-z0-9]+`)
 	scopeRe     = regexp.MustCompile(`^[\w.:/-]+$`)
@@ -64,9 +65,14 @@ func tokens(s string) []string { return tokenRe.FindAllString(strings.ToLower(s)
 
 func applyKV(r *Record, kv map[string]string, issues *[]Issue, line int) {
 	for k, v := range kv {
+		if k == "sup" { k = "supersedes" }
+		if k == "conf" { k = "trust" }
+		if k == "review" { k = "rev" }
+		if k == "tier" { v = map[string]string{"L1":"hot","L2":"warm","L3":"warm","L4":"cold"}[v]; if v == "" { v = kv["tier"] } }
 		switch {
-		case !fields[k]:
-			*issues = append(*issues, Issue{"warn", "unknown-field", "unknown field " + k, r.ID, line})
+		case !fields[k] && k != "rev":
+			*issues = append(*issues, Issue{"error", "unknown-field", "unknown field " + k, r.ID, line})
+			if secretRe.MatchString(k + "=" + v) { *issues = append(*issues, Issue{"warn", "secret-like", "field looks secret-like (redacted)", r.ID, line}) }
 		case k == "trust":
 			f, err := strconv.ParseFloat(v, 64)
 			if err != nil {
@@ -150,7 +156,7 @@ func Parse(text string) Parsed {
 				tok := toks[j]
 				if strings.HasPrefix(tok, "!") {
 					r.Triggers = splitCSV(tok[1:])
-				} else if k, v, ok := strings.Cut(tok, "="); ok && fields[k] {
+				} else if k, v, ok := strings.Cut(tok, "="); ok && fieldRe.MatchString(tok) {
 					applyKV(&r, map[string]string{k: v}, &out.Issues, ln)
 				} else {
 					break

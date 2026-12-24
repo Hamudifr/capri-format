@@ -17,15 +17,18 @@ export const EVIDENCE: Record<string, number> = {
 };
 export const TIERS: Record<Tier, number> = { hot: 0, warm: 1, cold: 2 };
 export const BUDGET_TIERS = { tiny: 500, small: 2000, medium: 8000, large: 32000 } as const;
-const FIELDS = new Set(["ev", "exp", "src", "trust", "scope", "supersedes", "tier", "cost"]);
+const FIELDS = new Set(["ev", "exp", "src", "conf", "trust", "scope", "supersedes", "sup", "tier", "cost", "rev", "review"]);
+const ALIAS: Record<string,string> = { sup: "supersedes", conf: "trust", review: "rev" };
+const TIER_ALIAS: Record<string,string> = { L1: "hot", L2: "warm", L3: "warm", L4: "cold" };
 const SECRET = /(AKIA[0-9A-Z]{16}|-----BEGIN|ghp_[A-Za-z0-9]{20,}|(api[_-]?key|secret|password|token)\s*[:=]\s*\S+)/i;
 const tokens = (s: string): string[] => s.toLowerCase().match(/[a-z0-9]+/g) ?? [];
 const issue = (level: Issue["level"], code: string, message: string, id: string | undefined, line: number): Issue =>
   ({ level, code, message, id, line });
 
 function applyKv(r: CapriRecord, kv: Record<string, string>, issues: Issue[], line: number): void {
-  for (const [k, v] of Object.entries(kv)) {
-    if (!FIELDS.has(k)) issues.push(issue("warn", "unknown-field", `unknown field ${k}`, r.id, line));
+  for (let [k, v] of Object.entries(kv)) {
+    k = ALIAS[k] ?? k; if (k === "tier") v = TIER_ALIAS[v] ?? v;
+    if (!FIELDS.has(k) && k !== "rev") { issues.push(issue("error", "unknown-field", `unknown field ${k}`, r.id, line)); if (SECRET.test(`${k}=${v}`)) issues.push(issue("warn", "secret-like", "field looks secret-like (redacted)", r.id, line)); }
     else if (k === "trust") { r.trust = Number(v); if (Number.isNaN(r.trust)) issues.push(issue("error", "trust", `bad trust ${v}`, r.id, line)); }
     else if (k === "cost") { r.cost = Number(v); if (Number.isNaN(r.cost)) issues.push(issue("error", "cost", `bad cost ${v}`, r.id, line)); }
     else if (k === "supersedes") r.supersedes = v.split(",").filter(Boolean);
@@ -60,7 +63,7 @@ export function parse(text: string): { records: CapriRecord[]; verbatim: string[
       trust: 0.5, scope: "global", supersedes: [], tier: "warm", cost: 0, triggers: [], line: ln };
     applyKv(r, defaults, issues, ln);
     let j = 2;
-    while (j < toks.length && ((toks[j].includes("=") && FIELDS.has(toks[j].split("=")[0])) || toks[j].startsWith("!"))) {
+    while (j < toks.length && (/^[a-z][a-z0-9_]*=\S+$/.test(toks[j]) || toks[j].startsWith("!"))) {
       if (toks[j].startsWith("!")) r.triggers = toks[j].slice(1).split(",").filter(Boolean);
       else { const eq = toks[j].indexOf("="); applyKv(r, { [toks[j].slice(0, eq)]: toks[j].slice(eq + 1) }, issues, ln); }
       j++;

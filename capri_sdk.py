@@ -22,7 +22,8 @@ Optional extensions (old files unaffected): `conf=<0..1>` explicit confidence,
 negative triggers `!email,-spam` (record is suppressed when a query mentions
 spam), query negation `-term`, char `budget=` and trust/budget tiers
 `tier="L1".."L4"` (top/budget/confidence-floor presets), `scope=<name>`,
-`sup=<id>` supersedes (hidden by default), `rev=<date>` review-by,
+`supersedes=<id>` (alias `sup=`, hidden by default), `rev=<date>` review-by,
+canonical fields supersedes/conf/tier=hot|warm|cold; aliases sup/trust=<0..1>/tier=L1..L4 accepted, unknown leading field= tokens flagged,
 header `sha=<hash>` src-drift check, `explain()`, `index()` for repeated
 queries, `fuzzy=True`/`synonyms={}` optional query expansion,
 `dedupe()`/`duplicates()`/`contradictions()`/`lint()`/`provenance()`,
@@ -38,7 +39,10 @@ KINDS=set("rgstp fdq".replace(" ","")); EV={"verified","reported","inferred","un
 EV_CONF={"verified":1.0,"reported":0.8,"inferred":0.6,"unverified":0.4,"waived":0.2,"failed":0.0}
 MAX_TEXT=10_000_000; MAX_LINE=100_000; MAX_RECORDS=200_000; MAX_TOP=1000
 REC=re.compile(r'^@(\S+)\s+([a-z])\s+(.*)$'); REF=re.compile(r'^\^(\d+)$')
-ESC=re.compile(r'^\\+===end===$'); META=re.compile(r'^(ev|exp|src|conf|scope|sup|rev)=(\S+)$')
+ESC=re.compile(r'^\\+===end===$'); META=re.compile(r'^(ev|exp|src|conf|trust|scope|sup|supersedes|rev|review|tier|cost)=(\S+)$')
+FIELDLIKE=re.compile(r'^[a-z][a-z0-9_]*=\S+$')
+ALIAS={'sup':'supersedes','review':'rev'}
+TIER_ALIAS={'L1':'hot','L2':'warm','L3':'warm','L4':'cold','hot':'hot','warm':'warm','cold':'cold'}
 TRIG=re.compile(r'^!([\w\-äöüß,]+|-)$'); IDOK=re.compile(r'^[A-Za-z0-9][A-Za-z0-9_-]*$')
 def _body_of(ln): return ln.strip().lstrip("-* ").strip()
 def _parse(text):
@@ -75,8 +79,15 @@ def _parse(text):
         for tm in re.finditer(r'\S+',rest):  # leading meta tokens only; body is never scanned
             tok=tm.group(0); mm=META.match(tok); tg=TRIG.match(tok)
             if mm:
-                if mm.group(1) in seen: errs.append(f"duplicate meta {mm.group(1)} @{m.group(1)}")
-                seen.add(mm.group(1)); meta[mm.group(1)]=mm.group(2)
+                k=ALIAS.get(mm.group(1),mm.group(1)); v=mm.group(2)
+                if k=='trust':
+                    try: float(v); k='conf'
+                    except ValueError: pass
+                if k=='tier': v=TIER_ALIAS.get(v,v)
+                if k in seen: errs.append(f"duplicate meta {k} @{m.group(1)}")
+                seen.add(k); meta[k]=v
+            elif FIELDLIKE.match(tok):
+                errs.append(f"unknown field {tok.split('=',1)[0]} @{m.group(1)}")
             elif tg:
                 if "!" in seen: errs.append(f"duplicate meta ! @{m.group(1)}")
                 seen.add("!")
@@ -130,6 +141,10 @@ def validate(text, today=None, strict=False):
             if not _valid_date(r["exp"]): errs.append(f"bad expiry {r['id']}")
             elif r["exp"]<today: errs.append(f"expired {r['id']}")
         if "rev" in r and not _valid_date(r["rev"]): errs.append(f"bad review date {r['id']}")
+        if "tier" in r and r["tier"] not in ("hot","warm","cold"): errs.append(f"bad tier {r['id']}")
+        if "trust" in r and r["trust"] not in ("system","repo","user","external"): errs.append(f"bad trust {r['id']}")
+        if r.get("trust")=="external" and r["kind"] in ("g","r"): errs.append(f"untrusted policy {r['id']}")
+        if "cost" in r and not str(r["cost"]).isdigit(): errs.append(f"bad cost {r['id']}")
         if REF.match(r["body"]): errs.append(f"bad ref {r['id']}")
         elif not r["body"]: errs.append(f"empty body {r['id']}")
         if strict:
@@ -144,8 +159,8 @@ def validate(text, today=None, strict=False):
                 errs.append(f"review due {r['id']}")
     ids={r["id"] for r in recs}
     for r in recs:
-        if "sup" in r and (r["sup"] not in ids or r["sup"]==r["id"]):
-            errs.append(f"bad supersedes {r['id']}->{r['sup']}")
+        for t in str(r.get("supersedes","")).split(","):
+            if t and (t not in ids or t==r["id"]): errs.append(f"bad supersedes {r['id']}->{t}")
     return errs
 def toks(t): return re.findall(r'[a-z0-9äöüß]{2,}',t.lower())
 def confidence(r):
@@ -172,7 +187,7 @@ class Index:
             for t in tt: self.tpost.setdefault(t,[]).append(i)
             self.neg.append({p for t in r.get("neg",[]) for p in t.lower().split("-") if len(p)>=2})
             self.conf.append(confidence(r))
-        self.superseded={r["sup"] for r in self.recs if "sup" in r}
+        self.superseded={t for r in self.recs for t in str(r.get("supersedes","")).split(",") if t}
         self.N=len(self.recs); avg=(sum(lens)/self.N) if self.N else 1
         avg=avg or 1
         self.norm=[1.2*(.25+.75*n/avg) for n in lens]
@@ -204,9 +219,10 @@ TIERS={"L1":{"top":2,"budget":240,"min_confidence":0.8},
        "L4":{"top":10,"budget":None,"min_confidence":0.0}}
 def _rank(recs,q,top=None,budget=None,trigger_boost=1.0,confidence_weight=True,
           include_failed=False,include_expired=False,today=None,fuzzy=False,
-          scope=None,synonyms=None,gates_first=False,include_superseded=False,
+          scope=None,synonyms=None,gates_first=True,include_superseded=False,
           tier=None,min_confidence=0.0):
     if tier is not None:
+        tier={"hot":"L1","warm":"L2","cold":"L4"}.get(tier,tier)
         if tier not in TIERS: raise ValueError(f"unknown tier {tier}")
         top=TIERS[tier]["top"] if top is None else top
         budget=TIERS[tier]["budget"] if budget is None else budget
@@ -220,7 +236,7 @@ def _rank(recs,q,top=None,budget=None,trigger_boost=1.0,confidence_weight=True,
     if (fuzzy or synonyms) and not isinstance(recs,Index): recs=Index(recs)  # vocab needed
     if not isinstance(recs,Index):  # single-shot scan: count query terms only
         recs=list(recs); N=len(recs); df=Counter(); rows=[]; total=0
-        superseded={r["sup"] for r in recs if "sup" in r}
+        superseded={t for r in recs for t in str(r.get("supersedes","")).split(",") if t}
         for r in recs:
             d=toks(r["body"]); total+=len(d)
             tf={t:0 for t in qt}; hit=False
@@ -367,9 +383,9 @@ def duplicates(recs,threshold=0.9):
 def dedupe(recs,threshold=0.9):
     """Keep the highest-confidence record per duplicate group, original order."""
     drop=set()
-    byid={r["id"]:r for r in recs}
+    byid={r["id"]:r for r in recs}; pos={r["id"]:n for n,r in enumerate(recs)}
     for g in duplicates(recs,threshold):
-        keep=max(g,key=lambda i:(confidence(byid[i]),-list(byid).index(i)))
+        keep=max(g,key=lambda i:(confidence(byid[i]),-pos[i]))
         drop.update(i for i in g if i!=keep)
     return [r for r in recs if r["id"] not in drop]
 NEGWORDS={"never","not","no","without","none"}
@@ -416,9 +432,9 @@ def from_md(text,src="doc.md"):
         if len(s)<12 and not (ln.strip()[:1] in "-*" and len(s)>=4): continue
         n+=1; low=(head+" "+s).lower()
         kind="g" if re.search(r'\b(never|must|gate|approval|stop)\b',low) else "r" if re.search(r'\brule\b',low) else "f"
-        ev="verified" if re.search(r'\bverified\b',low) and not re.search(r'\b(unverified|not verified|no evidence)\b',low) else "unverified"
+        # never auto-label evidence from prose keywords: converted = unverified
         trig=",".join((fm_tags or toks(head)[:3]))
-        rec=f"@{n} {kind}"+(f" ev={ev}" if ev!="unverified" else "")
+        rec=f"@{n} {kind}"
         if trig!=prev_trig: rec+=f" !{trig}" if trig else " !-"; prev_trig=trig
         recs.append(rec+f" ^{i}")
     eol=1 if text.endswith("\n") else 0
@@ -439,7 +455,7 @@ def from_json(obj):
     for i,it in enumerate(items,1):
         if isinstance(it,dict):
             it={{"evidence":"ev","expires":"exp","source":"src","confidence":"conf",
-                 "supersedes":"sup","review":"rev"}.get(k,k):v for k,v in it.items()}
+                 "review":"rev","sup":"supersedes","confidence":"conf","trust":"conf"}.get(k,k):v for k,v in it.items()}
             body=it.get("body") or it.get("text") or json.dumps(it)
             rid=_san_id(it.get("id",i),str(i)); kind=it.get("kind","f"); ev=it.get("ev","unverified")
             extra=""
@@ -447,7 +463,7 @@ def from_json(obj):
                 if not _valid_date(str(it["exp"])): raise ValueError(f"bad expiry {it['exp']}")
                 extra+=f" exp={it['exp']}"
             if it.get("src") is not None: extra+=f" src={_san_src(it['src'])}"
-            for key in ("scope","sup","rev"):
+            for key in ("scope","supersedes","rev","tier","trust"):
                 if it.get(key) is not None:
                     if key=="rev" and not _valid_date(str(it[key])): raise ValueError("bad review date")
                     extra+=f" {key}={_san_src(it[key])}"
@@ -499,7 +515,7 @@ def _render(recs, verbatim_text=None):
     lines = []
     for r in sorted(recs, key=lambda r: (len(str(r["id"])), str(r["id"]))):
         parts = [f"@{r['id']}", r["kind"]]
-        for k in ("ev", "exp", "src", "scope", "sup", "rev", "conf"):
+        for k in ("ev", "exp", "src", "scope", "supersedes", "rev", "conf", "trust", "tier", "cost"):
             if r.get(k) not in (None, ""):
                 parts.append(f"{k}={r[k]}")
         trig = list(r.get("triggers", [])) + ["-" + n for n in r.get("neg", [])]
@@ -529,11 +545,11 @@ def fmt(text):
 
 def prune(text, today=None):
     """Drop expired/failed/superseded records; return (text, dropped_ids).
-    Kept records retain ALL metadata (ev/exp/src/scope/sup/rev/conf,
+    Kept records retain ALL metadata (ev/exp/src/scope/supersedes/rev/conf/trust/tier/cost,
     triggers, negative triggers) and the verbatim block."""
     today = today or date.today().isoformat()
     recs, verbatim_text, _errs = _parse(text)
-    sup = {str(r["sup"]) for r in recs if r.get("sup")}
+    sup = {t for r in recs for t in str(r.get("supersedes","")).split(",") if t}
     keep, dropped = [], []
     for r in recs:
         if ((r.get("exp") and r["exp"] < today)
@@ -549,7 +565,7 @@ def selftest():
     assert validate(c)==[], validate(c)
     assert query(recs,"email approval")[0]["kind"]=="g"
     assert recs[0]["body"]=="Never send email without approval gate verified"
-    assert recs[0]["ev"]=="verified" and recs[1]["ev"]=="unverified"
+    assert recs[0]["ev"]=="unverified" and recs[1]["ev"]=="unverified"  # no keyword auto-verified
     assert recs[0]["src"]=="doc.md" and recs[1]["triggers"]==recs[0]["triggers"]
     assert verbatim(c)==md and recs[-1]["verbatim"]==md  # byte-exact roundtrip
     for t in ("", "\n", "no trailing newline here ok", "a long enough line\n\n\n",
@@ -614,7 +630,7 @@ def selftest():
     # v2 optional extensions: scope, supersedes, review, drift, tiers, jsonl, frontmatter
     v2=parse("@1 f ev=verified src=a scope=work !email Email guidance for work here\n"
              "@2 f ev=verified src=a scope=home !email Email guidance for home here\n"
-             "@3 f ev=verified src=a sup=1 !email Email guidance updated version here\n")
+             "@3 f ev=verified src=a supersedes=1 !email Email guidance updated version here\n")
     assert {x["id"] for x in query(v2,"email",scope="home",top=9)}=={"2","3"}  # unscoped=global
     assert "1" not in [x["id"] for x in query(v2,"email",top=9)]  # superseded hidden
     assert "1" in [x["id"] for x in query(v2,"email",top=9,include_superseded=True)]
@@ -633,7 +649,7 @@ def selftest():
     except ValueError: pass
     mapped=parse(from_jsonl('{"id":"9","text":"mapped body here","evidence":"verified",'
                             '"source":"notes","expires":"2027-01-01","supersedes":"3"}\n'))[0]
-    assert mapped["ev"]=="verified" and mapped["src"]=="notes" and mapped["sup"]=="3"
+    assert mapped["ev"]=="verified" and mapped["src"]=="notes" and mapped["supersedes"]=="3"
     assert any("conflict" in e for e in lint(
         "@1 f ev=verified Never share secret credentials anywhere\n"
         "@2 f ev=failed Share secret credentials anywhere freely\n"))
@@ -652,6 +668,11 @@ def selftest():
     _pt,_pd=prune("@1 r ev=verified src=doc:1 !email Never send email\n@2 f ev=failed !x Bad claim here\n@3 f exp=2020-01-01 !y Old claim here\n",today="2026-01-01")
     _kept=parse(_pt); assert _pd==["2","3"] and len(_kept)==1
     assert _kept[0]["ev"]=="verified" and _kept[0]["src"]=="doc:1" and _kept[0]["triggers"]==["email"]
+    _al=parse("@1 f ev=verified !email Old email fact here\n@2 f sup=1 trust=0.9 tier=L1 !email New email fact here\n")
+    assert _al[1]["supersedes"]=="1" and _al[1]["conf"]==0.9 and _al[1]["tier"]=="hot" and "trust=0.9" not in _al[1]["body"]
+    assert validate("@1 f supersedes=old conf=0.9 tier=hot body here ok\n@old f old body here\n")==[]
+    _gate=parse("@1 f ev=verified !email Email email email fact\n@2 g ev=verified !email Email gate\n")
+    assert query(_gate,"email")[0]["kind"]=="g"  # gates first by default
     print("selftest PASS")
 def _read(path):
     import os

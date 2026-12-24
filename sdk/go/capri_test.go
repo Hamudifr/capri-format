@@ -2,11 +2,11 @@ package capri
 
 import "testing"
 
-const sample = "#capri/1 ev=reported scope=repo/capri tier=warm trust=0.7\n" +
+const sample = "#capri/1 ev=reported scope=repo/capri tier=warm conf=0.7\n" +
 	"#include base.capri\n" +
-	"@1 g ev=verified src=s:1 trust=0.9 tier=hot !merge,ci Merge only when checks green\n" +
+	"@1 g ev=verified src=s:1 conf=0.9 tier=hot !merge,ci Merge only when checks green\n" +
 	"@2 r !memory Search memory before history answers\n" +
-	"@3 f ev=verified src=b:1 supersedes=old trust=0.85 !format Retrieval fewer chars\n" +
+	"@3 f ev=verified src=b:1 supersedes=old conf=0.85 !format Retrieval fewer chars\n" +
 	"@old f exp=2020-01-01 !format Old retrieval claim\n" +
 	"@4 d scope=repo/other tier=cold !format Other format decision\n" +
 	"===verbatim===\nexact block\n===end===\n"
@@ -40,7 +40,7 @@ func TestValidate(t *testing.T) {
 			t.Fatalf("unexpected error: %+v", i)
 		}
 	}
-	bad := Parse("@1 x ev=nope trust=2 body\n@1 r dup\n@a r supersedes=b alpha\n@b r supersedes=a beta\n")
+	bad := Parse("@1 x ev=nope conf=2 body\n@1 r dup\n@a r supersedes=b alpha\n@b r supersedes=a beta\n")
 	codes := map[string]bool{}
 	for _, i := range Validate(bad.Records, "2026-12-24") {
 		codes[i.Code] = true
@@ -93,7 +93,8 @@ func TestJSONLRoundtrip(t *testing.T) {
 
 func TestSecretLike(t *testing.T) {
 	found := false
-	for _, i := range Validate(Parse("@1 f token=supersecretvalue123 leaked\n").Records, "2026-12-24") {
+	pp := Parse("@1 f token=supersecretvalue123\n")
+	for _, i := range append(pp.Issues, Validate(pp.Records, "2026-12-24")...) {
 		if i.Code == "secret-like" {
 			found = true
 		}
@@ -101,4 +102,14 @@ func TestSecretLike(t *testing.T) {
 	if !found {
 		t.Fatal("secret-like not flagged")
 	}
+}
+
+func TestConformanceAliasesUnknown(t *testing.T) {
+	p := Parse("@old f old body\n@2 f supersedes=old conf=0.85 tier=L1 !email New\n@3 f sup=old trust=0.6 tier=L4 !email Alias\n")
+	if len(p.Records) != 3 || p.Records[2].Supersedes[0] != "old" || p.Records[2].Trust != 0.6 { t.Fatalf("alias parse %+v", p.Records) }
+	if p.Records[1].Tier != "hot" || p.Records[2].Tier != "cold" { t.Fatalf("tier alias %+v", p.Records) }
+	bad := Parse("@1 f bogus=1 body here\n")
+	found := false
+	for _, i := range bad.Issues { if i.Code == "unknown-field" && i.Level == "error" { found = true } }
+	if !found || bad.Records[0].Body != "body here" { t.Fatalf("unknown field %+v", bad) }
 }

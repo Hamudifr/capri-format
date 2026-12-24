@@ -48,7 +48,9 @@ def call(name, a):
         return {"errors": sdk.validate(a["text"])}
     if name == "capri_propose":
         body = " ".join(str(a["body"]).split())
-        kind = str(a["kind"])[:1]
+        kind = str(a["kind"])
+        if kind not in sdk.KINDS: raise ValueError(f"bad kind: {kind}")
+        if not body: raise ValueError("body must be non-empty")
         return {"proposal": f"@new {kind} ev=unverified {body}",
                 "written": False}
     raise ValueError(f"unknown tool: {name}")
@@ -69,6 +71,8 @@ def handle(line):
         return _error(None, INVALID_REQUEST, "request must be an object")
     req_id = req.get("id")
     method = req.get("method")
+    if "id" not in req:  # JSON-RPC notification: never respond
+        return None
     try:
         if method == "tools/list":
             out = {"tools": TOOLS}
@@ -79,9 +83,11 @@ def handle(line):
                 return _error(req_id, METHOD_NOT_FOUND,
                               f"unknown tool: {name}")
             out = call(name, params.get("arguments", {}))
-        elif method in {t["name"] for t in TOOLS}:
-            # tolerate direct tool-name methods from simple clients
-            out = call(method, req.get("params") or {})
+        elif method == "ping":
+            out = {}
+        elif method == "initialize":
+            out = {"protocolVersion": "2024-11-05", "capabilities": {"tools": {}},
+                   "serverInfo": {"name": "capri", "version": "0.1.0"}}
         else:
             return _error(req_id, METHOD_NOT_FOUND,
                           f"unknown method: {method}")
@@ -116,6 +122,10 @@ def selftest():
     # valid request still works after errors
     r = handle(json.dumps({"id": 3, "method": "tools/list"}))
     assert len(r["result"]["tools"]) == 3
+    assert handle(json.dumps({"jsonrpc":"2.0","method":"notifications/initialized"})) is None
+    assert handle(json.dumps({"id":4,"method":"capri_query","params":{}}))["error"]["code"] == METHOD_NOT_FOUND
+    r = handle(json.dumps({"id":5,"method":"tools/call","params":{"name":"capri_propose","arguments":{"kind":"x","body":"hi"}}}))
+    assert r["error"]["code"] == INVALID_PARAMS
     print("mcp selftest PASS")
 
 
@@ -126,4 +136,5 @@ if __name__ == "__main__":
     for line in sys.stdin:
         if not line.strip():
             continue
-        print(json.dumps(handle(line)), flush=True)
+        resp = handle(line)
+        if resp is not None: print(json.dumps(resp), flush=True)

@@ -5,10 +5,10 @@ from pathlib import Path
 from capri_runtime import Capri, parse_text, parse_jsonl, validate_records
 
 EX = Path(__file__).parent.parent / "examples" / "sample.capri"
-SAMPLE = """#capri/1 ev=reported scope=repo/capri tier=warm trust=0.7
-@1 g ev=verified src=s:1 trust=0.9 tier=hot !merge,ci Merge only when checks green
+SAMPLE = """#capri/1 ev=reported scope=repo/capri tier=warm conf=0.7
+@1 g ev=verified src=s:1 conf=0.9 tier=hot !merge,ci Merge only when checks green
 @2 r !memory Search memory before history answers
-@3 f ev=verified src=b:1 supersedes=old trust=0.85 !format Retrieval fewer chars
+@3 f ev=verified src=b:1 supersedes=old conf=0.85 !format Retrieval fewer chars
 @old f exp=2020-01-01 !format Old retrieval claim
 @4 d scope=repo/other tier=cold !format Other format decision
 """
@@ -36,7 +36,7 @@ class TestRuntime(unittest.TestCase):
             self.assertTrue(any(i["code"] == "include-escape" for i in v["errors"]))
 
     def test_validate_errors(self):
-        bad = Capri.from_text("@1 x ev=nope trust=2 tier=warm body here\n@1 r dup body\n@2 r supersedes=2 self\n")
+        bad = Capri.from_text("@1 x ev=nope conf=2 tier=warm body here\n@1 r dup body\n@2 r supersedes=2 self\n")
         codes = {i["code"] for i in bad.validate()["errors"]}
         self.assertTrue({"kind", "ev", "trust", "dup-id", "supersedes"} <= codes)
 
@@ -67,7 +67,7 @@ class TestRuntime(unittest.TestCase):
         self.assertEqual(self.c.trace("old")["superseded_by_chain"], ["3"])
 
     def test_compare_propose_review(self):
-        other = Capri.from_text(SAMPLE.replace("trust=0.9", "trust=0.4") + "@9 r new rule\n")
+        other = Capri.from_text(SAMPLE.replace("conf=0.9", "conf=0.4") + "@9 r new rule\n")
         d = self.c.compare(other)
         self.assertEqual(d["only_other"], ["9"])
         self.assertTrue(any(c["id"] == "1" for c in d["changed"]))
@@ -105,6 +105,16 @@ class TestRuntime(unittest.TestCase):
         self.assertTrue(any(i["code"] == "secret-like" for i in w))
         self.assertNotIn("supersecretvalue123", json.dumps(w))
 
+
+    def test_conformance_fixture_aliases_unknown(self):
+        text=(Path(__file__).parent.parent/"conformance.capri").read_text()
+        c=Capri.from_text(text); by={r.id:r for r in c.records}
+        self.assertEqual(len(by),4); self.assertEqual(by["2"].supersedes,["old"])
+        self.assertEqual(by["3"].supersedes,["old"]); self.assertEqual(by["3"].trust,0.6)
+        self.assertEqual((by["2"].tier,by["3"].tier),("hot","cold"))
+        bad=Capri.from_text("@1 f bogus=1 body here\n")
+        self.assertTrue(any(i["code"]=="unknown-field" and i["level"]=="error" for i in bad.parse_issues))
+        self.assertNotIn("bogus=1",bad.records[0].body)
 
 if __name__ == "__main__":
     unittest.main()

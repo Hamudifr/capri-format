@@ -2,11 +2,11 @@
 import assert from "node:assert";
 import { parse, parseJsonl, toJsonl, validate, query } from "./capri.ts";
 
-const SAMPLE = `#capri/1 ev=reported scope=repo/capri tier=warm trust=0.7
+const SAMPLE = `#capri/1 ev=reported scope=repo/capri tier=warm conf=0.7
 #include base.capri
-@1 g ev=verified src=s:1 trust=0.9 tier=hot !merge,ci Merge only when checks green
+@1 g ev=verified src=s:1 conf=0.9 tier=hot !merge,ci Merge only when checks green
 @2 r !memory Search memory before history answers
-@3 f ev=verified src=b:1 supersedes=old trust=0.85 !format Retrieval fewer chars
+@3 f ev=verified src=b:1 supersedes=old conf=0.85 !format Retrieval fewer chars
 @old f exp=2020-01-01 !format Old retrieval claim
 @4 d scope=repo/other tier=cold !format Other format decision
 ===verbatim===
@@ -26,7 +26,7 @@ t("parse header defaults + include + verbatim", () => {
 });
 t("validate clean + errors", () => {
   assert.equal(validate(parse(SAMPLE).records).filter((i) => i.level === "error").length, 0);
-  const bad = parse("@1 x ev=nope trust=2 body\n@1 r dup\n@a r supersedes=b alpha\n@b r supersedes=a beta\n");
+  const bad = parse("@1 x ev=nope conf=2 body\n@1 r dup\n@a r supersedes=b alpha\n@b r supersedes=a beta\n");
   const codes = new Set(validate(bad.records).map((i) => i.code));
   for (const c of ["kind", "ev", "trust", "dup-id", "supersedes-cycle"]) assert.ok(codes.has(c), c);
 });
@@ -51,7 +51,15 @@ t("jsonl roundtrip", () => {
   assert.equal(parseJsonl("{bad json\n").issues.length, 1);
 });
 t("secret-like flagged", () => {
-  const { records } = parse("@1 f token=supersecretvalue123 leaked\n");
-  assert.ok(validate(records).some((i) => i.code === "secret-like"));
+  const p = parse("@1 f token=supersecretvalue123\n");
+  assert.ok([...p.issues, ...validate(p.records)].some((i) => i.code === "secret-like"));
 });
-console.log(`${n}/6 TS tests passed`);
+t("conformance aliases unknown", () => {
+  const { records } = parse("@old f old body\n@2 f supersedes=old conf=0.85 tier=L1 !email New\n@3 f sup=old trust=0.6 tier=L4 !email Alias\n");
+  assert.deepEqual(records[2].supersedes, ["old"]); assert.equal(records[2].trust, 0.6);
+  assert.equal(records[1].tier, "hot"); assert.equal(records[2].tier, "cold");
+  const bad = parse("@1 f bogus=1 body here\n");
+  assert.ok(bad.issues.some((i) => i.code === "unknown-field" && i.level === "error"));
+  assert.ok(!bad.records[0].body.includes("bogus=1"));
+});
+console.log(`${n}/7 TS tests passed`);

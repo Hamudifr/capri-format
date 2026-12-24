@@ -19,7 +19,9 @@ MAX_BYTES, MAX_RECORDS, MAX_INCLUDE_DEPTH = 5_000_000, 100_000, 8
 _SECRET = re.compile(r"(AKIA[0-9A-Z]{16}|-----BEGIN|ghp_[A-Za-z0-9]{20,}|"
                      r"(?i:api[_-]?key|secret|password|token)\s*[:=]\s*\S+)")
 _TOKEN = re.compile(r"[a-z0-9]+")
-_FIELDS = {"ev", "exp", "src", "trust", "scope", "supersedes", "tier", "cost"}
+_FIELDS = {"ev", "exp", "src", "conf", "trust", "scope", "supersedes", "sup", "tier", "cost", "rev", "review"}
+_ALIAS = {"sup": "supersedes", "conf": "trust", "review": "rev"}
+_TIER_ALIAS = {"L1": "hot", "L2": "warm", "L3": "warm", "L4": "cold"}
 
 
 def _tokens(s: str) -> list[str]:
@@ -63,7 +65,7 @@ class Record:
         p = [f"@{self.id}", self.kind, f"ev={self.ev}"]
         if self.exp: p.append(f"exp={self.exp}")
         if self.src: p.append(f"src={self.src}")
-        p += [f"trust={self.trust:g}", f"scope={self.scope}"]
+        p += [f"conf={self.trust:g}", f"scope={self.scope}"]
         if self.supersedes: p.append("supersedes=" + ",".join(self.supersedes))
         p.append(f"tier={self.tier}")
         if self.triggers: p.append("!" + ",".join(self.triggers))
@@ -72,8 +74,11 @@ class Record:
 
 def _apply_kv(rec: Record, kv: dict, issues: list, line: int) -> None:
     for k, v in kv.items():
-        if k not in _FIELDS:
-            issues.append(_issue("warn", "unknown-field", f"unknown field {k}", rec.id, line))
+        k = _ALIAS.get(k, k)
+        if k == "tier": v = _TIER_ALIAS.get(v, v)
+        if k not in _FIELDS and k not in ("rev",):
+            issues.append(_issue("error", "unknown-field", f"unknown field {k}", rec.id, line))
+            if _SECRET.search(f"{k}={v}"): issues.append(_issue("warn", "secret-like", "field looks secret-like (redacted)", rec.id, line))
         elif k == "trust":
             try: rec.trust = float(v)
             except ValueError: issues.append(_issue("error", "trust", f"bad trust {v!r}", rec.id, line))
@@ -128,7 +133,7 @@ def parse_text(text: str, source: str = "<text>", defaults: dict | None = None):
         rec = Record(id=toks[0][1:], kind=toks[1], body="", line=ln, source=source)
         _apply_kv(rec, defaults, issues, ln)
         j = 2
-        while j < len(toks) and ("=" in toks[j] and toks[j].split("=", 1)[0] in _FIELDS
+        while j < len(toks) and (re.fullmatch(r"[a-z][a-z0-9_]*=\S+", toks[j])
                                  or toks[j].startswith("!")):
             if toks[j].startswith("!"):
                 rec.triggers = [x for x in toks[j][1:].split(",") if x]
@@ -389,7 +394,7 @@ class Capri:
 
     def explain(self, rid: str) -> str:
         r, a = self._get(rid), self.assess(rid)
-        bits = [f"@{r.id} ({r.kind}) ev={r.ev} trust={r.trust:g} scope={r.scope} tier={r.tier}",
+        bits = [f"@{r.id} ({r.kind}) ev={r.ev} conf={r.trust:g} scope={r.scope} tier={r.tier}",
                 f"assess={a['score']} ({a['grade']})", f"body: {r.body}"]
         if r.src: bits.append(f"src: {r.src}")
         if r.exp: bits.append(f"expires: {r.exp}")
@@ -462,7 +467,7 @@ class Capri:
         elif fmt == "capri":
             out = "#capri/1\n" + "\n".join(r.render() for r in self.records) + "\n"
         elif fmt == "md":
-            out = "\n".join(f"- **@{r.id}** ({r.kind}, {r.ev}, trust={r.trust:g}) {r.body}"
+            out = "\n".join(f"- **@{r.id}** ({r.kind}, {r.ev}, conf={r.trust:g}) {r.body}"
                             for r in self.records) + "\n"
         else:
             raise ValueError("fmt must be jsonl|capri|md")

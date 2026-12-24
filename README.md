@@ -363,7 +363,13 @@ More: [FAQ.capri](FAQ.capri).
 ## Honest limits
 
 - Authoring takes care: evidence and expiry labels are authored, not inferred.
-- Evidence labels are only as honest as their authors.
+- Evidence labels are only as honest as their authors; converters never
+  auto-label prose as verified.
+- Canonical fields across every SDK: `supersedes=`, `conf=0..1`,
+  `tier=hot|warm|cold`. Aliases `sup=`, numeric `trust=`, `tier=L1..L4`
+  are accepted and normalized; unknown leading `field=` tokens are
+  validation errors, never silently folded into the body. Gates rank
+  first by default. Shared fixture: `sdk/conformance.capri`.
 - A format becomes core only when runtimes adopt it — that is earned
   through use, not declared.
 - The YAML converter covers a flat subset only.

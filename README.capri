@@ -1,4 +1,4 @@
-#capri/1 src=README.md eol=1 sha=0bdfe79e4107
+#capri/1 src=README.md eol=1 sha=9d2363f987dc
 @1 f !- ^0
 @2 f ^2
 @3 f ^4
@@ -30,9 +30,9 @@
 @29 f ^51
 @30 f ^52
 @31 f ^53
-@32 g ev=verified ^56
-@33 f ev=verified ^57
-@34 g ev=verified ^58
+@32 g ^56
+@33 f ^57
+@34 g ^58
 @35 f ^61
 @36 f ^62
 @37 f ^63
@@ -55,7 +55,7 @@
 @54 f ^116
 @55 f ^118
 @56 f ^120
-@57 g ev=verified !anatomy,of,record ^125
+@57 g !anatomy,of,record ^125
 @58 f ^126
 @59 f ^127
 @60 f ^128
@@ -83,7 +83,7 @@
 @82 f ^167
 @83 f ^168
 @84 f ^173
-@85 f ev=verified ^175
+@85 f ^175
 @86 f ^176
 @87 f ^177
 @88 f ^178
@@ -182,7 +182,7 @@
 @181 f ^356
 @182 f ^360
 @183 f !honest,limits ^364
-@184 f ^365
+@184 g ^365
 @185 f ^366
 @186 f ^367
 @187 f ^368
@@ -193,13 +193,13 @@
 @192 f ^373
 @193 f ^374
 @194 f ^375
-@195 f !repository,contents ^379
-@196 f ^381
-@197 f ^382
-@198 f ^383
-@199 f ^384
-@200 f ^385
-@201 f ^386
+@195 g ^376
+@196 f ^377
+@197 f ^378
+@198 f ^379
+@199 f ^380
+@200 f ^381
+@201 f !repository,contents ^385
 @202 f ^387
 @203 f ^388
 @204 f ^389
@@ -210,21 +210,27 @@
 @209 f ^394
 @210 f ^395
 @211 f ^396
-@212 f !license ^400
-@213 f !repository,format ^404
-@214 f ^405
-@215 f ^406
-@216 f ^407
-@217 f ^408
-@218 f ^409
-@219 f ^410
-@220 f !more,inside ^413
-@221 f ^414
-@222 f ^415
-@223 f ^416
-@224 f ^417
-@225 f ^418
-@226 f ^419
+@212 f ^397
+@213 f ^398
+@214 f ^399
+@215 f ^400
+@216 f ^401
+@217 f ^402
+@218 f !license ^406
+@219 f !repository,format ^410
+@220 f ^411
+@221 f ^412
+@222 f ^413
+@223 f ^414
+@224 f ^415
+@225 f ^416
+@226 f !more,inside ^419
+@227 f ^420
+@228 f ^421
+@229 f ^422
+@230 f ^423
+@231 f ^424
+@232 f ^425
 ===verbatim===
 <div align="center">
 
@@ -591,7 +597,13 @@ More: [FAQ.capri](FAQ.capri).
 ## Honest limits
 
 - Authoring takes care: evidence and expiry labels are authored, not inferred.
-- Evidence labels are only as honest as their authors.
+- Evidence labels are only as honest as their authors; converters never
+  auto-label prose as verified.
+- Canonical fields across every SDK: `supersedes=`, `conf=0..1`,
+  `tier=hot|warm|cold`. Aliases `sup=`, numeric `trust=`, `tier=L1..L4`
+  are accepted and normalized; unknown leading `field=` tokens are
+  validation errors, never silently folded into the body. Gates rank
+  first by default. Shared fixture: `sdk/conformance.capri`.
 - A format becomes core only when runtimes adopt it — that is earned
   through use, not declared.
 - The YAML converter covers a flat subset only.
