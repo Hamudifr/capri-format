@@ -1,45 +1,216 @@
 #capri/1 src=README.md eol=1
-@1 f !capri,knowledge,format ^2
-@2 f ^3
-@3 g ev=verified ^6
-@4 f ev=verified ^7
-@5 g ev=verified ^8
-@6 f !capabilities ^13
-@7 f ^14
-@8 f ^15
-@9 f ^16
-@10 f ^17
-@11 f ^18
-@12 f ^19
-@13 f ^20
-@14 f ^21
-@15 f ^22
-@16 f ^23
-@17 f ^24
-@18 f !contents ^28
-@19 f ^29
-@20 f ^30
-@21 f ^31
-@22 f ^32
-@23 f ^33
-@24 f ^34
-@25 r ^35
-@26 f ^36
-@27 f ^37
-@28 f ^38
-@29 f !quick,start ^43
-@30 f !license ^48
-@31 f !repository,format ^52
-@32 f ^53
-@33 f ^54
-@34 f ^55
-@35 f ^56
-@36 f ^57
+@1 f !- ^0
+@2 f ^2
+@3 f ^4
+@4 f ^5
+@5 f ^7
+@6 f ^8
+@7 f ^9
+@8 f ^10
+@9 f ^14
+@10 f ^15
+@11 f ^16
+@12 f !what,it,is ^20
+@13 r ^21
+@14 f ^22
+@15 f ^23
+@16 f ^24
+@17 f ^25
+@18 g ev=verified ^28
+@19 f ev=verified ^29
+@20 g ev=verified ^30
+@21 f ^33
+@22 f ^34
+@23 f ^35
+@24 f !try,it ^40
+@25 f ^43
+@26 f !selftest,pass ^50
+@27 r ^53
+@28 f ^56
+@29 f ^61
+@30 f ^64
+@31 f !valid ^68
+@32 f ^69
+@33 f ^74
+@34 f ^77
+@35 f ^80
+@36 f ^81
+@37 f ^85
+@38 f ^86
+@39 f ^87
+@40 g ev=verified !anatomy,of,record ^93
+@41 f ^94
+@42 f ^95
+@43 f ^96
+@44 f ^97
+@45 f ^98
+@46 f ^99
+@47 f !grammar ^105
+@48 f ^108
+@49 f ^110
+@50 g ^111
+@51 g ev=verified ^112
+@52 f ^113
+@53 f ev=verified ^114
+@54 f ^115
+@55 r ^116
+@56 f ^118
+@57 f ^119
+@58 f ^121
+@59 f ^123
+@60 f ^124
+@61 f ^125
+@62 f ^127
+@63 f !capabilities ^132
+@64 f ^134
+@65 f ^135
+@66 f ^136
+@67 f ^141
+@68 f ev=verified ^143
+@69 f ev=verified ^144
+@70 f ^145
+@71 f ^146
+@72 f ^151
+@73 f ^153
+@74 f ^154
+@75 f ^155
+@76 r ^160
+@77 g ^162
+@78 f ^163
+@79 r ^164
+@80 f ^169
+@81 r ^171
+@82 f ^172
+@83 f ^173
+@84 f ^178
+@85 f ^180
+@86 f ^181
+@87 f ^182
+@88 f ^187
+@89 f ^189
+@90 f ^190
+@91 f ^191
+@92 f ^195
+@93 f !sdk ^199
+@94 f ^200
+@95 f ^202
+@96 f ^205
+@97 r ^206
+@98 r ^207
+@99 f ^208
+@100 f ^211
+@101 f ^214
+@102 f ^216
+@103 f ^217
+@104 f ^218
+@105 g ^219
+@106 f ^220
+@107 f ^223
+@108 r !examples,and,demos ^227
+@109 f ^228
+@110 f ^229
+@111 r ^230
+@112 f ^231
+@113 f ^232
+@114 f ^233
+@115 f ^234
+@116 f ^235
+@117 f !measured ^239
+@118 f ^240
+@119 f ^242
+@120 f ^244
+@121 f ^245
+@122 f ^246
+@123 f ^247
+@124 f ^248
+@125 f ^249
+@126 f ^250
+@127 f !adoption ^254
+@128 f ^256
+@129 f ^257
+@130 f ^258
+@131 f ^259
+@132 f ^260
+@133 f ^261
+@134 f ^262
+@135 r ^263
+@136 f ^264
+@137 f ^265
+@138 f ^267
+@139 f !faq ^272
+@140 f ^274
+@141 f ^275
+@142 f ^280
+@143 r ^282
+@144 f ^283
+@145 f ^284
+@146 f ^289
+@147 f ^291
+@148 f ^292
+@149 f ^297
+@150 f ^299
+@151 f ^300
+@152 f ^305
+@153 f ^307
+@154 f ^308
+@155 f ^313
+@156 f ^315
+@157 f ^319
+@158 f !honest,limits ^323
+@159 f ^324
+@160 f ^325
+@161 f ^326
+@162 f ^327
+@163 f !repository,contents ^331
+@164 f ^333
+@165 f ^334
+@166 f ^335
+@167 f ^336
+@168 f ^337
+@169 f ^338
+@170 f ^339
+@171 f ^340
+@172 r ^341
+@173 f ^342
+@174 f ^343
+@175 f ^344
+@176 f ^345
+@177 f ^346
+@178 f !license ^350
+@179 f !repository,format ^354
+@180 f ^355
+@181 f ^356
+@182 f ^357
+@183 f ^358
+@184 f ^359
+@185 f ^360
 ===verbatim===
-# .capri — a knowledge format for AI agents
+<div align="center">
 
-`.capri` stores agent knowledge as typed, evidence-labelled, expiring,
-trigger-indexed records that an agent can query in small slices.
+<img src="assets/hero.svg" alt=".capri — knowledge, in slices an AI can use" width="100%">
+
+**A knowledge format for AI agents.** Typed, evidence-labelled, expiring,
+trigger-indexed records an agent can query in small slices.
+
+[What it is](#what-it-is) · [Try it](#try-it) · [Anatomy](#anatomy-of-a-record) ·
+[Grammar](#grammar) · [Capabilities](#capabilities) · [SDK](#sdk) ·
+[Examples & demos](#examples-and-demos) · [Measured](#measured) ·
+[Adoption](#adoption) · [FAQ](#faq) · [Limits](#honest-limits) · [License](#license)
+
+</div>
+
+> This is the one explanatory page. Everything else in the repository is
+> stored as `.capri` records — including a canonical copy of this readme
+> ([README.capri](README.capri)).
+
+## What it is
+
+`.capri` stores agent knowledge as small typed records instead of whole
+documents. Each record is one retrievable unit — a rule, a fact, a
+decision, a skill fragment — carrying its kind, how well-supported it
+is, when it goes stale, where it came from, and the words that should
+surface it. An agent asks a question and gets back the few records the
+task needs, not the whole knowledge base.
 
 ```text
 @1 g ev=verified !email,send,approval Never send email without explicit approval
@@ -47,40 +218,320 @@ trigger-indexed records that an agent can query in small slices.
 @3 s ev=verified !optimize,stop,ceiling Enough-ceiling: baseline, marginal gain, stop at noise
 ```
 
-## Capabilities
+Records can be generated from existing documents or authored directly
+by agents. A verbatim block inside the file preserves source text
+byte-exact when round-trip fidelity matters.
 
-- One record = one retrievable unit: kind, evidence level, expiry,
-  provenance pointer and surfacing triggers are machine-readable.
-- Query returns top-k slices (BM25 + triggers), so agents load the few
-  records a task needs.
-- Schema validation: unique ids, known kind/evidence, expiry format,
-  non-empty body. Expired records are flagged for re-verification.
-- Verbatim block preserves source text byte-exact for round-trip.
-- Single-file, stdlib-only SDK: parse / validate / query / convert
-  between common text formats and .capri.
-- Measured on a real agent knowledge base: recall 37/40 on a 40-query set,
-  26/28 on hard queries (typos, paraphrase, compounds), query 0.26 ms,
-  small retrieval slices. See [BENCHMARK.capri](BENCHMARK.capri).
+## Try it
 
-## Contents
-
-- [CAPABILITIES.capri](CAPABILITIES.capri) — casual tour, each capability demoed
-- [USAGE.capri](USAGE.capri) — SDK guide and record anatomy
-- [SPEC.capri](SPEC.capri) — record grammar, evidence levels, conformance L1–L3
-- [capri_sdk.py](capri_sdk.py) — the SDK
-- [BENCHMARK.capri](BENCHMARK.capri) — measured numbers with denominators
-- [benchmarks/README.capri](benchmarks/README.capri) — reproducible mini-benchmark
-- [ADOPTION.capri](ADOPTION.capri) — how a runtime adopts .capri in layers
-- [examples/](examples/) — agent core, skill, memory, rules, project records
-- [demos/README.capri](demos/README.capri) — runnable demos: query, validate, expiry, convert
-- [FAQ.capri](FAQ.capri) — common questions
-- [docs/index.html](docs/index.html) — project site
-
-## Quick start
+<details>
+<summary><b>▶ Run the selftest</b> (one command, no dependencies)</summary>
 
 ```bash
 python3 capri_sdk.py selftest
+# selftest PASS
 ```
+
+</details>
+
+<details>
+<summary><b>▶ Query a file for a slice</b></summary>
+
+```bash
+python3 capri_sdk.py query examples/rules.capri can I send email
+```
+
+Returns the matching records only — the rest of the file stays unloaded.
+
+</details>
+
+<details>
+<summary><b>▶ Validate a file</b></summary>
+
+```bash
+python3 capri_sdk.py validate examples/skill.capri
+# valid
+```
+
+Planted schema errors (duplicate ids, unknown evidence, bad expiry) are
+caught and named line by line.
+
+</details>
+
+<details>
+<summary><b>▶ Convert existing notes into records</b></summary>
+
+```bash
+python3 capri_sdk.py convert notes.md
+```
+
+Common note formats convert into records; records convert back out to
+JSON. Demo: `python3 demos/demo_convert.py`.
+
+</details>
+
+> **Live demo:** open [docs/index.html](docs/index.html) for an interactive
+> page — type a query, watch the slice come back with a token meter, tap
+> a record to see its anatomy, plant an error and watch validation
+> catch it.
+
+## Anatomy of a record
+
+```text
+@3 s ev=verified exp=2027-01-23 !optimize,stop,ceiling Enough-ceiling: stop at noise
+│  │ │           │               │                        └─ body: the knowledge itself
+│  │ │           │               └─ triggers: when this record should surface
+│  │ │           └─ expiry: re-verify after this date
+│  │ └─ evidence: how well-supported this claim is
+│  └─ kind: what sort of knowledge this is
+└─ id: stable handle for citation and updates
+```
+
+## Grammar
+
+```text
+@<id> <kind> [ev=<evidence>] [exp=<YYYY-MM-DD>] [src=<pointer>] [!trig,trig] body
+```
+
+| Field | Meaning |
+|---|---|
+| `id` | Unique inside the file; stable handle for citation and updates |
+| `kind` | `r` rule · `g` gate · `s` skill · `t` state · `p` pointer · `f` fact · `d` decision · `q` question |
+| `ev=` | Evidence: `verified` · `reported` · `inferred` · `unverified` · `waived` · `failed` — never upgraded silently |
+| `exp=` | After this date the record is stale; validators flag it, agents re-verify |
+| `src=` | Provenance pointer (file:line, URL, message id) — claims without `src` are unverified |
+| `!triggers` | Surfacing keywords; a task-start audit matches these before work begins |
+| `body` | One claim or rule per record. One record = one retrievable unit |
+
+**Verbatim block:** `===verbatim===` … `===end===` preserves source
+text byte-exact for round-trip.
+
+**Conformance levels:**
+
+- **L1 parse** — records + verbatim block readable
+- **L2 validate** — unique ids, known kind/evidence, expiry format, non-empty body
+- **L3 query** — BM25/triggers return top-k slices; expired records excluded or flagged
+
+Full spec: [SPEC.capri](SPEC.capri).
+
+## Capabilities
+
+<details>
+<summary><b>Ask, get a slice</b></summary>
+
+Knowledge is stored as small typed records. A query returns the few
+records a task needs, with kind and evidence level attached.
+Demo: `python3 demos/demo_query.py`
+
+</details>
+
+<details>
+<summary><b>Records that know how sure they are</b></summary>
+
+Each record carries an evidence label — `verified`, `reported`,
+`inferred`, `unverified` — so an agent can tell a checked fact from a
+guess at read time, not by vibes.
+Example: [examples/memory.capri](examples/memory.capri)
+
+</details>
+
+<details>
+<summary><b>Memory that expires on purpose</b></summary>
+
+Records can carry `exp=YYYY-MM-DD`. Past that date validation flags
+them for re-verification instead of letting stale facts pose as current.
+Demo: `python3 demos/demo_expiry.py`
+
+</details>
+
+<details>
+<summary><b>Triggers: the right rule at the right moment</b></summary>
+
+`!email,send,approval` means: surface this record when a task mentions
+sending email. Guardrails, skills and preferences all ride the same
+mechanism. Example: [examples/rules.capri](examples/rules.capri)
+
+</details>
+
+<details>
+<summary><b>Skills as records</b></summary>
+
+A skill is a handful of records: when it applies, its rules, its review
+date. An agent audits all skill triggers cheaply, then reads only the
+winners in full. Example: [examples/skill.capri](examples/skill.capri)
+
+</details>
+
+<details>
+<summary><b>Validation before trust</b></summary>
+
+Unique ids, known kinds, known evidence levels, sane expiry dates,
+non-empty bodies — checked mechanically, errors named line by line.
+Demo: `python3 demos/demo_validate.py`
+
+</details>
+
+<details>
+<summary><b>Bring your notes, keep your notes</b></summary>
+
+The SDK converts common note formats into records and back out to JSON,
+and the verbatim block preserves source text byte-exact.
+Demo: `python3 demos/demo_convert.py`
+
+</details>
+
+Casual tour with every capability demoed: [CAPABILITIES.capri](CAPABILITIES.capri).
+
+## SDK
+
+`capri_sdk.py` is one stdlib-only Python file. No install step, no
+dependencies — copy it anywhere an agent runs.
+
+**Command line:**
+
+```bash
+python3 capri_sdk.py selftest                       # sanity check
+python3 capri_sdk.py validate examples/rules.capri  # schema check
+python3 capri_sdk.py query examples/rules.capri can I send email
+python3 capri_sdk.py convert notes.md               # notes -> records
+```
+
+**From Python:**
+
+```python
+from capri_sdk import parse, query, validate, from_md, to_json
+
+text = open("examples/skill.capri").read()
+assert validate(text) == []
+recs = parse(text)
+for r in query(recs, "when do I stop optimizing", top=2):
+    print(r["id"], r["kind"], r["body"])
+```
+
+Guide: [USAGE.capri](USAGE.capri).
+
+## Examples and demos
+
+- [examples/agent-core.capri](examples/agent-core.capri) — core rules as records
+- [examples/skill.capri](examples/skill.capri) — a skill as records
+- [examples/memory.capri](examples/memory.capri) — evidence-labelled memory
+- [examples/rules.capri](examples/rules.capri) — trigger-surfaced guardrails
+- [examples/project.capri](examples/project.capri) — project state records
+- [demos/](demos/) — runnable: query, validate, expiry, convert
+  (index: [demos/README.capri](demos/README.capri))
+- [benchmarks/](benchmarks/) — reproducible mini-benchmark
+  (index: [benchmarks/README.capri](benchmarks/README.capri))
+
+## Measured
+
+On a real agent knowledge base (details and denominators in
+[BENCHMARK.capri](BENCHMARK.capri)):
+
+| Metric | Result |
+|---|---|
+| Recall, 40-query set (20 files) | 37/40 |
+| Recall, hard queries (typos, paraphrase, compounds) | 26/28 |
+| Query time | 0.26 ms |
+| Average retrieval slice | ~410 chars per hit |
+| Planted schema errors caught | 5/5 |
+| SDK storage vs source text | 1.052× (body stored once) |
+| Verbatim round-trip | byte-exact |
+
+## Adoption
+
+In layers, each useful on its own:
+
+1. **Generated index** — build `.capri` records from existing documents
+   (done at scale: 3,874 files indexed).
+2. **SDK vendoring** — one stdlib file; any agent runtime embeds
+   parse/validate/query/convert.
+3. **Agent-native authoring** — agents write records directly, with
+   evidence/expiry labels at birth.
+4. **Runtime surfacing** — task-start trigger audit over records, so the
+   right rule is present before work begins.
+5. **Spec proposal** — publish spec + conformance tests; adoption by
+   other runtimes is earned through use.
+
+Detail: [ADOPTION.capri](ADOPTION.capri).
+
+## FAQ
+
+<details>
+<summary><b>Who is .capri for?</b></summary>
+
+AI agents and the runtimes around them: anything that stores knowledge
+and needs the right slice of it at task time.
+
+</details>
+
+<details>
+<summary><b>What goes in a record?</b></summary>
+
+One retrievable unit: a rule, a fact, a decision, a procedure step, a
+skill fragment. If two ideas would be retrieved separately, they are
+two records.
+
+</details>
+
+<details>
+<summary><b>Why evidence labels?</b></summary>
+
+So an agent can weigh a checked fact differently from a guess without
+re-reading provenance prose.
+
+</details>
+
+<details>
+<summary><b>Why expiry dates?</b></summary>
+
+Knowledge goes stale. An expiry date turns "silently wrong forever"
+into "flagged for re-verification on a known day".
+
+</details>
+
+<details>
+<summary><b>How does an agent find records?</b></summary>
+
+Triggers plus BM25 over bodies. Query returns top-k slices; the agent
+loads those, not the whole base.
+
+</details>
+
+<details>
+<summary><b>Is there a license to use this?</b></summary>
+
+No. All rights reserved; see [LICENSE](LICENSE).
+
+</details>
+
+More: [FAQ.capri](FAQ.capri).
+
+## Honest limits
+
+- Authoring takes care: evidence and expiry labels are authored, not inferred.
+- Evidence labels are only as honest as their authors.
+- A format becomes core only when runtimes adopt it — that is earned
+  through use, not declared.
+- The YAML converter covers a flat subset only.
+
+## Repository contents
+
+| Path | What |
+|---|---|
+| [README.capri](README.capri) | This page, canonical records |
+| [SPEC.capri](SPEC.capri) | Record grammar, evidence levels, conformance L1–L3 |
+| [CAPABILITIES.capri](CAPABILITIES.capri) | Casual capability tour |
+| [USAGE.capri](USAGE.capri) | SDK guide and record anatomy |
+| [BENCHMARK.capri](BENCHMARK.capri) | Measured numbers with denominators |
+| [ADOPTION.capri](ADOPTION.capri) | Layered adoption path |
+| [FAQ.capri](FAQ.capri) | Common questions |
+| [capri_sdk.py](capri_sdk.py) | Single-file stdlib SDK |
+| [examples/](examples/) | Agent core, skill, memory, rules, project |
+| [demos/](demos/) | Runnable demos |
+| [benchmarks/](benchmarks/) | Reproducible mini-benchmark |
+| [docs/index.html](docs/index.html) | Interactive project site |
+| [assets/hero.svg](assets/hero.svg) | Animated front-page hero |
+| [LICENSE.capri](LICENSE.capri) | License, canonical records |
 
 ## License
 
@@ -93,5 +544,6 @@ including this readme ([README.capri](README.capri)) and the license
 ([LICENSE.capri](LICENSE.capri)). Two plain-text files remain only
 because the hosting platform requires those exact names to render
 the front page and detect the license: `README.md` and `LICENSE`.
-The `.capri` files are canonical.
+The `.capri` files are canonical, and this `README.md` is the single
+explanatory page.
 ===end===

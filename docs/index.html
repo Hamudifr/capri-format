@@ -1,30 +1,140 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>.capri — a knowledge format for AI agents</title>
+<title>.capri — knowledge, in slices an AI can use</title>
 <style>
-body{font-family:ui-monospace,Menlo,Consolas,monospace;background:#0b0f0c;color:#e8f5e9;margin:0;padding:2rem 1rem;line-height:1.6}
-main{max-width:760px;margin:auto}h1{color:#00fe6b}h2{color:#7dffb0;margin-top:2rem}
-pre{background:#121a13;border:1px solid #1f3324;border-radius:8px;padding:1rem;overflow-x:auto}
-a{color:#00fe6b}.stat{display:inline-block;margin:.4rem 1.2rem .4rem 0}.stat b{color:#00fe6b;font-size:1.4rem;display:block}
+:root{--bg:#0b0f0c;--panel:#101711;--line:#1f3324;--ink:#e8f5e9;--mut:#8fb89c;--acc:#00fe6b;--warn:#ffb454}
+*{box-sizing:border-box}body{font-family:ui-monospace,Menlo,Consolas,monospace;background:var(--bg);color:var(--ink);margin:0;line-height:1.6}
+main{max-width:820px;margin:auto;padding:2rem 1rem 4rem}
+h1{color:var(--acc);font-size:3.4rem;margin:.2rem 0}h2{color:#7dffb0;margin-top:2.4rem}
+a{color:var(--acc)}pre{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:1rem;overflow-x:auto;white-space:pre-wrap}
+.pulse{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--acc);animation:pulse 1.6s ease-in-out infinite}
+@keyframes pulse{50%{opacity:.3;transform:scale(1.5)}}
+.cursor{display:inline-block;width:9px;height:1.1em;background:var(--acc);vertical-align:text-bottom;animation:blink 1s steps(1) infinite}
+@keyframes blink{50%{opacity:0}}
+.rec{border:1px solid var(--line);border-radius:10px;padding:.7rem .9rem;margin:.5rem 0;background:var(--panel);cursor:pointer;transition:border-color .2s,transform .2s}
+.rec:hover,.rec:focus{border-color:var(--acc);transform:translateX(4px);outline:none}
+.tag{color:var(--acc)}.meta{color:var(--mut);font-size:.85em}
+.expired{border-color:var(--warn)}.expired .meta{color:var(--warn)}
+.chip{border:1px solid var(--line);border-radius:999px;padding:.25rem .8rem;margin:.2rem;cursor:pointer;background:var(--panel);color:var(--ink);font:inherit;font-size:.9em;min-height:44px}
+.chip:hover{border-color:var(--acc);color:var(--acc)}
+input[type=text]{width:100%;padding:.8rem;border-radius:10px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:inherit;min-height:48px}
+input:focus{outline:2px solid var(--acc)}
+.meter{height:12px;background:var(--panel);border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.meter i{display:block;height:100%;background:var(--acc);width:0;transition:width .5s ease}
+.stat{display:inline-block;margin:.4rem 1.4rem .4rem 0}.stat b{color:var(--acc);font-size:1.5rem;display:block}
+button.act{background:var(--acc);color:#04150a;border:0;border-radius:10px;padding:.7rem 1.1rem;font:inherit;font-weight:700;cursor:pointer;min-height:48px}
+#anatomy,#verdict{border-left:3px solid var(--acc);padding:.4rem 0 .4rem 1rem;color:var(--mut)}
+mark{background:transparent;color:var(--acc);font-weight:700}
+@media (prefers-reduced-motion:reduce){.pulse,.cursor{animation:none}.rec,.meter i{transition:none}}
 </style></head><body><main>
+<p><span class="pulse"></span> live records, real query</p>
 <h1>.capri</h1>
-<p><strong>A knowledge format for AI agents.</strong></p>
-<p>Typed, evidence-labelled, expiring, trigger-indexed records an agent can
-query in slices instead of loading whole documents.</p>
-<pre>@1 g ev=verified !email,send,approval Never send email without explicit approval
-@2 r ev=verified !memory,history,recall Search memory before answering history questions
-@3 s ev=verified !optimize,stop,ceiling Enough-ceiling: baseline, marginal gain, stop at noise</pre>
+<p><strong>Knowledge, in slices an AI can use.</strong> Typed,
+evidence-labelled, expiring, trigger-indexed records an agent queries
+instead of loading whole documents. <span class="cursor"></span></p>
+
+<h2>Ask, get a slice</h2>
+<p>Type a task, or tap a trigger. Only matching records come back.</p>
+<div id="chips"></div>
+<input type="text" id="q" placeholder="e.g. can I send this email?" aria-label="Query the records">
+<div id="results" aria-live="polite"></div>
+<p id="meterlabel">Slice size vs whole base</p>
+<div class="meter"><i id="meterbar"></i></div>
+
+<h2>Tap a record: anatomy</h2>
+<div id="all"></div>
+<p id="anatomy">Tap any record — id, kind, evidence, expiry, triggers
+and body, explained.</p>
+
+<h2>Validation before trust</h2>
+<p>Plant a schema error and watch the checker name it.</p>
+<button class="act" id="plant">Plant an error</button>
+<button class="act" id="fix">Fix it</button>
+<pre id="vfile"></pre>
+<p id="verdict" aria-live="polite"></p>
+
 <h2>Measured</h2>
 <p>
-<span class="stat"><b>~410 chars</b>average retrieval slice</span>
-<span class="stat"><b>0.26 ms</b>query</span>
+<span class="stat"><b>37/40</b>recall, 40-query set</span>
 <span class="stat"><b>26/28</b>hard-query recall</span>
-<span class="stat"><b>5/5</b>planted schema errors caught</span>
+<span class="stat"><b>0.26 ms</b>query</span>
+<span class="stat"><b>~410 chars</b>average slice</span>
+<span class="stat"><b>5/5</b>planted errors caught</span>
 </p>
+
 <h2>Honest limits</h2>
-<p>Records can be generated from existing documents or authored by agents.
-Spec, SDK and evidence are in the repository.</p>
-<p><a href="../SPEC.capri">Spec</a> · <a href="../BENCHMARK.capri">Benchmark</a> ·
-<a href="../ADOPTION.capri">Adoption</a> · <a href="../capri_sdk.py">SDK</a></p>
-</main></body></html>
+<p>Evidence and expiry labels are authored, not inferred, and only as
+honest as their authors. A format becomes core when runtimes adopt it —
+earned through use, not declared.</p>
+
+<p><a href="../SPEC.capri">Spec</a> · <a href="../CAPABILITIES.capri">Capabilities</a> ·
+<a href="../USAGE.capri">Usage</a> · <a href="../BENCHMARK.capri">Benchmark</a> ·
+<a href="../ADOPTION.capri">Adoption</a> · <a href="../FAQ.capri">FAQ</a> ·
+<a href="../capri_sdk.py">SDK</a> · <a href="../LICENSE">License</a></p>
+<p>All rights reserved — no license is granted to use, copy, modify, or distribute.</p>
+</main>
+<script>
+const RECS=[
+{id:1,kind:"g",ev:"verified",exp:"",trig:["email","send","approval"],body:"Never send email without explicit approval"},
+{id:2,kind:"r",ev:"verified",exp:"",trig:["memory","history","recall"],body:"Search memory before answering history questions"},
+{id:3,kind:"s",ev:"verified",exp:"2027-01-23",trig:["optimize","stop","ceiling"],body:"Enough-ceiling: baseline, marginal gain, stop at noise"},
+{id:4,kind:"f",ev:"reported",exp:"2020-01-01",trig:["freshness","stale","expiry"],body:"Old pricing note — re-verify before quoting"},
+{id:5,kind:"d",ev:"verified",exp:"",trig:["license","use","copy"],body:"All rights reserved; no use granted to anyone"},
+{id:6,kind:"s",ev:"inferred",exp:"",trig:["skill","task","surface"],body:"Audit all skill triggers first, read only the winners"},
+{id:7,kind:"g",ev:"verified",exp:"",trig:["proof","claim","evidence"],body:"No measured baseline, no improvement claim"},
+{id:8,kind:"r",ev:"unverified",exp:"",trig:["factor","decide","tradeoff"],body:"Map the factors before deciding; name gain and lose"}];
+const KIND={g:"gate",r:"rule",s:"skill",f:"fact",d:"decision",t:"state",p:"pointer",q:"question"};
+const today=new Date().toISOString().slice(0,10);
+const expired=r=>r.exp&&r.exp<today;
+const line=r=>`@${r.id} ${r.kind} ev=${r.ev}${r.exp?" exp="+r.exp:""} !${r.trig.join(",")} ${r.body}`;
+const whole=RECS.map(line).join("\n").length;
+function recNode(r,score){
+  const n=document.createElement("div");
+  n.className="rec"+(expired(r)?" expired":"");n.tabIndex=0;n.setAttribute("role","button");
+  n.innerHTML=`<span class="tag">@${r.id} ${r.kind}</span> <span class="meta">ev=${r.ev}${r.exp?" exp="+r.exp:""} !${r.trig.join(",")}${expired(r)?" · EXPIRED — re-verify":""}${score!==undefined?" · score "+score:""}</span><br>${r.body}`;
+  const show=()=>{document.getElementById("anatomy").innerHTML=
+    `<mark>@${r.id}</mark> id · <mark>${r.kind}</mark> kind (${KIND[r.kind]||r.kind}) · `+
+    `<mark>ev=${r.ev}</mark> evidence · ${r.exp?`<mark>exp=${r.exp}</mark> expiry${expired(r)?" (passed — flagged)":""}`:"no expiry"} · `+
+    `<mark>!${r.trig.join(",")}</mark> triggers · body: “${r.body}”`};
+  n.onclick=show;n.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();show()}};
+  return n}
+function query(q){
+  const words=q.toLowerCase().split(/[^a-z0-9]+/).filter(w=>w.length>2);
+  const scored=RECS.map(r=>{let s=0;for(const w of words){
+    if(r.trig.some(t=>t.startsWith(w)||w.startsWith(t)))s+=3;
+    if(r.body.toLowerCase().includes(w))s+=1}return[r,s]})
+    .filter(x=>x[1]>0).sort((a,b)=>b[1]-a[1]).slice(0,3);
+  const box=document.getElementById("results");box.innerHTML="";
+  if(!words.length){document.getElementById("meterbar").style.width="0";
+    document.getElementById("meterlabel").textContent="Slice size vs whole base";return}
+  if(!scored.length)box.innerHTML="<p>No record surfaces for that — honest empty slice.</p>";
+  scored.forEach(x=>box.appendChild(recNode(x[0],x[1])));
+  const slice=scored.reduce((a,x)=>a+line(x[0]).length,0);
+  document.getElementById("meterbar").style.width=Math.round(100*slice/whole)+"%";
+  document.getElementById("meterlabel").textContent=
+    `Slice ${slice} chars of ${whole} whole base (${Math.round(100*slice/whole)}%) — the rest stays unloaded`}
+const chips=document.getElementById("chips");
+["email approval","optimize stop","memory recall","license use","proof claim","stale expiry"].forEach(c=>{
+  const b=document.createElement("button");b.className="chip";b.textContent=c;
+  b.onclick=()=>{document.getElementById("q").value=c;query(c)};chips.appendChild(b)});
+document.getElementById("q").addEventListener("input",e=>query(e.target.value));
+RECS.forEach(r=>document.getElementById("all").appendChild(recNode(r)));
+const GOOD=RECS.slice(0,3).map(line).join("\n");
+const BAD=GOOD+"\n@2 x ev=bogus exp=2020-13-40 duplicate id, unknown kind and evidence";
+function validate(text){
+  const errs=[],seen=new Set(),kinds="grstpfdq",evs=["verified","reported","inferred","unverified","waived","failed"];
+  text.split("\n").forEach((l,i)=>{const m=l.match(/^@(\S+) (\S+)(?: ev=(\S+))?(?: exp=(\S+))?/);
+    if(!m){errs.push(`line ${i+1}: unparseable`);return}
+    if(seen.has(m[1]))errs.push(`line ${i+1}: duplicate id @${m[1]}`);seen.add(m[1]);
+    if(!kinds.includes(m[2]))errs.push(`line ${i+1}: unknown kind '${m[2]}'`);
+    if(m[3]&&!evs.includes(m[3]))errs.push(`line ${i+1}: unknown evidence '${m[3]}'`);
+    if(m[4]&&!/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(m[4]))errs.push(`line ${i+1}: bad expiry '${m[4]}'`)});
+  return errs}
+function showFile(text){document.getElementById("vfile").textContent=text;
+  const e=validate(text);
+  document.getElementById("verdict").textContent=e.length?"✗ "+e.join(" · "):"✓ valid — schema clean"}
+document.getElementById("plant").onclick=()=>showFile(BAD);
+document.getElementById("fix").onclick=()=>showFile(GOOD);
+showFile(GOOD);document.getElementById("q").value="email approval";query("email approval");
+</script></body></html>

@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" role="img" aria-label=".capri — knowledge in slices an AI can use">
+<style>
+  .bg{fill:#0b0f0c}.panel{fill:#101711;stroke:#1f3324;stroke-width:2}
+  .title{font:700 92px ui-monospace,Menlo,Consolas,monospace;fill:#00fe6b}
+  .sub{font:28px ui-monospace,Menlo,Consolas,monospace;fill:#c9e7d2}
+  .rec{font:24px ui-monospace,Menlo,Consolas,monospace;fill:#8fb89c}
+  .hot{fill:#eaffef}.tag{fill:#00fe6b}.dim{fill:#5d7a67}
+  .row{opacity:.25;animation:scan 6s ease-in-out infinite}
+  .r2{animation-delay:1.2s}.r3{animation-delay:2.4s}.r4{animation-delay:3.6s}
+  @keyframes scan{0%,100%{opacity:.25}12%,32%{opacity:1}45%{opacity:.25}}
+  .beam{fill:#00fe6b;opacity:.10;animation:beam 6s ease-in-out infinite}
+  @keyframes beam{0%,100%{transform:translateY(0)}25%{transform:translateY(46px)}50%{transform:translateY(92px)}75%{transform:translateY(138px)}}
+  .pulse{fill:#00fe6b;animation:pulse 1.6s ease-in-out infinite;transform-origin:1128px 62px}
+  @keyframes pulse{0%,100%{opacity:.35;r:7}50%{opacity:1;r:11}}
+  .slice{stroke:#00fe6b;stroke-width:2;fill:none;stroke-dasharray:8 6;animation:dash 2.4s linear infinite}
+  @keyframes dash{to{stroke-dashoffset:-56}}
+  .cursor{fill:#00fe6b;animation:blink 1s steps(1) infinite}
+  @keyframes blink{50%{opacity:0}}
+  @media (prefers-reduced-motion:reduce){.row,.beam,.pulse,.slice,.cursor{animation:none}.row{opacity:1}}
+</style>
+<rect class="bg" width="1200" height="420" rx="24"/>
+<circle class="pulse" cx="1128" cy="62" r="8"/>
+<text class="title" x="56" y="128">.capri</text>
+<text class="sub" x="60" y="182">knowledge, in slices an AI can use</text>
+<text class="sub dim" x="60" y="226">typed · evidence-labelled · expiring · trigger-indexed</text>
+<rect class="cursor" x="60" y="258" width="16" height="30"/>
+<rect class="panel" x="520" y="52" width="624" height="316" rx="16"/>
+<rect class="beam" x="536" y="84" width="592" height="40" rx="8"/>
+<g class="row"><text class="rec" x="552" y="112"><tspan class="tag">@1 g</tspan> ev=verified !email,approval  never send without approval</text></g>
+<g class="row r2"><text class="rec" x="552" y="158"><tspan class="tag">@2 r</tspan> ev=verified !memory,recall  search before answering</text></g>
+<g class="row r3"><text class="rec" x="552" y="204"><tspan class="tag">@3 s</tspan> ev=verified !optimize,stop  stop at noise, not vibes</text></g>
+<g class="row r4"><text class="rec" x="552" y="250"><tspan class="tag">@4 f</tspan> exp=2027-01-23 !freshness  re-verify when expired</text></g>
+<rect class="slice" x="536" y="282" width="592" height="62" rx="10"/>
+<text class="rec hot" x="552" y="321">query → top-k slice, not the whole file</text>
+</svg>
