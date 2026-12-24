@@ -35,3 +35,6 @@ jobs:
       - name: expired example is flagged (must fail validation)
         run: |
           if python3 capri_sdk.py validate examples/coding-assistant.capri; then echo "expected expired record to be flagged"; exit 1; fi
+      - name: unit tests (tests)
+        run: python3 -m unittest discover -s tests -v
+        
