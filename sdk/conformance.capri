@@ -2,4 +2,4 @@
 @old f ev=verified src=a:1 conf=0.8 tier=cold !email Old email guidance here
 @1 g ev=verified src=s:1 conf=0.9 tier=hot !email,approval Never send email without approval
 @2 f ev=verified src=b:1 supersedes=old conf=0.85 tier=L1 !email New email guidance here
-@3 f sup=old trust=0.6 tier=L4 !email Alias email guidance here
+@3 f ev=verified sup=old trust=0.6 tier=L4 !email Alias email guidance here

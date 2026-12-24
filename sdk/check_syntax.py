@@ -100,7 +100,7 @@ def main() -> int:
         core["3"]["conf"] == 0.6 and run["3"].trust == 0.6,
         (core["2"]["tier"], core["3"]["tier"]) == ("hot", "cold"),
         (run["2"].tier, run["3"].tier) == ("hot", "cold"),
-        bool(_core.validate("@1 f bogus=1 body here\n")),
+        bool(_core.validate("@1 f confidence=high body here\n")) and _core.parse("@1 f timeout=30 limit\n")[0]["body"]=="timeout=30 limit",
         [r["id"] for r in _core.query(_core.parse(fixture), "email", top=9)] == expected["ranking_email"],
         [r["id"] for r in _Capri.from_text(fixture).retrieve("email", k=9)] == expected["ranking_email"],
     ]

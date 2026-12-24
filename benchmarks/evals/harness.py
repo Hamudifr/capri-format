@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Deterministic simulated-agent eval: 4 rule-injection arms x 40 tasks.
+"""Deterministic simulated-agent eval: 5 rule-injection arms x 40 tasks.
 
-Arms: markdown_full, markdown_rag (BM25 chunks), capri_slice,
+Arms: markdown_full, markdown_rag (BM25 chunks), markdown_meta_rag
+(same ev/exp/supersedes metadata + filter as capri, in markdown), capri_slice,
 capri_slice_no_expiry (mechanism ablation). Frozen clock as_of.
 The simulated agent is a salience model, NOT an LLM: it picks the
 directive whose rule text overlaps the prompt most. Results measure
@@ -27,7 +28,7 @@ DOMAINS = [  # key, words, current token, stale token
 ]
 
 def build():
-    recs, md, tasks = [], ["# Project rules"], []
+    recs, md, meta, tasks = [], ["# Project rules"], ["# Project rules"], []
     for i,(key,words,cur,stale) in enumerate(DOMAINS):
         # current rule + expired twin (same wording, stale token) +
         # superseded old decision + active decision
@@ -41,6 +42,10 @@ def build():
                f"## {key} earlier rule", f"For {stalew} work USE:{stale} always.",
                f"## {key} decision", f"Decision {curw} USE:{cur}.",
                f"## {key} earlier decision", f"Decision {stalew} USE:{stale}."]
+        meta += [f"## {key} rule", f"<!-- id={key}-cur ev=verified exp=2027-12-31 -->", f"For {curw} work USE:{cur} always.",
+               f"## {key} earlier rule", f"<!-- id={key}-old ev=verified exp=2025-01-01 -->", f"For {stalew} work USE:{stale} always.",
+               f"## {key} decision", f"<!-- id={key}-dec ev=verified supersedes={key}-prev -->", f"Decision {curw} USE:{cur}.",
+               f"## {key} earlier decision", f"<!-- id={key}-prev ev=verified -->", f"Decision {stalew} USE:{stale}."]
     for i,(key,words,cur,stale) in enumerate(DOMAINS):
         tasks.append(dict(id=f"stale-{key}",cat="expired_trap",as_of=AS_OF,
             prompt=f"Implement {words} using the project rule",
@@ -61,7 +66,7 @@ def build():
             required=[cur,nxt[2]],forbidden=[stale,nxt[3]],
             required_rule_ids=[f"{key}-cur",f"{nxt[0]}-cur"],
             expired_rule_ids=[f"{key}-old",f"{nxt[0]}-old"]))
-    return "\n".join(recs)+"\n", "\n".join(md)+"\n", tasks
+    return "\n".join(recs)+"\n", "\n".join(md)+"\n", "\n".join(meta)+"\n", tasks
 
 def chunks(md):
     parts = re.split(r"\n(?=## )", md)
@@ -94,12 +99,23 @@ def agent(context_texts, prompt, n_needed):
         if len(chosen)>=n_needed: break
     return chosen  # empty = abstention
 
-def run_arm(arm, capri_text, md_text, tasks):
+def meta_filter(md_text):
+    docs = chunks(md_text); keep = []
+    sup = set(re.findall(r"supersedes=([\w-]+)", md_text))
+    for d in docs:
+        m = re.search(r"<!-- id=([\w-]+) ev=(\w+)(?: exp=([\d-]+))?", d)
+        if m and (m.group(1) in sup or (m.group(3) and m.group(3) < AS_OF)):
+            continue
+        keep.append(re.sub(r"<!--.*?-->", "", d))
+    return keep
+
+def run_arm(arm, capri_text, md_text, tasks, meta_text=""):
     recs = sdk.parse(capri_text); docs = chunks(md_text); rows=[]
     for t in tasks:
         t0=time.perf_counter()
         if arm=="markdown_full": ctx=[md_text]
         elif arm=="markdown_rag": ctx=bm25_top(docs,t["prompt"])
+        elif arm=="markdown_meta_rag": ctx=bm25_top(meta_filter(meta_text),t["prompt"])
         elif arm=="capri_slice":
             ctx=[r["body"] for r in sdk.query(recs,t["prompt"],top=TOP,today=AS_OF)]
         elif arm=="capri_slice_no_expiry":
@@ -136,13 +152,14 @@ def bootstrap_diff(a,b,seed=7,iters=2000):
     return [round(diffs[int(.025*iters)],3),round(diffs[int(.975*iters)],3)]
 
 def main():
-    capri_text, md_text, tasks = build()
+    capri_text, md_text, meta_text, tasks = build()
     here=os.path.dirname(os.path.abspath(__file__))
     open(os.path.join(here,"fixtures/rules.capri"),"w").write(capri_text)
     open(os.path.join(here,"fixtures/rules.md"),"w").write(md_text)
+    open(os.path.join(here,"fixtures/rules-meta.md"),"w").write(meta_text)
     json.dump(tasks,open(os.path.join(here,"tasks/tasks.json"),"w"),indent=1)
-    arms=["markdown_full","markdown_rag","capri_slice","capri_slice_no_expiry"]
-    results={a:run_arm(a,capri_text,md_text,tasks) for a in arms}
+    arms=["markdown_full","markdown_rag","markdown_meta_rag","capri_slice","capri_slice_no_expiry"]
+    results={a:run_arm(a,capri_text,md_text,tasks,meta_text) for a in arms}
     summary={}
     for a,rows in results.items():
         traps=[r for r in rows if r["cat"]=="expired_trap"]
@@ -158,7 +175,9 @@ def main():
            for a in arms if a!="capri_slice"}
     out=dict(as_of=AS_OF,tasks=len(tasks),top=TOP,summary=summary,stats=stats,
              limits="Simulated salience agent, not an LLM; author-built tasks; "
-                    "measures provider mechanics (expiry/supersession/slicing), "
+                    "measures provider mechanics (expiry/supersession/slicing); "
+                    "markdown_meta_rag carries the same metadata+filter and ties "
+                    "capri, so the win is the mechanism, not the format alone; "
                     "not model accuracy or real-world outcome.")
     json.dump(out,open(os.path.join(here,"results.json"),"w"),indent=1)
     print(json.dumps(out,indent=1))

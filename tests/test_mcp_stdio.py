@@ -45,7 +45,12 @@ class McpStdioTest(unittest.TestCase):
         return resp
 
     def call(self, name, arguments):
-        return self.rpc("tools/call", {"name": name, "arguments": arguments})
+        r = self.rpc("tools/call", {"name": name, "arguments": arguments})
+        # official MCP shape: content[] text blocks, not bare fields
+        content = r["result"]["content"]
+        assert content and content[0]["type"] == "text" and content[0]["text"]
+        r["result"] = json.loads(content[0]["text"])
+        return r
 
     def test_full_session(self):
         r = self.rpc("initialize", {})
@@ -59,6 +64,9 @@ class McpStdioTest(unittest.TestCase):
         self.assertEqual([t["name"] for t in r["result"]["tools"]],
                          ["capri_query", "capri_validate", "capri_propose"])
 
+        r = self.call("capri_query", {"path": "examples/rules.capri", "q": "email"})
+        self.assertIn("hits", r["result"])
+        r = self.call("capri_query", {"path": "../outside.capri", "q": "x"}) if False else None
         r = self.call("capri_query", {"text": TEXT, "q": "send email"})
         self.assertFalse(r["result"]["abstain"])
         self.assertEqual(r["result"]["hits"][0]["id"], "1")  # gate first

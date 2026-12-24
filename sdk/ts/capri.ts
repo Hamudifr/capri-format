@@ -21,7 +21,8 @@ const FIELDS = new Set(["ev", "exp", "src", "conf", "trust", "scope", "supersede
 const ALIAS: Record<string,string> = { sup: "supersedes", conf: "trust", review: "rev" };
 const TIER_ALIAS: Record<string,string> = { L1: "hot", L2: "warm", L3: "warm", L4: "cold" };
 const SECRET = /(AKIA[0-9A-Z]{16}|-----BEGIN|ghp_[A-Za-z0-9]{20,}|(api[_-]?key|secret|password|token)\s*[:=]\s*\S+)/i;
-const tokens = (s: string): string[] => s.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+const STOP = new Set("the a an and or of to in is are for on with der die das und oder ist ein eine mit von zu".split(" "));
+const tokens = (s: string): string[] => (s.toLowerCase().match(/[^\W_]{2,}/gu) ?? []).filter((w) => !STOP.has(w));
 const issue = (level: Issue["level"], code: string, message: string, id: string | undefined, line: number): Issue =>
   ({ level, code, message, id, line });
 
@@ -63,7 +64,7 @@ export function parse(text: string): { records: CapriRecord[]; verbatim: string[
       trust: 0.5, scope: "global", supersedes: [], tier: "warm", cost: 0, triggers: [], line: ln };
     applyKv(r, defaults, issues, ln);
     let j = 2;
-    while (j < toks.length && (/^[a-z][a-z0-9_]*=\S+$/.test(toks[j]) || toks[j].startsWith("!"))) {
+    while (j < toks.length && ((/^[a-z][a-z0-9_]*=\S+$/.test(toks[j]) && FIELDS.has(toks[j].split("=")[0])) || toks[j].startsWith("!"))) { // timeout=30 is body
       if (toks[j].startsWith("!")) r.triggers = toks[j].slice(1).split(",").filter(Boolean);
       else { const eq = toks[j].indexOf("="); applyKv(r, { [toks[j].slice(0, eq)]: toks[j].slice(eq + 1) }, issues, ln); }
       j++;
@@ -136,7 +137,9 @@ export function query(records: CapriRecord[], q: string, opts: QueryOpts = {}):
   const budget = opts.budget ?? BUDGET_TIERS[opts.budgetTier ?? "small"];
   const k = opts.k ?? 10, today = opts.today ?? new Date().toISOString().slice(0, 10);
   const qt = tokens(q); if (!qt.length) return [];
-  const superseded = new Set(records.flatMap((r) => r.supersedes));
+  const byId = new Map(records.map((r) => [r.id, r]));
+  const superseded = new Set(records.filter((r) => r.ev === "verified" || r.ev === "reported")
+    .flatMap((r) => r.supersedes.filter((t) => (EVIDENCE[r.ev] ?? 0) >= (EVIDENCE[byId.get(t)?.ev ?? "unverified"] ?? 0.4))));
   const df = new Map<string, number>(), docs = new Map<string, string[]>();
   for (const r of records) {
     const toks = [...tokens(r.body), ...r.triggers.map((t) => t.toLowerCase())];

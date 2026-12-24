@@ -21,7 +21,7 @@ curl -fsSL https://raw.githubusercontent.com/Hamudifr/capri-format/v0.1.1/instal
 `capri_propose`); no match abstains instead of guessing:
 
 ```bash
-python3 mcp_server.py   # stdio JSON-RPC; tools/list, tools/call
+python3 mcp_server.py   # stdio JSON-RPC; capri_query takes a workspace-scoped path (preferred) or inline text, returns MCP content blocks
 ```
 
 Copy-paste client config (replace `/path/to/capri-format` with your clone):
@@ -473,8 +473,8 @@ explanatory page.
 
 ## More inside
 - `sdk/` Python runtime plus TypeScript, Go and Rust micro-SDKs
-- `intelligence/` sufficiency, regret, counterfactual, simulation, diagnostics, calibration prototypes
-- `security/` poisoning, revocation, permission-aware retrieval, federation, transfer prototypes
+- `intelligence/` EXPERIMENTAL prototypes (sufficiency, regret, counterfactual, simulation, diagnostics, calibration) — not used by the SDK or MCP server, no production guarantee
+- `security/` EXPERIMENTAL prototypes (poisoning, revocation, permission-aware retrieval, federation, transfer) — not used by the SDK or MCP server, no production guarantee
 - `tooling/` CLI, benchmark, schemas, editor, LSP, merge driver, pre-commit and CI examples
 - `DISPOSITION.capri` every roadmap item: done, prototype, or exact blocker
 - [CONTRIBUTING.capri](CONTRIBUTING.capri) — starter tasks, conformance fixtures

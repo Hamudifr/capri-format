@@ -5,22 +5,26 @@ arguments return JSON-RPC error objects; the process never dies on a
 single bad line.
 """
 import json
+import os
 import sys
+from pathlib import Path
 
 import capri_sdk as sdk
 
 TOOLS = [
     {"name": "capri_query",
-     "description": "Query .capri text; abstains on no match",
+     "description": "Query a .capri file by path (preferred; saves context) or inline text; abstains on no match",
      "inputSchema": {"type": "object",
-                     "properties": {"text": {"type": "string"},
+                     "properties": {"path": {"type": "string"},
+                                    "text": {"type": "string"},
                                     "q": {"type": "string"}},
-                     "required": ["text", "q"]}},
+                     "required": ["q"]}},
     {"name": "capri_validate",
-     "description": "Validate .capri text",
+     "description": "Validate a .capri file by path or inline text",
      "inputSchema": {"type": "object",
-                     "properties": {"text": {"type": "string"}},
-                     "required": ["text"]}},
+                     "properties": {"path": {"type": "string"},
+                                    "text": {"type": "string"}},
+                     "required": []}},
     {"name": "capri_propose",
      "description": "Propose a record (never writes)",
      "inputSchema": {"type": "object",
@@ -37,15 +41,31 @@ INVALID_PARAMS = -32602
 INTERNAL_ERROR = -32603
 
 
+def _load(a):
+    """path (workspace-scoped) preferred over inline text."""
+    if a.get("path"):
+        root = Path(os.environ.get("CAPRI_MCP_ROOT", os.getcwd())).resolve()
+        target = (root / a["path"]).resolve() if not Path(a["path"]).is_absolute() else Path(a["path"]).resolve()
+        if root not in target.parents and target != root:
+            raise ValueError("path outside workspace root")
+        if target.stat().st_size > sdk.MAX_TEXT:
+            raise ValueError("file too large")
+        return target.read_text(encoding="utf-8")
+    if a.get("text") is not None:
+        return a["text"]
+    raise ValueError("path or text required")
+
+
 def call(name, a):
     if not isinstance(a, dict):
         raise ValueError("arguments must be an object")
     if name == "capri_query":
-        hits = sdk.query(sdk.parse(a["text"]), a["q"])
+        hits = sdk.query(sdk.parse(_load(a)), a["q"])
         return {"abstain": not hits,
-                "hits": [{"id": r["id"], "body": r["body"]} for r in hits]}
+                "status": "NO_VERIFIED_RULES" if not hits else "OK",
+                "hits": [{"id": r["id"], "kind": r["kind"], "body": r["body"]} for r in hits]}
     if name == "capri_validate":
-        return {"errors": sdk.validate(a["text"])}
+        return {"errors": sdk.validate(_load(a))}
     if name == "capri_propose":
         body = " ".join(str(a["body"]).split())
         kind = str(a["kind"])
@@ -82,12 +102,16 @@ def handle(line):
             if name not in {t["name"] for t in TOOLS}:
                 return _error(req_id, METHOD_NOT_FOUND,
                               f"unknown tool: {name}")
-            out = call(name, params.get("arguments", {}))
+            result = call(name, params.get("arguments", {}))
+            out = {"content": [{"type": "text",
+                                 "text": json.dumps(result, ensure_ascii=False)}],
+                   "structuredContent": result, "isError": False}
         elif method == "ping":
             out = {}
         elif method == "initialize":
-            out = {"protocolVersion": "2024-11-05", "capabilities": {"tools": {}},
-                   "serverInfo": {"name": "capri", "version": "0.1.0"}}
+            pv = (req.get("params") or {}).get("protocolVersion", "2024-11-05")
+            out = {"protocolVersion": pv, "capabilities": {"tools": {}},
+                   "serverInfo": {"name": "capri", "version": "0.1.1"}}
         else:
             return _error(req_id, METHOD_NOT_FOUND,
                           f"unknown method: {method}")

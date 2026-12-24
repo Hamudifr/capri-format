@@ -4,7 +4,7 @@ import harness as h
 
 class TestEvals(unittest.TestCase):
     def test_arms(self):
-        capri, md, tasks = h.build()
+        capri, md, meta, tasks = h.build()
         self.assertEqual(len(tasks), 40)
         self.assertEqual({t["cat"] for t in tasks},
                          {"expired_trap","distractor","supersession","multi_constraint"})
@@ -15,6 +15,9 @@ class TestEvals(unittest.TestCase):
         self.assertGreater(traps(noexp), 0)
         self.assertGreater(sum(r["passed"] for r in cap),
                            sum(r["passed"] for r in noexp))
+        meta_rows = h.run_arm("markdown_meta_rag", capri, md, tasks, meta)
+        self.assertEqual(sum(r["passed"] for r in meta_rows),
+                         sum(r["passed"] for r in cap))  # same metadata ties
 
 if __name__ == "__main__":
     unittest.main()
