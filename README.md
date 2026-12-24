@@ -30,8 +30,8 @@ python3 mcp_server.py   # stdio JSON-RPC; tools/list, tools/call
 |---|---|---|
 | Python | `capri_sdk.py`, `sdk/python/` | selftest PASS, 12/12 tests |
 | TypeScript | `sdk/ts/` | 6/6 tests pass |
-| Go | `sdk/go/` | compiles, tests pass (external review; CI: `go vet` + `go test`) |
-| Rust | `sdk/rust/` | compiles, tests pass (external review; CI: `cargo test`) |
+| Go | `sdk/go/` | compiles, tests pass (CI: `go vet` + `go test`, conformance fixtures) |
+| Rust | `sdk/rust/` | compiles, tests pass (CI: `cargo test`, conformance fixtures) |
 
 [What it is](#what-it-is) · [Try it](#try-it) · [Anatomy](#anatomy-of-a-record) ·
 [Grammar](#grammar) · [Capabilities](#capabilities) · [SDK](#sdk) ·
