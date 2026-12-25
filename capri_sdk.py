@@ -379,15 +379,31 @@ def _supersede_cycles(recs):
                     if w==v: break
                 if len(comp)>1: out.append(sorted(comp))
     return out
-STOP={'the','a','an','and','or','of','to','in','is','are','for','on','with','without','when','what','how','this','that','it','be','as','at','by','from','der','die','das','und','oder','ist','im','am','ein','eine','mit','für','von','zu','den','dem','des'}
+STOP={'the','a','an','and','or','of','to','in','is','are','for','on','when','what','how','this','that','it','be','as','at','by','from','der','die','das','und','oder','ist','im','am','ein','eine','mit','für','von','zu','den','dem','des'}
+_CJK=re.compile(r'[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]')
+def _words(t):
+    # Letters+marks+numbers: Devanagari vowel signs stay attached.
+    # CJK runs (no spaces) emit unigrams+bigrams so substring queries match.
+    out=[]
+    for w in re.findall(r'[^\W_][\w\u0300-\u036f\u0900-\u097f]*',t.lower(),re.UNICODE):
+        w=w.strip('_')
+        if not w: continue
+        if _CJK.search(w):
+            run=''
+            for ch in w:
+                if _CJK.match(ch): run+=ch
+                else:
+                    if run: out+=list(run)+[run[i:i+2] for i in range(len(run)-1)]; run=''
+                    out.append(ch)
+            if run: out+=list(run)+[run[i:i+2] for i in range(len(run)-1)]
+        else: out.append(w)
+    return out
 def toks(t):
     _check_text(t,"text")
-    return [w for w in re.findall(r'[^\W_]{2,}',t.lower(),re.UNICODE) if w not in STOP]
+    return [w for w in _words(t) if w not in STOP and (len(w)>=2 or _CJK.match(w))]
 def _qterms(t):
-    # Query terms include single letters so !x triggers can match; body
-    # BM25 tokens (toks) stay >=2 chars.
     _check_text(t,"query")
-    return [w for w in re.findall(r'[^\W_]+',t.lower(),re.UNICODE) if w not in STOP]
+    return [w for w in _words(t) if w not in STOP]
 def _trig_terms(r,key="triggers"):
     return {p for t in r.get(key,[]) for p in t.lower().split("-")
             if p and p not in STOP and re.fullmatch(r'[^\W_]+',p,re.UNICODE)}
@@ -595,7 +611,7 @@ def _rank(recs,q,top=None,budget=None,trigger_boost=1.0,confidence_weight=True,
         # tie parity with Index path: gates, score, then original order
         out.sort(key=lambda x:(x[1]["rec"]["kind"]!="g" if gates_first else False,
                                -x[1]["score"],x[0]))
-        out=[x for _,x in out]
+        out=_reserve_nongate([x for _,x in out],top,lambda x:x['rec']['kind']) if gates_first else [x for _,x in out]
         if budget is None: return out[:top]
         picked=[]; used=0
         for x in out:
@@ -641,6 +657,7 @@ def _rank(recs,q,top=None,budget=None,trigger_boost=1.0,confidence_weight=True,
         score=(bm.get(i,0.0)+tg.get(i,0.0))*mult
         if score>0: out.append((score,i))
     out.sort(key=lambda x:(idx.recs[x[1]]["kind"]!="g" if gates_first else False,-x[0],x[1]))
+    if gates_first: out=_reserve_nongate(out,top,lambda x:idx.recs[x[1]]['kind'])
     picked=[]; used=0
     for score,i in out:
         if len(picked)>=top: break
@@ -663,6 +680,12 @@ def _rank(recs,q,top=None,budget=None,trigger_boost=1.0,confidence_weight=True,
                        "confidence":idx.conf[i],
                        "coverage":len({source[t] for t in covered})/qn,"terms":terms})
     return picked
+def _reserve_nongate(out,top,kind_of):
+    if top<2: return out
+    gates=[x for x in out if kind_of(x)=='g']; rest=[x for x in out if kind_of(x)!='g']
+    if len(gates)>=top and rest:
+        return gates[:top-1]+[rest[0]]+gates[top-1:]+rest[1:]
+    return out
 def query(recs,q,top=None,**kw): return [x["rec"] for x in _rank(recs,q,top,**kw)]
 def explain(recs,q,top=None,**kw):
     """Ranked hits with score breakdown: bm25 + trigger, confidence, coverage."""
@@ -784,10 +807,15 @@ def dedupe(recs,threshold=0.9,today=None):
         return (r.get("ev")!="failed",not expired,r["id"] not in sup,
                 kind_rank.get(r["kind"],1),EV_RANK.get(r.get("ev"),2),
                 r.get("trust")!="external",confidence(r),-i)
-    drop=set()
+    drop=set(); negw={"never","not","no","without","none"}
     for g in _dup_groups(recs,threshold):
-        keep=max(g,key=rank)
-        drop.update(i for i in g if i!=keep)
+        parts={}
+        for i in g:
+            neg=bool(set(re.findall(r'[^\W_]+',recs[i]["body"].lower(),re.UNICODE))&negw)
+            parts.setdefault(neg,[]).append(i)
+        for part in parts.values():
+            keep=max(part,key=rank)
+            drop.update(i for i in part if i!=keep)
     return [r for i,r in enumerate(recs) if i not in drop]
 NEGWORDS={"never","not","no","without","none"}
 def contradictions(recs,threshold=0.6):
@@ -853,7 +881,7 @@ def from_md(text,src="doc.md"):
     if len(text)>MAX_TEXT: raise ValueError(f"input too large: {len(text)} chars > {MAX_TEXT}")
     if any(len(ln)>MAX_LINE for ln in text.split("\n")):
         raise ValueError(f"line too large > {MAX_LINE}")
-    recs=[]; head=""; n=0; prev_trig=None; fm_end=-1; fm_tags=[]
+    recs=[]; head=""; heads=[]; n=0; prev_trig=None; fm_end=-1; fm_tags=[]
     lines=[ln[:-1] if ln.endswith("\r") else ln for ln in text.split("\n")]
     if lines and lines[0].strip()=="---":  # YAML frontmatter: title/tags seed records
         for j in range(1,min(len(lines),50)):
@@ -865,14 +893,16 @@ def from_md(text,src="doc.md"):
                          if _trigger_ok(t)][:3]
     for i,ln in enumerate(lines):
         if i<=fm_end: continue
-        if ln.startswith("#"): head=ln.lstrip("# ").strip(); continue
+        if ln.startswith("#"):
+            lvl=len(ln)-len(ln.lstrip("#")); head=ln.lstrip("# ").strip()
+            heads=heads[:lvl-1]+[head]; continue
         s=_body_of(ln)
         if re.fullmatch(r'[|\s:\-]+',s or "-"): continue
         if len(s)<12 and not (ln.strip()[:1] in "-*" and len(s)>=4): continue
         n+=1; low=(head+" "+s).lower()
         kind="g" if re.search(r'\b(never|must|gate|approval|stop)\b',low) else "r" if re.search(r'\brule\b',low) else "f"
         # never auto-label evidence from prose keywords: converted = unverified
-        trig=",".join((fm_tags or [t for t in toks(head) if _trigger_ok(t)][:3]))
+        trig=",".join((fm_tags or [t for h in heads for t in toks(h) if _trigger_ok(t)][:5]))
         rec=f"@{n} {kind}"
         if trig!=prev_trig: rec+=f" !{trig}" if trig else " !-"; prev_trig=trig
         recs.append(rec+f" ^{i}")

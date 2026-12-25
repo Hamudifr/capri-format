@@ -7,7 +7,7 @@
   "test": "node test.ts"
  },
  "type": "module",
- "version": "0.1.1",
+ "version": "0.1.2",
  "description": "Micro-SDK for .capri/1 records",
  "files": [
   "capri.ts"

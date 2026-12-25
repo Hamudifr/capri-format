@@ -12,11 +12,11 @@ trigger-indexed records an agent can query in small slices.
 **Install (one command, no dependencies):**
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Hamudifr/capri-format/v0.1.1/install.sh | sh
-# pinned to the v0.1.1 tag (never mutable main). This installs only
+curl -fsSL https://raw.githubusercontent.com/Hamudifr/capri-format/v0.1.2/install.sh | sh
+# pinned to the v0.1.2 tag (never mutable main). This installs only
 # capri_sdk.py + a `capri` wrapper; checksum is verified only if you
 # set CAPRI_SHA256=<hex> from a trusted source.
-# or: pip install git+https://github.com/Hamudifr/capri-format@v0.1.1
+# or: pip install git+https://github.com/Hamudifr/capri-format@v0.1.2
 # (pip installs capri_sdk + mcp_server modules and the `capri` script;
 #  the MCP server itself is run from a clone, below)
 ```
@@ -381,8 +381,10 @@ metadata mechanism plus slice accounting, not the file extension alone.
 **Reproducible eval harness** (`benchmarks/evals/`, 40 frozen tasks,
 simulated salience agent — not an LLM): `capri_slice` and
 `markdown_meta_rag` with the same evidence/expiry/supersedes metadata
-tie at 35/40 pass@1, stale violations 0/10 each; `.capri` used 46.2 vs
-64.8 tokens/task. Again: expiry/supersession mechanism, not format magic.
+tie at 35/40 pass@1, stale violations 0/10 each; slice-body estimate
+46.2 vs 64.8 tokens/task (chars/4 of returned bodies only — a full MCP
+JSON reply is larger, ~100 tokens). Again: expiry/supersession
+mechanism, not format magic.
 
 **Different synthetic corpus** (`tooling/benchmark.py`, seed 42, 12 files,
 336 records, 59 queries): 262 vs 880 estimated tokens/task (top-10

@@ -1194,7 +1194,7 @@ pub fn validate(records: &[Record], today: &str) -> Vec<Issue> {
         if color.contains_key(start.as_str()) { continue; }
         color.insert(start, 1);
         let mut path: Vec<&str> = vec![start];
-        let mut path_pos: HashMap<&str, usize> = HashMap::from([(start, 0)]);
+        let mut path_pos: HashMap<&str, usize> = HashMap::from([(start.as_str(), 0)]);
         let mut stack: Vec<(&str, usize)> = vec![(start, 0)];
         while let Some(&(node, i)) = stack.last() {
             if i < graph[node].len() {

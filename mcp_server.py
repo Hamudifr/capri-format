@@ -158,11 +158,13 @@ def call(name, a):
         # abstain (but still show the hits, labelled with their evidence,
         # so the caller can see why). Missing ev counts as unverified.
         verified = [r for r in hits if r.get("ev") in ("verified", "reported")]
-        return {"abstain": not verified,
+        fmt = lambda r: {"id": r["id"], "kind": r["kind"], "body": r["body"],
+                         "ev": r.get("ev") or "unverified"}
+        return {"abstain": not verified, "no_verified_rules": not verified,
                 "status": "OK" if verified else
                           ("NO_VERIFIED_RULES" if hits else "NO_MATCH"),
-                "hits": [{"id": r["id"], "kind": r["kind"], "body": r["body"],
-                          "ev": r.get("ev") or "unverified"} for r in hits]}
+                "hits": [fmt(r) for r in verified],
+                "unverified_hits": [fmt(r) for r in hits if r not in verified]}
     if name == "capri_validate":
         return {"errors": sdk.validate(_load(a))}
     # capri_propose
@@ -292,7 +294,7 @@ def selftest():
     # unverified-only hit abstains, hit still shown with its evidence
     r = call("capri_query", {"text": "@1 f Alpha beta gamma\n", "q": "alpha"})
     assert r["abstain"] and r["status"] == "NO_VERIFIED_RULES"
-    assert r["hits"][0]["ev"] == "unverified"
+    assert r["unverified_hits"][0]["ev"] == "unverified" and r["hits"] == []
     assert call("capri_propose", {"kind": "f", "body": "x\ny"})["written"] is False
     r = handle("{not json")
     assert r["error"]["code"] == PARSE_ERROR and r["id"] is None

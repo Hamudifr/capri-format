@@ -1,4 +1,4 @@
-#capri/1 src=README.md eol=1 sha=f439a1ef1357
+#capri/1 src=README.md eol=1 sha=badae8be55b9
 @1 f !- ^0
 @2 f ^2
 @3 f ^4
@@ -8,7 +8,7 @@
 @7 f ^9
 @8 f ^11
 @9 f ^14
-@10 f !mcp,server,itself ^23
+@10 f !mcp,server,itself,run,clone ^23
 @11 f ^24
 @12 f ^25
 @13 f ^26
@@ -44,7 +44,7 @@
 @43 f ^91
 @44 f ^92
 @45 f ^93
-@46 f !- ^97
+@46 f ^97
 @47 r ^98
 @48 f ^99
 @49 f ^100
@@ -56,14 +56,14 @@
 @55 f ^110
 @56 f ^111
 @57 f ^112
-@58 f !try ^117
+@58 f ^117
 @59 f ^120
 @60 f !selftest,pass ^127
 @61 f ^130
 @62 f ^133
 @63 f ^138
 @64 f ^141
-@65 f !examples,skill,capri ^145
+@65 f !examples,skill,capri,valid ^145
 @66 f ^146
 @67 f ^151
 @68 f ^154
@@ -78,14 +78,14 @@
 @77 f ^168
 @78 f ^170
 @79 f ^172
-@80 g !anatomy,record ^177
+@80 g !examples,skill,capri,valid,anatomy ^177
 @81 f ^178
 @82 f ^179
 @83 f ^180
 @84 f ^181
 @85 f ^182
 @86 f ^183
-@87 f !grammar ^189
+@87 f !examples,skill,capri,valid,grammar ^189
 @88 f ^190
 @89 f ^191
 @90 f ^194
@@ -130,7 +130,7 @@
 @129 f ^240
 @130 f ^241
 @131 f ^243
-@132 f !capabilities ^248
+@132 f !examples,skill,capri,valid,capabilities ^248
 @133 f ^250
 @134 f ^251
 @135 f ^252
@@ -161,7 +161,7 @@
 @160 f ^307
 @161 f ^308
 @162 f ^312
-@163 f !sdk ^316
+@163 f !examples,skill,capri,valid,sdk ^316
 @164 f ^317
 @165 f ^319
 @166 f ^322
@@ -176,7 +176,7 @@
 @175 g ^336
 @176 f ^337
 @177 f ^340
-@178 f !examples,demos ^344
+@178 f !examples,skill,capri,valid,examples ^344
 @179 f ^345
 @180 f ^346
 @181 f ^347
@@ -191,7 +191,7 @@
 @190 f ^356
 @191 f ^357
 @192 f ^358
-@193 f !measured ^362
+@193 f !examples,skill,capri,valid,measured ^362
 @194 f ^363
 @195 f ^364
 @196 f ^366
@@ -209,73 +209,73 @@
 @208 f ^382
 @209 f ^383
 @210 f ^384
-@211 f ^386
-@212 f ^387
+@211 f ^385
+@212 f ^386
 @213 f ^388
 @214 f ^389
 @215 f ^390
-@216 f ^392
-@217 f ^393
+@216 f ^391
+@217 f ^392
 @218 f ^394
 @219 f ^395
 @220 f ^396
 @221 f ^397
 @222 f ^398
 @223 f ^399
-@224 r ^401
-@225 f ^402
-@226 f ^403
-@227 f !adoption ^407
-@228 f ^409
-@229 f ^410
+@224 f ^400
+@225 f ^401
+@226 r ^403
+@227 f ^404
+@228 f ^405
+@229 f !examples,skill,capri,valid,adoption ^409
 @230 f ^411
-@231 g ^412
-@232 f ^414
-@233 f ^415
-@234 g ^416
-@235 g ^417
-@236 f ^418
-@237 f ^420
-@238 f ^421
+@231 f ^412
+@232 f ^413
+@233 g ^414
+@234 f ^416
+@235 f ^417
+@236 g ^418
+@237 g ^419
+@238 f ^420
 @239 f ^422
 @240 f ^423
-@241 g ^424
+@241 f ^424
 @242 f ^425
-@243 f ^427
-@244 f ^429
-@245 f ^430
+@243 g ^426
+@244 f ^427
+@245 f ^429
 @246 f ^431
 @247 f ^432
 @248 f ^433
 @249 f ^434
 @250 f ^435
-@251 r ^436
+@251 f ^436
 @252 f ^437
-@253 f ^438
-@254 f ^440
-@255 f !faq ^445
-@256 f ^447
-@257 f ^448
-@258 f ^453
-@259 r ^455
-@260 f ^456
-@261 f ^457
-@262 f ^462
-@263 f ^464
-@264 f ^465
-@265 f ^470
-@266 f ^472
-@267 f ^473
-@268 f ^478
-@269 f ^480
-@270 f ^481
-@271 f ^486
-@272 f ^488
-@273 f ^492
-@274 f !honest,limits ^496
-@275 g ^497
-@276 f ^498
-@277 f ^499
+@253 r ^438
+@254 f ^439
+@255 f ^440
+@256 f ^442
+@257 f !examples,skill,capri,valid,faq ^447
+@258 f ^449
+@259 f ^450
+@260 f ^455
+@261 r ^457
+@262 f ^458
+@263 f ^459
+@264 f ^464
+@265 f ^466
+@266 f ^467
+@267 f ^472
+@268 f ^474
+@269 f ^475
+@270 f ^480
+@271 f ^482
+@272 f ^483
+@273 f ^488
+@274 f ^490
+@275 f ^494
+@276 f !examples,skill,capri,valid,honest ^498
+@277 g ^499
 @278 f ^500
 @279 f ^501
 @280 f ^502
@@ -287,17 +287,17 @@
 @286 f ^508
 @287 f ^509
 @288 f ^510
-@289 g ^511
+@289 f ^511
 @290 f ^512
-@291 f ^513
+@291 g ^513
 @292 f ^514
 @293 f ^515
 @294 f ^516
 @295 f ^517
 @296 f ^518
-@297 f !repository,contents ^522
-@298 f ^524
-@299 f ^525
+@297 f ^519
+@298 f ^520
+@299 f !examples,skill,capri,valid,repository ^524
 @300 f ^526
 @301 f ^527
 @302 f ^528
@@ -312,19 +312,19 @@
 @311 f ^537
 @312 f ^538
 @313 f ^539
-@314 f !license ^543
-@315 f !repository,format ^547
-@316 f ^548
-@317 g ^549
+@314 f ^540
+@315 f ^541
+@316 f !examples,skill,capri,valid,license ^545
+@317 f !examples,skill,capri,valid,repository ^549
 @318 f ^550
-@319 f ^551
+@319 g ^551
 @320 f ^552
 @321 f ^553
 @322 f ^554
 @323 f ^555
-@324 f !more,inside ^558
-@325 f ^559
-@326 f ^560
+@324 f ^556
+@325 f ^557
+@326 f !examples,skill,capri,valid,more ^560
 @327 f ^561
 @328 f ^562
 @329 f ^563
@@ -332,6 +332,8 @@
 @331 f ^565
 @332 f ^566
 @333 f ^567
+@334 f ^568
+@335 f ^569
 ===verbatim===
 <div align="center">
 
@@ -347,11 +349,11 @@ trigger-indexed records an agent can query in small slices.
 **Install (one command, no dependencies):**
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Hamudifr/capri-format/v0.1.1/install.sh | sh
-# pinned to the v0.1.1 tag (never mutable main). This installs only
+curl -fsSL https://raw.githubusercontent.com/Hamudifr/capri-format/v0.1.2/install.sh | sh
+# pinned to the v0.1.2 tag (never mutable main). This installs only
 # capri_sdk.py + a `capri` wrapper; checksum is verified only if you
 # set CAPRI_SHA256=<hex> from a trusted source.
-# or: pip install git+https://github.com/Hamudifr/capri-format@v0.1.1
+# or: pip install git+https://github.com/Hamudifr/capri-format@v0.1.2
 # (pip installs capri_sdk + mcp_server modules and the `capri` script;
 #  the MCP server itself is run from a clone, below)
 ```
@@ -716,8 +718,10 @@ metadata mechanism plus slice accounting, not the file extension alone.
 **Reproducible eval harness** (`benchmarks/evals/`, 40 frozen tasks,
 simulated salience agent — not an LLM): `capri_slice` and
 `markdown_meta_rag` with the same evidence/expiry/supersedes metadata
-tie at 35/40 pass@1, stale violations 0/10 each; `.capri` used 46.2 vs
-64.8 tokens/task. Again: expiry/supersession mechanism, not format magic.
+tie at 35/40 pass@1, stale violations 0/10 each; slice-body estimate
+46.2 vs 64.8 tokens/task (chars/4 of returned bodies only — a full MCP
+JSON reply is larger, ~100 tokens). Again: expiry/supersession
+mechanism, not format magic.
 
 **Different synthetic corpus** (`tooling/benchmark.py`, seed 42, 12 files,
 336 records, 59 queries): 262 vs 880 estimated tokens/task (top-10

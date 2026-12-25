@@ -94,7 +94,7 @@ class McpDeep(unittest.TestCase):
                        {"text": f"@1 f {meta}alpha beta\n", "q": "alpha"})
             self.assertTrue(r["abstain"], ev)
             self.assertEqual(r["status"], "NO_VERIFIED_RULES")
-            self.assertEqual(r["hits"][0]["ev"], ev or "unverified")
+            self.assertEqual(r["unverified_hits"][0]["ev"], ev or "unverified")
         for ev in ("verified", "reported"):
             r = M.call("capri_query",
                        {"text": f"@1 f ev={ev} alpha beta\n", "q": "alpha"})
