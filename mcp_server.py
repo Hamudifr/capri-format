@@ -39,7 +39,7 @@ from pathlib import Path
 import capri_sdk as sdk
 
 _KIND_ENUM = sorted(sdk.KINDS)
-SERVER_VERSION = "0.1.2"  # keep in sync: tests/test_lane_b.py
+SERVER_VERSION = "0.1.3"  # keep in sync: tests/test_lane_b.py
 # Extension match is case-insensitive (.CAPRI == .capri), in the schema
 # exactly as in _load(); character classes, not (?i), for JSON Schema.
 _PATH_SCHEMA = {"type": "string", "minLength": 1, "maxLength": 4096,

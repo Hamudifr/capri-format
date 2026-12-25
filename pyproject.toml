@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "capri-format"
-version = "0.1.2"
+version = "0.1.3"
 description = "Typed, evidence-labelled, expiring, trigger-indexed knowledge records for AI agents"
 license = {text = "MIT"}
 requires-python = ">=3.9"

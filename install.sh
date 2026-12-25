@@ -20,7 +20,7 @@
 # files removed when there was no previous install -- so a failed
 # install never leaves a broken capri behind.
 set -eu
-REF="${CAPRI_REF:-v0.1.2}"
+REF="${CAPRI_REF:-v0.1.3}"
 if [ -n "${CAPRI_HOME:-}" ]; then
   DEST="$CAPRI_HOME"
 elif [ -n "${HOME:-}" ]; then

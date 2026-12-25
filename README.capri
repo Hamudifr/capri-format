@@ -1,4 +1,4 @@
-#capri/1 src=README.md eol=1 sha=1aa404df2b9b
+#capri/1 src=README.md eol=1 sha=df6f9347b429
 @1 f !- ^0
 @2 f ^2
 @3 f ^4
@@ -160,7 +160,7 @@ On Windows, `python3` is often just a Microsoft Store stub. Use `py -3`:
 ```powershell
 py -3 capri_sdk.py selftest
 py -3 capri_sdk.py query examples\rules.capri can I send email
-py -3 -m pip install git+https://github.com/Hamudifr/capri-format@v0.1.2
+py -3 -m pip install git+https://github.com/Hamudifr/capri-format@v0.1.3
 ```
 
 The checksum-gated install below has a PowerShell twin, `install.ps1`
@@ -238,7 +238,7 @@ and `capri.server.path` if your Python or server lives elsewhere.
 ## Install
 
 ```bash
-pip install git+https://github.com/Hamudifr/capri-format@v0.1.2
+pip install git+https://github.com/Hamudifr/capri-format@v0.1.3
 ```
 
 Or just copy `capri_sdk.py` — it has no dependencies. Python is the
@@ -249,15 +249,15 @@ with a shared conformance fixture.
 <summary><b>Checksum-gated install</b> (checksum required)</summary>
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Hamudifr/capri-format/v0.1.2/install.sh | CAPRI_SHA256=<sha256 of capri_sdk.py from the release page> sh
+curl -fsSL https://raw.githubusercontent.com/Hamudifr/capri-format/v0.1.3/install.sh | CAPRI_SHA256=<sha256 of capri_sdk.py from the release page> sh
 ```
 
 ```powershell
 $env:CAPRI_SHA256 = '<sha256 of capri_sdk.py from the release page>'
-irm https://raw.githubusercontent.com/Hamudifr/capri-format/v0.1.2/install.ps1 | iex
+irm https://raw.githubusercontent.com/Hamudifr/capri-format/v0.1.3/install.ps1 | iex
 ```
 
-Pinned to the `v0.1.2` tag, never mutable `main`. The checksum is
+Pinned to the `v0.1.3` tag, never mutable `main`. The checksum is
 mandatory and checked before anything is installed; a failed check
 leaves your previous install untouched.
 

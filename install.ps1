@@ -21,7 +21,7 @@
 # downloads including redirects, and Python via the py launcher or python.
 $ErrorActionPreference = 'Stop'
 
-$Ref = if ($env:CAPRI_REF) { $env:CAPRI_REF } else { 'v0.1.2' }
+$Ref = if ($env:CAPRI_REF) { $env:CAPRI_REF } else { 'v0.1.3' }
 if ($Ref -notmatch '^[A-Za-z0-9._/-]+$' -or $Ref.Contains('..') -or
     $Ref.Contains('//') -or $Ref.StartsWith('/') -or $Ref.EndsWith('/') -or
     $Ref.StartsWith('-')) {
