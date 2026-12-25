@@ -328,6 +328,27 @@ class CacheBounds(unittest.TestCase):
             self.assertIn(hashlib.sha256(f.read_bytes()).hexdigest(),
                           digests)
 
+    def test_stale_key_collision_hash_verified(self):
+        # Windows ctime is creation time and some filesystems/py3.9
+        # have coarse timestamps: a same-size rewrite with restored
+        # mtime can collide with the old cache key. Forge that
+        # collision; the hash check must reject the stale entry.
+        with tempfile.TemporaryDirectory() as td:
+            f = Path(td) / "a.capri"
+            f.write_text("@1 f ev=verified Omega beta gamma\n")
+            st = f.stat()
+            key = (st.st_dev, st.st_ino, st.st_mtime_ns,
+                   st.st_ctime_ns, st.st_size)
+            stale = "@1 f ev=verified Alpha beta gamma\n"
+            M._cache[key] = (stale, len(stale.encode()),
+                             hashlib.sha256(
+                                 stale.encode()).hexdigest())
+            with mock.patch.dict(os.environ, {"CAPRI_MCP_ROOT": td}):
+                r = M.call("capri_query", {"path": "a.capri", "q": "alpha"})
+                self.assertTrue(r["abstain"], "stale collision served")
+                r = M.call("capri_query", {"path": "a.capri", "q": "omega"})
+                self.assertFalse(r["abstain"])
+
     def test_cache_byte_bound_and_oversize_not_cached(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)

@@ -112,12 +112,16 @@ _ALLOWED_ARGS = {"capri_query": {"path", "text", "q"},
                  "capri_validate": {"path", "text"},
                  "capri_get": {"path", "text", "id"},
                  "capri_propose": {"kind", "body"}}
-# Bounded cache of file text keyed by (dev, ino, mtime_ns, ctime_ns,
-# size) of the opened fd: a changed file is a different key, never a
-# stale hit -- ctime cannot be restored with utime, so a same-size
-# rewrite with a restored mtime still misses. Values are
-# (text, byte_len, sha256_hex) so the cache is byte-bounded as well as
-# count-bounded; an entry larger than the byte bound is never cached.
+# Bounded cache of decoded file text keyed by (dev, ino, mtime_ns,
+# ctime_ns, size) of the opened fd. The key alone is NOT trusted:
+# ctime is creation time on Windows (never changes on rewrite) and
+# timestamp granularity is coarse on some filesystems / older Python
+# (3.9 CI), so a same-size rewrite with restored mtime can collide
+# with the old key. Every hit is therefore hash-verified against the
+# bytes just read; a digest mismatch is a miss and the fresh bytes
+# win. Values are (text, byte_len, sha256_hex) so the cache is
+# byte-bounded as well as count-bounded; an entry larger than the
+# byte bound is never cached.
 _CACHE_MAX = 32
 _CACHE_MAX_BYTES = 8 * 1024 * 1024
 _cache = OrderedDict()
@@ -216,14 +220,12 @@ def _load(a):
             raise ValueError("path is not a regular file")
         if st.st_size > sdk.MAX_TEXT:
             raise ValueError("file too large")
-        # ctime in the key: utime can restore mtime after a same-size
-        # rewrite, but it bumps ctime and ctime cannot be set back.
+        # ctime in the key helps on POSIX (utime cannot restore it),
+        # but it is creation time on Windows and coarse-grained on
+        # some filesystems, so the hit below is hash-verified.
         key = (st.st_dev, st.st_ino, st.st_mtime_ns, st.st_ctime_ns,
                st.st_size)
         hit = _cache.get(key)
-        if hit is not None:
-            _cache.move_to_end(key)
-            return hit[0] if isinstance(hit, tuple) else hit
         chunks, total = [], 0
         while True:
             chunk = os.read(fd, 65536)
@@ -244,12 +246,17 @@ def _load(a):
     finally:
         os.close(fd)
     data = b"".join(chunks)
+    digest = hashlib.sha256(data).hexdigest()
+    if (isinstance(hit, tuple) and len(hit) >= 3
+            and hit[1] == len(data) and hit[2] == digest):
+        _cache.move_to_end(key)
+        return hit[0]
     try:
         text = data.decode("utf-8")
     except UnicodeDecodeError:
         raise ValueError("file is not valid UTF-8") from None
     if len(data) <= _CACHE_MAX_BYTES:  # oversize: serve, never cache
-        _cache[key] = (text, len(data), hashlib.sha256(data).hexdigest())
+        _cache[key] = (text, len(data), digest)
         _cache.move_to_end(key)
         while len(_cache) > _CACHE_MAX or _cache_bytes() > _CACHE_MAX_BYTES:
             _cache.popitem(last=False)

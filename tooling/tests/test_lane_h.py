@@ -457,7 +457,8 @@ class SafeAddRetireAtomic(unittest.TestCase):
                          ["a.capri", "x.capri"])  # no temp left behind
         tool.write_atomic(str(p), "new\n")
         self.assertEqual(p.read_text(), "new\n")
-        self.assertEqual(stat.S_IMODE(p.stat().st_mode), 0o640)
+        if os.name == "posix":  # mode bits not meaningful on Windows
+            self.assertEqual(stat.S_IMODE(p.stat().st_mode), 0o640)
         link = Path(self.dir.name) / "link.capri"
         link.symlink_to(p)
         tool.write_atomic(str(link), "via link\n")

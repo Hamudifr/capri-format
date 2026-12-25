@@ -93,6 +93,8 @@ class RuleUseLog(unittest.TestCase):
         self.assertEqual(set(entry), {"v", "day", "file", "outcome",
                                       "ids", "kinds", "ev"})
 
+    @unittest.skipUnless(os.name == "posix",
+                         "POSIX mode bits not meaningful on Windows")
     def test_permissions_0600(self):
         rule_use_log.log_hits(self.log, RULES, [])
         for p in (self.log, Path(str(self.log) + ".key")):

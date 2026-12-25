@@ -460,7 +460,8 @@ class ToolingDeep(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertTrue(link.is_symlink())               # link kept
             self.assertIn("@0 f", a.read_text())             # target written
-            self.assertEqual(stat.S_IMODE(os.stat(a).st_mode), 0o640)
+            if os.name == "posix":  # mode bits n/a on Windows
+                self.assertEqual(stat.S_IMODE(os.stat(a).st_mode), 0o640)
             self.assertFalse(list(Path(td).glob(".capri-*.tmp")))
             r = self.cli("fmt", str(a), str(b))              # stdout+many
             self.assertEqual(r.returncode, 2)
