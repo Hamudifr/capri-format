@@ -79,6 +79,9 @@ jobs:
           if python3 capri_sdk.py validate examples/coding-assistant.capri; then echo "expected expired record to be flagged"; exit 1; fi
       - name: unit tests (tests)
         run: python3 -m unittest discover -s tests -v
+      - name: mutation smoke gate
+        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
+        run: python tooling/mutation_smoke.py      
 
   sdk-multilang:
     name: sdk-multilang (python/ts/go/rust)
@@ -94,11 +97,9 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: "22"
-      # TODO: pin setup-go to a full commit SHA.
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version: "1.22"
-      # TODO: pin rust-toolchain to a full commit SHA.
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - name: multi-language SDK tests (python/ts/go/rust)
         run: sh sdk/run_tests.sh
