@@ -48,10 +48,15 @@ def _load(a):
         target = (root / a["path"]).resolve() if not Path(a["path"]).is_absolute() else Path(a["path"]).resolve()
         if root not in target.parents and target != root:
             raise ValueError("path outside workspace root")
-        if target.stat().st_size > sdk.MAX_TEXT:
-            raise ValueError("file too large")
-        return target.read_text(encoding="utf-8")
+        try:
+            if target.stat().st_size > sdk.MAX_TEXT:
+                raise ValueError("file too large")
+            return target.read_text(encoding="utf-8")
+        except OSError:
+            raise ValueError("cannot read path") from None  # no fs detail leak
     if a.get("text") is not None:
+        if not isinstance(a["text"], str): raise ValueError("text must be a string")
+        if len(a["text"]) > sdk.MAX_TEXT: raise ValueError("text too large")
         return a["text"]
     raise ValueError("path or text required")
 
@@ -60,19 +65,25 @@ def call(name, a):
     if not isinstance(a, dict):
         raise ValueError("arguments must be an object")
     if name == "capri_query":
+        if not isinstance(a.get("q"), str): raise ValueError("q must be a string")
         hits = sdk.query(sdk.parse(_load(a)), a["q"])
+        # Waived/inferred-only hits are not verified rules.
+        verified = [r for r in hits if r.get("ev") in ("verified", "reported")]
         return {"abstain": not hits,
-                "status": "NO_VERIFIED_RULES" if not hits else "OK",
+                "status": "OK" if verified else "NO_VERIFIED_RULES",
                 "hits": [{"id": r["id"], "kind": r["kind"], "body": r["body"]} for r in hits]}
     if name == "capri_validate":
         return {"errors": sdk.validate(_load(a))}
     if name == "capri_propose":
-        body = " ".join(str(a["body"]).split())
-        kind = str(a["kind"])
+        if not isinstance(a.get("body"), str) or not isinstance(a.get("kind"), str):
+            raise ValueError("kind and body must be strings")
+        body = " ".join(a["body"].split())
+        kind = a["kind"]
         if kind not in sdk.KINDS: raise ValueError(f"bad kind: {kind}")
         if not body: raise ValueError("body must be non-empty")
-        return {"proposal": f"@new {kind} ev=unverified {body}",
-                "written": False}
+        proposal = f"@new {kind} ev=unverified {sdk._escape_body(body)}"
+        if len(proposal) > sdk.MAX_LINE: raise ValueError("proposal exceeds MAX_LINE")
+        return {"proposal": proposal, "written": False}
     raise ValueError(f"unknown tool: {name}")
 
 
@@ -90,7 +101,13 @@ def handle(line):
     if not isinstance(req, dict):
         return _error(None, INVALID_REQUEST, "request must be an object")
     req_id = req.get("id")
+    if isinstance(req_id, (dict, list, bool)):
+        return _error(None, INVALID_REQUEST, "id must be string, number, or null")
+    if req.get("jsonrpc") not in (None, "2.0"):
+        return _error(req_id, INVALID_REQUEST, "jsonrpc must be 2.0")
     method = req.get("method")
+    if not isinstance(method, str):
+        return _error(req_id, INVALID_REQUEST, "method must be a string")
     if "id" not in req:  # JSON-RPC notification: never respond
         return None
     try:
@@ -98,6 +115,8 @@ def handle(line):
             out = {"tools": TOOLS}
         elif method == "tools/call":
             params = req.get("params") or {}
+            if not isinstance(params, dict):
+                return _error(req_id, INVALID_PARAMS, "params must be an object")
             name = params.get("name")
             if name not in {t["name"] for t in TOOLS}:
                 return _error(req_id, METHOD_NOT_FOUND,
@@ -119,8 +138,8 @@ def handle(line):
         return _error(req_id, INVALID_PARAMS, f"missing argument: {e}")
     except (ValueError, TypeError) as e:
         return _error(req_id, INVALID_PARAMS, str(e))
-    except Exception as e:  # server must survive any single request
-        return _error(req_id, INTERNAL_ERROR, f"{type(e).__name__}: {e}")
+    except Exception:  # server must survive; never leak internals/paths
+        return _error(req_id, INTERNAL_ERROR, "internal error")
     return {"jsonrpc": "2.0", "id": req_id, "result": out}
 
 
@@ -157,7 +176,16 @@ if __name__ == "__main__":
     if "--selftest" in sys.argv:
         selftest()
         raise SystemExit
-    for line in sys.stdin:
+    while True:
+        raw = sys.stdin.buffer.readline(sdk.MAX_TEXT + 2)
+        if not raw: break
+        if len(raw) > sdk.MAX_TEXT and not raw.endswith(b"\n"):
+            # oversize line: drain to newline, answer parse error, stay alive
+            while raw and not raw.endswith(b"\n"):
+                raw = sys.stdin.buffer.readline(sdk.MAX_TEXT + 2)
+            print(json.dumps(_error(None, PARSE_ERROR, "line too large")), flush=True)
+            continue
+        line = raw.decode("utf-8", "replace")
         if not line.strip():
             continue
         resp = handle(line)

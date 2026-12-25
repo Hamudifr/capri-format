@@ -1,10 +1,11 @@
-#capri/1 disposition of external review items: taken only if measurable gap
-@1 d ev=verified !grok,authoring,suggest Taken: capri_extras suggest missing src/exp/kind/triggers, proposals only, planted-case tests 4/4
-@2 d ev=verified !grok,audit Taken: task-start audit gate-first expired/failed contradictions abstention, tested
-@3 d ev=verified !grok,skill Taken: examples/skill-rich.capri conditions failure outcomes review version, validates
-@4 d ev=verified !grok,compact Taken: honest compact numbers in README, storage 1.185x bigger, slice 281 vs 16616 chars
-@5 d ev=verified !grok,adoption Taken: 3-step adoption in README
-@6 d ev=verified !grok,regret Taken: regret downgrade evidence down only, never up, tested
-@7 d ev=verified !grok,embeddings,synonyms,explain Rejected duplicate: synonyms/fuzzy/explain in capri_sdk, hashing embeddings in intelligence, already tested
-@8 d ev=verified !grok,multifile,scope,trust,merge Rejected duplicate: scope/trust/supersedes in SDK, include closure and merge driver already exist
-@9 d ev=verified !grok,spec,bloat Rejected: new spec fields, core frozen until real-user v0.2 evidence
+#capri/1
+# disposition of external review items: taken only if measurable gap
+@1 d ev=verified src=example !grok,authoring,suggest Taken: capri_extras suggest missing src/exp/kind/triggers, proposals only, planted-case tests 4/4
+@2 d ev=verified src=example !grok,audit Taken: task-start audit gate-first expired/failed contradictions abstention, tested
+@3 d ev=verified src=example !grok,skill Taken: examples/skill-rich.capri conditions failure outcomes review version, validates
+@4 d ev=verified src=example !grok,compact Taken: honest compact numbers in README, storage 1.185x bigger, slice 281 vs 16616 chars
+@5 d ev=verified src=example !grok,adoption Taken: 3-step adoption in README
+@6 d ev=verified src=example !grok,regret Taken: regret downgrade evidence down only, never up, tested
+@7 d ev=verified src=example !grok,embeddings,synonyms,explain Rejected duplicate: synonyms/fuzzy/explain in capri_sdk, hashing embeddings in intelligence, already tested
+@8 d ev=verified src=example !grok,multifile,scope,trust,merge Rejected duplicate: scope/trust/supersedes in SDK, include closure and merge driver already exist
+@9 d ev=verified src=example !grok,spec,bloat Rejected: new spec fields, core frozen until real-user v0.2 evidence

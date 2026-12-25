@@ -12,13 +12,15 @@ from pathlib import Path
 
 KINDS = set("rgs tpfdq".replace(" ", ""))
 EVIDENCE = {"verified": 1.0, "reported": 0.8, "inferred": 0.6,
-            "unverified": 0.4, "waived": 0.3, "failed": 0.1}
+            "unverified": 0.4, "waived": 0.2, "failed": 0.0}
 TIERS = {"hot": 0, "warm": 1, "cold": 2}
 BUDGET_TIERS = {"tiny": 500, "small": 2000, "medium": 8000, "large": 32000}
 MAX_BYTES, MAX_RECORDS, MAX_INCLUDE_DEPTH = 5_000_000, 100_000, 8
 _SECRET = re.compile(r"(AKIA[0-9A-Z]{16}|-----BEGIN|ghp_[A-Za-z0-9]{20,}|"
                      r"(?i:api[_-]?key|secret|password|token)\s*[:=]\s*\S+)")
-_TOKEN = re.compile(r"[a-z0-9]+")
+_TOKEN = re.compile(r"[^\W_]{2,}", re.UNICODE)
+_STOP = set("the a an and or of to in is are for on with without when what how this that it be as at by from der die das und oder ist im am ein eine mit für von zu den dem des".split())
+_META_LIKE = {"confidence","expires","expiry","evidence","source","trigger","triggers","priority","prio","author","namespace","supersede","authority","status","sensitivity","hash","lang","valid_until","until","token","secret","password","api_key"}
 _FIELDS = {"ev", "exp", "src", "conf", "trust", "scope", "supersedes", "sup", "tier", "cost", "rev", "review"}
 _ALIAS = {"sup": "supersedes", "conf": "trust", "review": "rev"}
 _TIER_ALIAS = {"L1": "hot", "L2": "warm", "L3": "warm", "L4": "cold"}
@@ -32,7 +34,7 @@ def _valid_date(s) -> bool:
 
 
 def _tokens(s: str) -> list[str]:
-    return _TOKEN.findall(s.lower())
+    return [t for t in _TOKEN.findall(s.lower()) if t not in _STOP]
 
 
 @dataclass
@@ -49,6 +51,7 @@ class Record:
     tier: str = "warm"
     cost: int = 0            # est. chars; 0 => len(body)+24 at parse
     triggers: list[str] = field(default_factory=list)
+    rev: str | None = None
     line: int = 0
     source: str = ""
 
@@ -63,11 +66,31 @@ class Record:
         for req in ("id", "kind", "body"):
             if req not in known:
                 raise ValueError(f"record missing {req}")
+        for req in ("id", "kind", "body"):
+            if not isinstance(known[req], str):
+                raise ValueError(f"{req} must be a string")
+        for opt in ("ev", "exp", "src", "scope", "tier", "rev"):
+            if known.get(opt) is not None and not isinstance(known[opt], str):
+                raise ValueError(f"{opt} must be a string or null")
+        for lst in ("supersedes", "triggers"):
+            v = known.get(lst)
+            if isinstance(v, str):
+                known[lst] = [x for x in v.split(",") if x]
+            elif v is not None and not (isinstance(v, list)
+                                        and all(isinstance(x, str) for x in v)):
+                raise ValueError(f"{lst} must be a list of strings")
+        if isinstance(known.get("trust"), bool) or isinstance(known.get("cost"), bool):
+            raise ValueError("trust/cost must be numbers, not bool")
+        if "cost" in known and known["cost"] is not None \
+                and not isinstance(known["cost"], int):
+            raise ValueError("cost must be an integer")
         r = cls(**known)
         if r.trust is None:
             raise ValueError("trust must be a number, not None")
         try:
             r.trust = float(r.trust)
+            if r.trust != r.trust or r.trust in (float("inf"), float("-inf")):
+                raise ValueError("trust must be finite")
         except (TypeError, ValueError):
             raise ValueError(f"trust must be a number, got {r.trust!r}") from None
         # explicit cost=0 is preserved (validate flags it); only a missing
@@ -84,8 +107,16 @@ class Record:
         if self.supersedes: p.append("supersedes=" + ",".join(self.supersedes))
         p.append(f"tier={self.tier}")
         if self.cost: p.append(f"cost={self.cost}")
+        if self.rev: p.append(f"rev={self.rev}")
         if self.triggers: p.append("!" + ",".join(self.triggers))
-        return " ".join(p) + " " + self.body
+        body = " ".join(str(self.body).split())
+        first = body.split(None, 1)[0] if body else ""
+        if first and (re.fullmatch(r"(ev|exp|src|conf|trust|scope|sup|supersedes|rev|review|tier|cost)=\S+", first)
+                      or re.fullmatch(r"![\w\-,]+", first)
+                      or (re.fullmatch(r"[a-z][a-z0-9_]*=\S+", first)
+                          and first.split("=", 1)[0] in _META_LIKE)):
+            body = "\\" + body
+        return " ".join(p) + " " + body
 
 
 def _apply_kv(rec: Record, kv: dict, issues: list, line: int) -> None:
@@ -128,11 +159,18 @@ def parse_text(text: str, source: str = "<text>", defaults: dict | None = None):
                 block.append(lines[i]); i += 1
             i += 1  # skip ===end=== (or EOF)
             verbatim.append("\n".join(block)); continue
-        if s.startswith("#capri/") or s.startswith("#defaults"):
-            # header defaults: #capri/1 ev=reported scope=repo tier=warm trust=0.7
+        if s.startswith("#capri/") and not re.match(r"#capri/1(?=\s|$)", s):
+            issues.append(_issue("error", "version",
+                                 f"unsupported format version {s.split()[0]}", line=ln))
+            continue
+        if re.match(r"#capri/1(?=\s|$)", s) or s.startswith("#defaults"):
+            # header defaults merge; eol/sha are core compact-form fields,
+            # not record defaults
             for tok in s.split()[1:]:
                 if "=" in tok:
-                    k, v = tok.split("=", 1); defaults[k] = v
+                    k, v = tok.split("=", 1)
+                    if k not in ("eol", "sha"):
+                        defaults[k] = v
             continue
         if s.startswith("#include"):
             parts = s.split(None, 1)
@@ -149,12 +187,22 @@ def parse_text(text: str, source: str = "<text>", defaults: dict | None = None):
         rec = Record(id=toks[0][1:], kind=toks[1], body="", line=ln, source=source)
         _apply_kv(rec, defaults, issues, ln)
         j = 2
-        while j < len(toks) and (re.fullmatch(r"[a-z][a-z0-9_]*=\S+", toks[j])
-                                 or toks[j].startswith("!")):
-            if toks[j].startswith("!"):
-                rec.triggers = [x for x in toks[j][1:].split(",") if x]
+        while j < len(toks):
+            tok = toks[j]
+            if tok.startswith("\\") and re.fullmatch(
+                    r"(ev|exp|src|conf|trust|scope|sup|supersedes|rev|review|tier|cost)=\S+|![\w\-,]+",
+                    tok[1:]):
+                toks[j] = tok[1:]; break  # escaped body token
+            if tok == "!-" or re.fullmatch(r"![\w\-äöüß,]+", tok):
+                rec.triggers = [] if tok == "!-" else [x for x in tok[1:].split(",") if x]
+            elif re.fullmatch(r"[a-z][a-z0-9_]*=\S+", tok):
+                k, v = tok.split("=", 1)
+                if k in _FIELDS or k in _META_LIKE:
+                    _apply_kv(rec, {k: v}, issues, ln)
+                else:
+                    break  # timeout=30 is body, as in core
             else:
-                k, v = toks[j].split("=", 1); _apply_kv(rec, {k: v}, issues, ln)
+                break
             j += 1
         rec.body = " ".join(toks[j:])
         if not rec.cost:
@@ -162,6 +210,13 @@ def parse_text(text: str, source: str = "<text>", defaults: dict | None = None):
         records.append(rec)
         if len(records) > MAX_RECORDS:
             issues.append(_issue("error", "limit", "too many records", line=ln)); break
+    if verbatim:  # compact ^<n> refs resolve against the first block
+        vlines = verbatim[0].split("\n")
+        for rec in records:
+            m = re.fullmatch(r"\^(\d+)", rec.body)
+            if m and int(m.group(1)) < len(vlines):
+                rec.body = vlines[int(m.group(1))].strip().lstrip("-* ").strip()
+                rec.cost = len(rec.body) + 24
     return records, verbatim, issues, includes
 
 
@@ -185,7 +240,7 @@ def validate_records(records: list[Record], today: date | None = None) -> list[d
         if r.id in seen:
             issues.append(_issue("error", "dup-id", f"duplicate id {r.id}", r.id, r.line))
         seen[r.id] = r
-        if not r.id or not re.fullmatch(r"[\w.:-]+", r.id):
+        if not r.id or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", r.id):
             issues.append(_issue("error", "id", "bad id", r.id, r.line))
         if r.kind not in KINDS:
             issues.append(_issue("error", "kind", f"unknown kind {r.kind}", r.id, r.line))
@@ -199,7 +254,7 @@ def validate_records(records: list[Record], today: date | None = None) -> list[d
             issues.append(_issue("error", "cost", "cost must be > 0", r.id, r.line))
         if not r.body.strip():
             issues.append(_issue("error", "body", "empty body", r.id, r.line))
-        if not re.fullmatch(r"[\w.:/-]+", r.scope or ""):
+        if not re.fullmatch(r"[\w.:/*-]+", r.scope or ""):
             issues.append(_issue("error", "scope", f"bad scope {r.scope!r}", r.id, r.line))
         if r.exp:
             try:
@@ -207,6 +262,8 @@ def validate_records(records: list[Record], today: date | None = None) -> list[d
                     issues.append(_issue("warn", "expired", f"expired {r.exp}", r.id, r.line))
             except ValueError:
                 issues.append(_issue("error", "exp", f"bad exp {r.exp!r}", r.id, r.line))
+        if r.rev and not _valid_date(r.rev):
+            issues.append(_issue("error", "rev", f"bad rev {r.rev!r}", r.id, r.line))
         if r.ev == "verified" and not r.src:
             issues.append(_issue("warn", "src", "verified without src", r.id, r.line))
         if _SECRET.search(r.body):
@@ -233,6 +290,46 @@ def validate_records(records: list[Record], today: date | None = None) -> list[d
         if state.get(n, 0) == 0:
             visit(n, [])
     return issues
+
+
+def _authorized_superseded(records, today, scope=None):
+    """Mirror core: verified/reported only, evidence >= target, gate/rule
+    only by same kind, unexpired superseder, scope-applicable, cycle-safe."""
+    by = {r.id: r for r in records}
+    graph = {r.id: [t for t in r.supersedes if t in by and t != r.id]
+             for r in records}
+    cyclic = set()
+    for start in graph:
+        seen, stack = set(), list(graph[start])
+        while stack:
+            cur = stack.pop()
+            if cur == start:
+                cyclic.add(start); break
+            if cur not in seen:
+                seen.add(cur); stack.extend(graph.get(cur, []))
+    out = set()
+    for r in records:
+        if r.ev not in ("verified", "reported"):
+            continue
+        if r.exp and (not _valid_date(r.exp)
+                      or date.fromisoformat(r.exp) < today):
+            continue
+        for t in r.supersedes:
+            tgt = by.get(t)
+            if tgt is None or t == r.id:
+                continue
+            if r.id in cyclic and t in cyclic:
+                continue
+            if EVIDENCE[r.ev] < EVIDENCE.get(tgt.ev, 0.4):
+                continue
+            if tgt.kind in ("g", "r") and r.kind != tgt.kind:
+                continue
+            if r.scope != "global" and tgt.scope not in ("global", r.scope):
+                continue
+            if r.scope != "global" and tgt.scope == "global" and scope != r.scope:
+                continue
+            out.add(t)
+    return out
 
 
 class Capri:
@@ -330,6 +427,10 @@ class Capri:
                 raise ValueError(f"budget_tier must be one of {sorted(BUDGET_TIERS)}")
             budget = BUDGET_TIERS[budget_tier]
         today = today or date.today()
+        if k <= 0 or (budget is not None and budget < 0):
+            return []
+        if max_tier not in TIERS:
+            raise ValueError(f"max_tier must be one of {sorted(TIERS)}")
         q = _tokens(query)
         if not q:
             return []
@@ -348,7 +449,8 @@ class Capri:
             if scope and not (r.scope == scope or r.scope.startswith(scope.rstrip("/") + "/")
                               or r.scope == "global"):
                 continue
-            if not include_superseded and r.id in self.superseded_by:
+            if not include_superseded and r.id in _authorized_superseded(
+                    self.records, today, scope):
                 continue
             if r.ev == "failed":
                 continue

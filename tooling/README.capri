@@ -2,7 +2,7 @@
 ===verbatim===
 # Lane 4 — eval / tooling for `.capri`
 
-Stdlib-only Python. Nothing here edits outside `lane4/`.
+Stdlib-only Python. Nothing here edits outside `tooling/`.
 
 ## CLI (`./capri` wrapper → `capri.py`)
 
@@ -71,7 +71,7 @@ parser false positives (`source=` provenance, `#capri-verbatim`).
 - `.pre-commit-hooks.yaml` + `examples/.pre-commit-config.yaml`.
 - `ci/capri-lane4.yml` — GitHub Actions workflow. **Blocker:** it only runs
   once copied to `<repo>/.github/workflows/` and pushed; lane rule (no edits
-  outside lane4) and the GitHub stop pending maintainer approval mean no push was
+  outside tooling/) and the GitHub stop pending maintainer approval mean no push was
   attempted. CI is therefore *unverified*, not green.
 
 ## Tests

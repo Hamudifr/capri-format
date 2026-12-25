@@ -117,10 +117,10 @@ record and it explains itself. The same file ships as
 
 <h2>📏 Measured, with denominators</h2>
 <p>
-<span class="stat"><b>37/40</b>recall@3, real queries</span>
-<span class="stat"><b>24/28</b>hard paraphrase/typo recall</span>
-<span class="stat"><b>−83%</b>retrieval chars vs whole file</span>
-<span class="stat"><b>~18×</b>faster lookup</span>
+<span class="stat"><b>37/40</b>recall, 40-query set (20 files)</span>
+<span class="stat"><b>26/28</b>hard paraphrase/typo recall</span>
+<span class="stat"><b>~410</b>avg chars per retrieval hit</span>
+<span class="stat"><b>0.26ms</b>query time, same set</span>
 </p>
 <p class="mut">Honest limits: author-labelled benchmarks are an upper bound;
 live usefulness is proven by changed outcomes in real use, or the format
@@ -169,7 +169,7 @@ function render(caughtIds){
 }
 function ask(q){
  const words=q.toLowerCase().split(/[^a-z]+/).filter(Boolean);
- const hits=RECORDS.filter(r=>words.includes("everything")||r.trig.some(t=>words.includes(t))||words.some(w=>r.body.toLowerCase().includes(w))).map(r=>r.id);
+ const hits=RECORDS.filter(r=>year<=r.exp&&(words.includes("everything")||r.trig.some(t=>words.includes(t))||words.some(w=>r.body.toLowerCase().includes(w)))).map(r=>r.id);
  render(hits.length?hits:[]);
  if(!hits.length)caughtEl.textContent="no record surfaced — honest empty slice, nothing invented";
 }
@@ -178,6 +178,7 @@ document.querySelectorAll(".chip").forEach(c=>c.addEventListener("click",()=>{
  document.getElementById("q").value=c.dataset.q;ask(c.dataset.q);}));
 document.getElementById("time").addEventListener("input",e=>{
  year=parseFloat(e.target.value);yearEl.textContent=year.toFixed(2).replace(/\.?0+$/,"");render(null);
+});
 /* interactive SVG anatomy explorer */
 const PARTS=[
  ["@1 — stable id","cite it anywhere; records are addressable, not buried in prose"],
@@ -203,11 +204,23 @@ ex.addEventListener("pointerleave",()=>{ex.classList.remove("dim");
  et.textContent="hover a part ↑";eb.textContent="seven parts, each one earns its place";});
 let auto=0;const autoTimer=setInterval(()=>{showPart(auto++%7);},1600);
 ex.addEventListener("pointerenter",()=>clearInterval(autoTimer),{once:true});
-});
+let planted=false;
 document.getElementById("plant").addEventListener("click",()=>{
- const v=document.getElementById("verdict");
+ const v=document.getElementById("verdict"),pre=document.getElementById("anatomy-pre");
+ planted=!planted;
+ pre.textContent=planted
+  ? "@1 g ev=banana exp=2027-01-23 !email,send,approval Never send without approval"
+  : "@1 g ev=verified exp=2027-01-23 src=rules !email,send,approval Never send without approval";
+ // tiny in-page check of the shown record (the real validator is capri_sdk.py)
+ const ev=(pre.textContent.match(/ev=(\S+)/)||[])[1];
+ const errors=[];
+ if(!["verified","reported","inferred","unverified","waived","failed"].includes(ev))
+   errors.push("unknown evidence label ev="+ev);
+ if(ev==="verified"&&!/src=\S+/.test(pre.textContent)) errors.push("verified without src");
  v.classList.remove("glitch");void v.offsetWidth;v.classList.add("glitch");
- v.innerHTML="validator: <b>BLOCK</b> — record @9 has ev=banana (unknown evidence label), missing src. Nothing shipped.";
+ v.innerHTML=errors.length
+  ? "validator: <b>BLOCK</b> — "+errors.join("; ")+". Nothing shipped. (click again to repair)"
+  : "validator: <b>OK</b> — record @1 valid again.";
 });
 render(null);
 /* shard reef */

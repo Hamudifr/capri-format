@@ -58,9 +58,10 @@ t("conformance aliases unknown", () => {
   const { records } = parse("@old f old body\n@2 f supersedes=old conf=0.85 tier=L1 !email New\n@3 f sup=old trust=0.6 tier=L4 !email Alias\n");
   assert.deepEqual(records[2].supersedes, ["old"]); assert.equal(records[2].trust, 0.6);
   assert.equal(records[1].tier, "hot"); assert.equal(records[2].tier, "cold");
-  const bad = parse("@1 f bogus=1 body here\n");
+  const bad = parse("@1 f confidence=0.9 body here\n");
+  assert.ok(parse("@1 f bogus=1 body here\n").records[0].body.includes("bogus=1"));
   assert.ok(bad.issues.some((i) => i.code === "unknown-field" && i.level === "error"));
-  assert.ok(!bad.records[0].body.includes("bogus=1"));
+  assert.ok(!bad.records[0].body.includes("confidence"));
 });
 t("ranking parity failed invalid-exp empty", () => {
   const { records } = parse("@1 f ev=failed !email Email failed claim\n@2 f exp=bogus !email Email bad expiry\n@3 g ev=verified !email Email gate\n@4 f ev=verified !email Email fact fact fact\n");

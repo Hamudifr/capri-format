@@ -69,8 +69,8 @@ records ≤ 100k; secret-like bodies flagged redacted in validation.
 
 | SDK | Command | Status on this box (2026-12-24) |
 |---|---|---|
-| Python | `python3 -m unittest test_runtime` | ✅ 12/12 pass |
-| TypeScript | `node test.ts` (Node 24 type-stripping) + `bun build` | ✅ 6/6 pass; `tsc` typecheck unverified (no tsc installed, no network install) |
+| Python | `python3 -m unittest test_runtime` | ✅ 17/17 pass |
+| TypeScript | `node test.ts` (Node 24 type-stripping) + `bun build` | ✅ 8/8 pass; `tsc` typecheck unverified (no tsc installed, no network install) |
 | Go | `go test ./...` | ⚠️ **blocked: no Go toolchain** (`go: command not found`, none in /usr/local, /opt, ~/.cargo) — 5 tests declared, compile unverified |
 | Rust | `cargo test` | ⚠️ **blocked: no rustc/cargo** — 5 tests declared, compile unverified |
 

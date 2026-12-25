@@ -8,12 +8,17 @@ TIME_SENSITIVE = {"t", "d", "f"}  # state, decision, world fact
 TEMPORAL = re.compile(r"\b(current|currently|now|today|latest|temporary|until|deadline|version|price|status)\b", re.I)
 RULEISH = re.compile(r"\b(never|must|always|only|approval|required)\b", re.I)
 DOWN = {"verified": "reported", "reported": "inferred", "inferred": "unverified",
-        "unverified": "failed", "waived": "unverified", "failed": "failed"}
+        "unverified": "waived", "waived": "failed", "failed": "failed"}
+
+def _as_date(today):
+    if today is None: return date.today()
+    if isinstance(today,date): return today
+    return date.fromisoformat(str(today))  # raises on garbage, never guesses
 
 def suggest(text, today=None):
     """Lint + suggest: missing src=/exp=, kind/expiry candidates.
     Returns proposals only; evidence is never raised."""
-    today = today or date.today()
+    today = _as_date(today)
     out = []
     for r in c.parse(text):
         if r.get("ev") == "verified" and not r.get("src"):
@@ -33,22 +38,31 @@ def suggest(text, today=None):
 def audit(text, task, today=None, top=5):
     """Task-start audit: gate-first slice, expired/failed report,
     contradiction candidates, explicit abstention. Read-only."""
-    today = today or date.today().isoformat()
+    today_d = _as_date(today); today = today_d.isoformat()
     recs = c.parse(text)
-    hits = c.explain(recs, task, top=top, today=today) if "today" in c._rank.__code__.co_varnames else c.explain(recs, task, top=top)
-    expired = [r["id"] for r in recs if r.get("exp") and r["exp"] < today]
+    hits = c.explain(recs, task, top=top, today=today)
+    by_id = {r["id"]: r for r in recs}
+    expired = [r["id"] for r in recs
+               if r.get("exp") and c._valid_date(r["exp"]) and r["exp"] < today]
     failed = [r["id"] for r in recs if r.get("ev") == "failed"]
-    verified = [h for h in hits if h["confidence"] >= 0.5]
+    # "verified" means evidence stage, not a confidence number: an inferred
+    # or waived record with conf=1.0 must not flip the audit status to OK.
+    verified = [h for h in hits
+                if by_id.get(h["id"], {}).get("ev") in ("verified", "reported")]
     return {"task": task, "hits": hits, "expired": expired, "failed": failed,
             "contradictions": c.contradictions(recs),
-            "suggestions": suggest(text),
+            "suggestions": suggest(text, today=today_d),
             "status": "OK" if verified else "NO_VERIFIED_RULES"}
 
 def regret_downgrade(rec, outcome):
     """Evidence moves down on bad outcome, never up. Returns proposal."""
-    if outcome == "success":
-        return {"id": rec["id"], "ev": rec.get("ev", "unverified"), "change": "none"}
+    if outcome not in ("success", "failure", "regret", "wrong"):
+        raise ValueError(f"unknown outcome {outcome!r} (success|failure|regret|wrong)")
     cur = rec.get("ev", "unverified")
+    if cur not in DOWN:
+        raise ValueError(f"unknown evidence {cur!r}")
+    if outcome == "success":
+        return {"id": rec["id"], "ev": cur, "change": "none"}
     return {"id": rec["id"], "ev": DOWN.get(cur, "unverified"),
             "change": f"{cur}->{DOWN.get(cur, 'unverified')} (regret: {outcome})"}
 

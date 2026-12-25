@@ -18,6 +18,7 @@ Design rules that cut across subsystems:
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import hmac
 import json
@@ -52,7 +53,9 @@ _SECRET_PATTERNS: list[tuple[str, re.Pattern, str]] = [
     ("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"), "high"),
     ("bearer_token", re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._\-]{16,}"), "high"),
     ("credential_assignment", re.compile(
-        r"(?i)\b(?:api[_ -]?key|secret|password|passwd|access[_-]?token|auth[_-]?token)\s*[:=]\s*['\"]?[^\s'\"]{8,}"), "high"),
+        r"(?i)\b(?:api[_ -]?key|secret|password|passwd|access[_-]?token|auth[_-]?token)['\"]?\s*[:=]\s*['\"]?[^\s'\",}]{4,}"), "high"),
+    ("token_assignment", re.compile(
+        r"(?i)\btoken['\"]?\s*[:=]\s*['\"]?(?=[^\s'\",}]*[A-Za-z])[^\s'\",}]{8,}"), "high"),
     ("url_credentials", re.compile(r"\b[a-z][a-z0-9+.-]*://[^\s/:@]+:[^\s/@]{4,}@"), "high"),
 ]
 
@@ -98,15 +101,35 @@ def scan_secrets(text: str) -> list[SecretFinding]:
     return sorted(findings, key=lambda f: f.start)
 
 def redact_secrets(text: str) -> str:
-    out, last = [], 0
+    spans = []
     for f in scan_secrets(text):
-        if f.start < last: continue
-        out.append(text[last:f.start]); out.append(f"[REDACTED:{f.kind}]"); last = f.end
+        if spans and f.start < spans[-1][1]:  # overlap: extend, never leak tail
+            spans[-1] = (spans[-1][0], max(spans[-1][1], f.end), spans[-1][2])
+        else:
+            spans.append((f.start, f.end, f.kind))
+    out, last = [], 0
+    for start, end, kind in spans:
+        out.append(text[last:start]); out.append(f"[REDACTED:{kind}]"); last = end
     out.append(text[last:])
     return "".join(out)
 
 def contains_secret(obj: Any) -> list[SecretFinding]:
-    return scan_secrets(obj if isinstance(obj, str) else canonical(obj))
+    # Structured walk: a secret-named KEY with any non-empty string value
+    # is a finding even when the value alone looks innocuous.
+    findings = scan_secrets(obj if isinstance(obj, str) else canonical(obj))
+    def walk(o):
+        if isinstance(o, dict):
+            for k, v in o.items():
+                if isinstance(k, str) and re.search(
+                        r"(?i)api[_ -]?key|secret|password|passwd|access[_-]?token|auth[_-]?token", k) \
+                        and isinstance(v, str) and len(v) >= 4 \
+                        and v.lower() not in ("redacted", "example", "placeholder"):
+                    findings.append(SecretFinding("credential_key", "high", 0, 0, _mask(v)))
+                walk(v)
+        elif isinstance(o, (list, tuple)):
+            for v in o: walk(v)
+    walk(obj)
+    return findings
 
 # ---------------------------------------------------------------- poisoning
 _INJECTION = [
@@ -241,6 +264,7 @@ class Store:
         self.revocation_log: list[dict] = []       # replayable, seq-ordered
         self.leases: dict[str, Lease] = {}
         self._fencing = 0
+        self._fencing_seen: dict[str, int] = {}  # highest token issued per qkey
         self._lamport = 0
         self.journal: list[dict] = []
         self.conflict_queue: list[dict] = []
@@ -319,6 +343,11 @@ class Store:
     # -- leases -----------------------------------------------------------
     def acquire_lease(self, qkey: str, holder: str, ttl: float = 30.0,
                       now: Optional[float] = None) -> Lease:
+        parse_qualified(qkey)
+        if not holder or holder in self.revoked_principals:
+            raise PermissionDenied("lease holder must be a live principal")
+        if not (isinstance(ttl, (int, float)) and ttl == ttl and 0 < ttl <= 86400):
+            raise ValueError("ttl must be in (0, 86400]")
         now = time.time() if now is None else now
         cur = self.leases.get(qkey)
         if cur and cur.expires_at > now and cur.holder != holder:
@@ -326,6 +355,7 @@ class Store:
         self._fencing += 1
         lease = Lease(qkey, holder, self._fencing, now + ttl)
         self.leases[qkey] = lease
+        self._fencing_seen[qkey] = self._fencing
         return lease
 
     def release_lease(self, qkey: str, holder: str, fencing_token: int) -> bool:
@@ -339,6 +369,10 @@ class Store:
                      fencing_token: Optional[int], now: Optional[float]) -> None:
         now = time.time() if now is None else now
         cur = self.leases.get(rec.qualified_key)
+        seen = self._fencing_seen.get(rec.qualified_key, 0)
+        if fencing_token is not None and fencing_token < seen:
+            raise StaleFencingToken(
+                f"token {fencing_token} < highest issued {seen} for {rec.qualified_key}")
         if fencing_token is not None and cur and fencing_token < cur.fencing_token:
             raise StaleFencingToken(
                 f"token {fencing_token} < current {cur.fencing_token} for {rec.qualified_key}")
@@ -352,11 +386,32 @@ class Store:
                       expected_version: Optional[int] = None) -> PoisonVerdict:
         if rec.kind not in ("observation", "assertion", "instruction"):
             raise ValueError(f"bad kind {rec.kind!r}")
+        if rec.visibility not in ("private", "namespace", "public"):
+            raise ValueError(f"bad visibility {rec.visibility!r}")
+        if not rec.id or not isinstance(rec.id, str) or not principal:
+            raise ValueError("record id and principal must be non-empty strings")
+        for num, name in ((rec.trust, "trust"), (rec.importance, "importance")):
+            if not (isinstance(num, (int, float)) and not isinstance(num, bool)
+                    and num == num and 0.0 <= num <= 1.0):
+                raise ValueError(f"{name} must be a finite number in 0..1")
+        if rec.expires_at is not None and not (
+                isinstance(rec.expires_at, (int, float))
+                and rec.expires_at == rec.expires_at):
+            raise ValueError("expires_at must be finite or None")
         parse_qualified(rec.qualified_key)
+        existing0 = self.records.get(rec.id)
+        if existing0 is not None:
+            # Overwrite: rights are checked against the EXISTING record,
+            # not the attacker-supplied replacement (author spoofing).
+            if existing0.revoked or existing0.tombstone:
+                raise PermissionDenied(f"{rec.id} is revoked/tombstoned; no resurrection")
+            if not self.can_write(existing0, principal, now):
+                raise PermissionDenied(f"{principal} cannot overwrite {rec.id}")
         if not self.can_write(rec, principal, now):
             raise PermissionDenied(f"{principal} cannot write {rec.qualified_key}")
         self._check_lease(rec, principal, fencing_token, now)
-        findings = contains_secret(rec.value)
+        findings = contains_secret(rec.value) + contains_secret(
+            {"key": rec.key, "provenance": list(rec.provenance)})
         if findings:
             raise SecretDetected(
                 f"secret in {rec.qualified_key}: {[f.kind for f in findings]}")
@@ -403,7 +458,7 @@ class Store:
             now: Optional[float] = None,
             expected_version: Optional[int] = None) -> Record:
         verdict = self._validate_put(rec, principal, fencing_token, now, expected_version)
-        stored = replace(rec)
+        stored = copy.deepcopy(rec)
         stored.quarantined = rec.quarantined or verdict.action == "quarantine"
         stored.lamport = self.tick()
         existing = self.records.get(rec.id)
@@ -431,7 +486,7 @@ class Store:
         if not self.can_read(rec, principal, now):
             return None  # indistinguishable from absent: no existence leak
         rec.access_count += 1
-        return rec
+        return copy.deepcopy(rec)  # callers cannot mutate store state
 
     def search(self, query: str, principal: str, *, namespace: Optional[str] = None,
                kind: Optional[str] = None, limit: int = 20,
@@ -463,10 +518,12 @@ class Store:
             if q in hay:
                 visible.append(rec)
         visible.sort(key=lambda r: (-min(r.trust, 0.9 if self.is_admin(r.author) else 0.6), -r.lamport, r.id))
+        if limit is None or limit <= 0:
+            return {"results": [], "total": len(visible)}
         page = visible[:limit]
         for rec in page:
             rec.access_count += 1
-        return {"results": page, "total": len(visible)}
+        return {"results": [copy.deepcopy(r) for r in page], "total": len(visible)}
 
     # -- revocation propagation ---------------------------------------------
     def _descendants(self, root_ids: set[str]) -> set[str]:
@@ -502,9 +559,13 @@ class Store:
         return self._apply_revocation(self._descendants(roots), reason or f"source:{author}", by)
 
     def revoke_principal(self, principal: str, *, by: Optional[str] = None) -> dict:
+        # (last-admin guard below, after docstring)
         """Cut access: grants, leases, future reads/writes. Records stay
         (attribution/history) unless revoke_source is also called."""
         self._require_admin(by)
+        live_admins = {a for a in self.admins if a not in self.revoked_principals}
+        if principal in live_admins and len(live_admins) <= 1:
+            raise PermissionDenied("cannot revoke the last admin")
         self.revoked_principals.add(principal)
         grants_removed = len(self.grants.pop(principal, []))
         leases_removed = [k for k, l in self.leases.items() if l.holder == principal]
@@ -524,6 +585,11 @@ class Store:
         by non-admins / revoked admins are errors, never false success,
         and one bad entry never aborts the rest of the replay."""
         applied, errors = [], []
+        entries = list(entries)
+        seqs = [e.get("seq") for e in entries if isinstance(e, dict)]
+        if len(seqs) != len(set(seqs)):
+            errors.append({"entry": None, "error": "duplicate seq in revocation log"})
+            return {"applied": [], "errors": errors}
         for e in sorted(entries, key=lambda x: x.get("seq", 0) if isinstance(x, dict) else 0):
             try:
                 if not isinstance(e, dict):
@@ -591,17 +657,26 @@ class Transaction:
                 rec = self.store.records.get(rid)
                 if rec and not self.store.can_write(rec, self.principal, now):
                     raise PermissionDenied(f"{self.principal} cannot delete {rid}")
-        except Lane3Error as exc:
+        except Exception as exc:
             self.state = "aborted"
             raise TransactionAborted(str(exc)) from exc
-        # Phase 2: apply all (validation already passed; put re-validates
-        # cheaply and cannot fail on the same inputs).
-        applied = [self.store.put(rec, self.principal, now=now, expected_version=ev)
-                   for rec, ev in self.staged]
-        for rid in self.deletes:
-            rec = self.store.records.get(rid)
-            if rec:
-                rec.tombstone = True
+        # Phase 2: apply all under a snapshot; any failure restores the
+        # store exactly (records, journal, clocks) — truly atomic.
+        snapshot = (copy.deepcopy(self.store.records),
+                    copy.deepcopy(self.store.journal),
+                    self.store._lamport, self.store._fencing)
+        try:
+            applied = [self.store.put(rec, self.principal, now=now, expected_version=ev)
+                       for rec, ev in self.staged]
+            for rid in self.deletes:
+                rec = self.store.records.get(rid)
+                if rec:
+                    rec.tombstone = True
+        except Exception as exc:
+            (self.store.records, self.store.journal,
+             self.store._lamport, self.store._fencing) = snapshot
+            self.state = "aborted"
+            raise TransactionAborted(str(exc)) from exc
         self.store.journal.append({"op": "txn_commit", "by": self.principal,
                                     "puts": ids, "deletes": list(self.deletes)})
         self.state = "committed"
@@ -641,28 +716,47 @@ def _claims_conflict(a: Claim, b: Claim) -> Optional[str]:
         return "value_conflict"
     return None
 
-def _effective_weights(claims: list[Claim]) -> dict[Any, float]:
+def _effective_weights(claims: list[Claim], now: Optional[float] = None) -> dict[Any, float]:
     """Trust weight per distinct object, capped per author and per
     namespace so a sybil flood cannot outvote an established source."""
     per_author: dict[tuple, float] = {}
+    negated: dict[Any, float] = {}
     for c in claims:
+        if now is not None and not (c.valid_from <= now < c.valid_to):
+            continue  # expired / not-yet-valid claims carry no weight
+        trust = c.trust if isinstance(c.trust, (int, float)) and c.trust == c.trust else 0.0
+        trust = max(0.0, min(1.0, trust))
+        obj = c.obj if not isinstance(c.obj, (dict, list)) else canonical(c.obj)
         if not c.polarity:
+            negated[obj] = max(negated.get(obj, 0.0), trust)
             continue
-        k = (c.obj if not isinstance(c.obj, (dict, list)) else canonical(c.obj), c.author)
-        per_author[k] = max(per_author.get(k, 0.0), c.trust)  # repeats add nothing
+        k = (obj, c.author)
+        per_author[k] = max(per_author.get(k, 0.0), trust)  # repeats add nothing
     # Per (object, namespace): strongest author counts in full, extra
     # authors in the same namespace add only a small corroboration bonus,
     # capped at 1.0. Independent namespaces each contribute, so real
     # cross-agent corroboration beats a same-namespace sybil flood.
-    author_ns = {c.author: c.namespace for c in claims}
+    # Per (object, namespace): strongest author full, extra authors in
+    # the same namespace a small bonus. Across namespaces corroboration
+    # counts but with diminishing returns (30% of each extra namespace,
+    # capped), so minting sybil namespaces cannot linearly outvote an
+    # established source, while real cross-agent agreement still wins.
+    author_ns = {}
+    for c in claims:
+        author_ns.setdefault(c.author, c.namespace)
     by_obj_ns: dict[tuple, list[float]] = {}
     for (obj, author), w in per_author.items():
         by_obj_ns.setdefault((obj, author_ns.get(author, "default")), []).append(w)
-    weights: dict[Any, float] = {}
+    per_obj: dict[Any, list[float]] = {}
     for (obj, _ns), ws in by_obj_ns.items():
-        contribution = min(1.0, max(ws) + 0.05 * (len(ws) - 1))
-        weights[obj] = weights.get(obj, 0.0) + contribution
-    return weights
+        per_obj.setdefault(obj, []).append(min(1.0, max(ws) + 0.05 * (len(ws) - 1)))
+    weights: dict[Any, float] = {}
+    for obj, contribs in per_obj.items():
+        contribs.sort(reverse=True)
+        weights[obj] = contribs[0] + min(0.3, 0.3 * sum(contribs[1:]))
+        if obj in negated:  # a negated claim actively discounts its object
+            weights[obj] = max(0.0, weights[obj] - negated[obj])
+    return {k: v for k, v in weights.items() if v > 0}
 
 def detect_contradictions(claims: list[Claim]) -> list[dict]:
     out = []
@@ -676,11 +770,11 @@ def detect_contradictions(claims: list[Claim]) -> list[dict]:
                             "b": (b.author, b.obj, b.trust)})
     return out
 
-def resolve_contradiction(claims: list[Claim]) -> dict:
+def resolve_contradiction(claims: list[Claim], now: Optional[float] = None) -> dict:
     """Resolve one subject/predicate group. Adversarial = a low-weight
     challenger against a well-established value; close calls need review
     instead of a silent coin flip."""
-    weights = _effective_weights(claims)
+    weights = _effective_weights(claims, now=now)
     if not weights:
         return {"winner": None, "confidence": 0.0, "needs_review": True,
                 "adversarial": False, "weights": {}}
@@ -758,6 +852,8 @@ class AgentRegistry:
 def verify_quorum(registry: AgentRegistry, record: Record,
                   attestations: list[dict], k: int) -> dict:
     """k distinct non-author agents must attest to the exact content."""
+    if isinstance(k, bool) or not isinstance(k, int) or k < 1:
+        raise ValueError("quorum k must be an integer >= 1")
     valid, seen = [], set()
     for att in attestations:
         agent = att.get("agent")
@@ -772,9 +868,13 @@ def promote_observation(store: Store, registry: AgentRegistry, record_id: str,
                         attestations: list[dict], k: int = 2) -> Record:
     """Observation -> assertion only via quorum (observation separation).
     The promoted assertion keeps provenance pointing at the observation."""
+    if isinstance(k, bool) or not isinstance(k, int) or k < 1:
+        raise ValueError("quorum k must be an integer >= 1")
     obs = store.records.get(record_id)
     if obs is None or obs.kind != "observation":
         raise ValueError(f"{record_id} is not an observation")
+    if obs.quarantined or obs.revoked or obs.tombstone:
+        raise PermissionDenied("quarantined/revoked observation cannot be promoted")
     verdict = verify_quorum(registry, obs, attestations, k)
     if not verdict["ok"]:
         raise PermissionDenied(
@@ -835,9 +935,19 @@ def import_federated(store: Store, remote: Record, *, into_namespace: str,
     if not (store.is_admin(principal) or into_namespace == principal
             or store._has_grant(principal, into_namespace, "write", now)):
         raise PermissionDenied(f"{principal} cannot import into {into_namespace}")
+    local = replace(local, trust=min(local.trust, 0.5))  # unattested trust cap
     existing = next((r for r in store.records.values()
                      if r.qualified_key == local.qualified_key and not r.tombstone), None)
-    if existing is not None and existing.id != local.id:
+    if existing is not None and existing.id == local.id \
+            and existing.content_hash() != local.content_hash():
+        verdict = arbitrate_conflict(existing, local, policy, store)
+        if verdict["winner"] is None:
+            return {"status": "queued", **{k: v for k, v in verdict.items() if k != "winner"}}
+        if verdict["winner"] is existing:
+            return {"status": "kept_local", "winner_id": existing.id}
+        existing.tombstone = True
+        local = replace(local, id=local.id + ":fed")
+    elif existing is not None and existing.id != local.id:
         verdict = arbitrate_conflict(existing, local, policy, store)
         if verdict["winner"] is None:
             return {"status": "queued", **{k: v for k, v in verdict.items() if k != "winner"}}
@@ -849,7 +959,16 @@ def import_federated(store: Store, remote: Record, *, into_namespace: str,
             "attribution": (stored.origin_author, stored.origin_namespace)}
 
 # ---------------------------------------------------------------- CRDT-ish sync
+def _check_vv(vv: dict) -> dict:
+    out = {}
+    for k, v in (vv or {}).items():
+        if isinstance(v, bool) or not isinstance(v, int) or v < 0:
+            raise ValueError(f"bad version vector entry {k!r}: {v!r}")
+        out[k] = v
+    return out
+
 def vv_merge(a: dict, b: dict) -> dict:
+    a, b = _check_vv(a), _check_vv(b)
     return {k: max(a.get(k, 0), b.get(k, 0)) for k in set(a) | set(b)}
 
 def vv_dominates(a: dict, b: dict) -> bool:
@@ -866,13 +985,17 @@ class LWWRegister:
     author: str = ""
 
     def set(self, value: Any, lamport: int, author: str) -> "LWWRegister":
-        if (lamport, author) > (self.lamport, self.author):
+        # Deterministic tiebreak on canonical value: merge order cannot
+        # change the outcome even for same (lamport, author).
+        if (lamport, author, canonical(value)) > \
+                (self.lamport, self.author, canonical(self.value)):
             self.value, self.lamport, self.author = value, lamport, author
         return self
 
     def merge(self, other: "LWWRegister") -> "LWWRegister":
-        winner = self if (self.lamport, self.author) >= (other.lamport, other.author) else other
-        return LWWRegister(winner.value, winner.lamport, winner.author)
+        key = lambda r: (r.lamport, r.author, canonical(r.value))
+        winner = self if key(self) >= key(other) else other
+        return LWWRegister(copy.deepcopy(winner.value), winner.lamport, winner.author)
 
 class ORSet:
     """Observed-remove set: a concurrent add beats a remove of older dots."""
@@ -899,7 +1022,11 @@ class ORSet:
 
 class GCounter:
     def __init__(self, counts: Optional[dict] = None):
-        self.counts = dict(counts or {})
+        self.counts = {}
+        for agent, n in (counts or {}).items():
+            if isinstance(n, bool) or not isinstance(n, int) or n < 0:
+                raise ValueError("G-counter counts must be non-negative ints")
+            self.counts[agent] = n
 
     def increment(self, agent: str, by: int = 1) -> None:
         if by < 0: raise ValueError("G-counter only grows")
@@ -939,6 +1066,17 @@ def apply_delta(store: Store, delta: list[Record], *, principal: str,
         if findings:
             raise SecretDetected(
                 f"delta record {remote.id} carries secret: {[f.kind for f in findings]}")
+        if remote.kind not in ("observation", "assertion", "instruction") \
+                or remote.visibility not in ("private", "namespace", "public") \
+                or not remote.id or not remote.author:
+            raise ValueError(f"delta record {remote.id!r} has invalid fields")
+        _check_vv(remote.vv)
+        if not (isinstance(remote.trust, (int, float))
+                and remote.trust == remote.trust and 0.0 <= remote.trust <= 1.0):
+            raise ValueError(f"delta record {remote.id} has invalid trust")
+        lease = store.leases.get(remote.qualified_key)
+        if lease and lease.expires_at > time.time() and lease.holder != principal:
+            raise LeaseHeld(f"{remote.qualified_key} leased by {lease.holder}")
         text = remote.value if isinstance(remote.value, str) else canonical(remote.value)
         verdict = score_poisoning(
             text, source_trust=store.effective_trust(remote, principal))
@@ -960,7 +1098,7 @@ def apply_delta(store: Store, delta: list[Record], *, principal: str,
                 if verdict["winner"] is by_key:
                     skipped.append(remote.id); continue
                 by_key.tombstone = True
-            store.records[remote.id] = replace(remote)
+            store.records[remote.id] = copy.deepcopy(remote)
             applied.append(remote.id)
             continue
         if vv_dominates(existing.vv, remote.vv) and existing.content_hash() == remote.content_hash():
@@ -1077,6 +1215,29 @@ def import_package(pkg: dict, *, local_version: str = LOCAL_SCHEMA,
     attested = signed and bool(verify_key)
     if manifest.get("record_count", len(payload)) != len(payload):
         raise IncompatiblePackage("record_count mismatch")
+    if manifest.get("tombstone_count", len(tombstones)) != len(tombstones):
+        raise IncompatiblePackage("tombstone_count mismatch")
+    if require_signature and not verify_key:
+        raise IncompatiblePackage(
+            "require_signature needs verify_key (any signature would pass)")
+    seen_ids, seen_qkeys = set(), set()
+    for item in payload:
+        if not isinstance(item, dict) or not all(
+                isinstance(item.get(f), str) and item.get(f)
+                for f in ("id", "namespace", "key", "author")):
+            raise IncompatiblePackage("package record missing id/namespace/key/author")
+        if item.get("kind", "assertion") not in ("observation", "assertion", "instruction"):
+            raise IncompatiblePackage(f"bad kind in package record {item['id']}")
+        if item.get("visibility", "private") not in ("private", "namespace", "public"):
+            raise IncompatiblePackage(f"bad visibility in package record {item['id']}")
+        trust = item.get("trust", 0.5)
+        if not (isinstance(trust, (int, float)) and not isinstance(trust, bool)
+                and trust == trust and 0.0 <= trust <= 1.0):
+            raise IncompatiblePackage(f"bad trust in package record {item['id']}")
+        qkey = f"{into_namespace or item['namespace']}:{item['key']}"
+        if item["id"] in seen_ids or qkey in seen_qkeys:
+            raise IncompatiblePackage(f"duplicate id/qkey in package: {item['id']}")
+        seen_ids.add(item["id"]); seen_qkeys.add(qkey)
     missing_caps = set(manifest.get("capabilities", [])) - set(supported_capabilities)
     if missing_caps:
         raise IncompatiblePackage(f"unsupported capabilities: {sorted(missing_caps)}")
@@ -1101,6 +1262,12 @@ def import_package(pkg: dict, *, local_version: str = LOCAL_SCHEMA,
             origin_author=clean.get("origin_author") or clean["author"],
             origin_namespace=clean.get("origin_namespace") or clean["namespace"],
             importance=clean.get("importance", 0.5)))
+    for t in tombstones:
+        if not isinstance(t, dict) or not all(
+                isinstance(t.get(f), str) and t.get(f)
+                for f in ("id", "namespace", "key")):
+            raise IncompatiblePackage("package tombstone missing id/namespace/key")
+        _check_vv(t.get("vv", {}))
     dead = [Record(id=t["id"], namespace=into_namespace or t["namespace"],
                    key=t["key"], value=None, author=t.get("author", ""),
                    kind=t.get("kind", "assertion"), tombstone=True,

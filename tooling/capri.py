@@ -52,9 +52,13 @@ def est_tokens(text): return max(1, round(len(text)/4))
 class Record:
     id:int; kind:str; file_idx:int; src_line:int; flags:list; text:str
     path:str=""; line_no:int=0
+    sid:str=""          # original capri/1 id (may be nonnumeric)
+    exp:str=""          # capri/1 expiry, for search filtering
+    @property
+    def uid(self): return self.sid or str(self.id)
     continuations:list=field(default_factory=list)
     @property
-    def key(self): return f"{self.path}@{self.id}"
+    def key(self): return f"{self.path}@{self.uid}"
     @property
     def stale(self):
         low=self.text.lower()
@@ -68,14 +72,20 @@ class Doc:
     other_lines:list=field(default_factory=list); raw:str=""
 
 def _is_capri1(text):
-    if text.startswith("#capri/3") or re.search(r"^F\d+ \S+ \S+$",text,re.M):
-        return False  # legacy index profile markers win
-    if text.startswith("#capri/1"):
+    if re.match(r"#capri/3(\s|$)",text):
+        return False
+    if re.match(r"#capri/1(\s|$)",text):
         return True
-    # Headerless capri/1: record lines "@id <kind> ..." whose third
-    # token is NOT the capri/3 <file-idx>:<src-line> shape.
-    capri1=capri3=0
+    if re.match(r"#capri/",text):
+        return False  # capri/2, capri/10, ... are not capri/1
+    # Headerless: scan outside any verbatim block (its content is source
+    # text, never records) for the capri/3 source table / record shape.
+    capri1=capri3=0; in_verb=False
     for line in text.splitlines():
+        if line.strip()=="===verbatim===": in_verb=True; continue
+        if line.strip()=="===end===": in_verb=False; continue
+        if in_verb: continue
+        if re.match(r"^F\d+ \S+ \S+$",line): return False
         m=re.match(r"^@\S+ ([rgstpfdq]) (\S+)",line)
         if not m: continue
         if re.fullmatch(r"\d+:\d+",m.group(2)): capri3+=1
@@ -102,7 +112,9 @@ def parse(path, text=None):
             if mm: src_line=int(mm.group(1))
             rid=int(r["id"]) if str(r["id"]).isdigit() else n
             flags=[r["ev"]] if r.get("ev") else []
-            doc.records.append(Record(rid,r["kind"],0,src_line,flags,r["body"],path,line_of.get(str(r["id"]),0)))
+            doc.records.append(Record(rid,r["kind"],0,src_line,flags,r["body"],path,
+                                      line_of.get(str(r["id"]),0),
+                                      sid=str(r["id"]),exp=str(r.get("exp",""))))
         return doc
     for i,line in enumerate(text.splitlines(),1):
         if i==1 and line.startswith("#capri/"):
@@ -151,13 +163,13 @@ def collect(paths):
     return files
 
 # ---------------- validation / doctor / review ----------------
-def validate(doc):
+def validate(doc, strict=False):
     """Return list of {level,code,line,message}. level: error|warning."""
     out=[]; add=lambda lv,code,ln,msg: out.append({"level":lv,"code":code,"line":ln,"message":msg,"path":doc.path})
     if doc.version=="1":
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
         import capri_sdk as sdk
-        for e in sdk.validate(doc.raw): add("error","capri1",0,e)
+        for e in sdk.validate(doc.raw, strict=strict): add("error","capri1",0,e)
         return out
     if doc.version=="3":
         add("warning","deprecated-profile",1,"capri/3 deprecated: rename to .capri3 or migrate to capri/1")
@@ -244,21 +256,27 @@ class Index:
             v=(self.idf(t) if use_idf else 1.0)*f*(k1+1)/denom
             parts[t]=round(v,4); s+=v
         return s,parts
-    def search(self,query,k=10,kind=None,include_stale=True,stale_penalty=0.5,**kw):
-        qt=tokens(query); exact=set(re.findall(r"@(\d+)",query))
+    def search(self,query,k=10,kind=None,include_stale=True,stale_penalty=0.5,
+               include_failed=False,include_expired=False,today=None,**kw):
+        if k is None or k<=0: return []
+        import datetime as _dt
+        today=today or _dt.date.today().isoformat()
+        qt=tokens(query); exact=set(re.findall(r"@([A-Za-z0-9_-]+)",query))
         if not qt and not exact: return []
         scored=[]
         for i,r in enumerate(self.records):
             if kind and r.kind!=kind: continue
+            if not include_failed and "failed" in r.flags: continue
+            if not include_expired and r.exp and r.exp<today: continue
             s,parts=self.score(i,qt,**kw)
-            if str(r.id) in exact: s+=10.0; parts["@id"]=10.0
+            if r.uid in exact: s+=10.0; parts["@id"]=10.0
             if s<=0: continue
             if r.stale and not include_stale: continue
             if r.stale and stale_penalty!=1.0: s*=stale_penalty; parts["stale_penalty"]=stale_penalty
             scored.append((s,i,parts))
         scored.sort(key=lambda x:(-x[0],x[1]))
         return [{"score":round(s,4),"record":asdict(self.records[i]),"terms":p,
-                 "attribution":f"{self.records[i].path}@{self.records[i].id} "
+                 "attribution":f"{self.records[i].path}@{self.records[i].uid} "
                                 f"(src {self.records[i].file_idx}:{self.records[i].src_line})"}
                 for s,i,p in scored[:k]]
 
@@ -268,12 +286,13 @@ def load_records(paths):
 
 # ---------------- diff / fmt / prune ----------------
 def diff_docs(a,b):
-    A={r.id:r for r in a.records}; B={r.id:r for r in b.records}
-    return {"added":[asdict(B[i]) for i in sorted(B.keys()-A.keys())],
-            "removed":[asdict(A[i]) for i in sorted(A.keys()-B.keys())],
-            "changed":[{"id":i,"before":A[i].text,"after":B[i].text,
+    A={r.uid:r for r in a.records}; B={r.uid:r for r in b.records}
+    return {"added":[asdict(B[i]) for i in sorted(B.keys()-A.keys(),key=str)],
+            "removed":[asdict(A[i]) for i in sorted(A.keys()-B.keys(),key=str)],
+            "changed":[{"id":(i if A[i].sid and not A[i].sid.isdigit() else int(i)),
+                        "before":A[i].text,"after":B[i].text,
                         "kind":[A[i].kind,B[i].kind]}
-                       for i in sorted(A.keys()&B.keys())
+                       for i in sorted(A.keys()&B.keys(),key=str)
                        if A[i].text!=B[i].text or A[i].kind!=B[i].kind
                        or A[i].flags!=B[i].flags
                        or A[i].continuations!=B[i].continuations],
@@ -342,6 +361,8 @@ def migrate_text(text):
     lines are preserved in a verbatim block. Output validates under
     capri_sdk.validate() (tested in tests/test_lane4.py).
     """
+    if _is_capri1(text):
+        return text if text.endswith("\n") else text + "\n"  # idempotent
     doc = parse("<migrate>", text)
     sources = {s["idx"]: s["name"] for s in doc.sources}
     lines = []
@@ -355,10 +376,16 @@ def migrate_text(text):
             parts.append(f"ev={ev}")
         src_name = sources.get(r.file_idx)
         if src_name:
-            parts.append(f"src={src_name}:{r.src_line}")
+            clean_src = re.sub(r"[^A-Za-z0-9._/-]", "_", src_name)
+            parts.append(f"src={clean_src}:{r.src_line}")
         body = " ".join(str(r.text).split())
-        if body:
-            parts.append(body)
+        if not body:
+            body = "(empty legacy record)"  # never emit an invalid record
+        first = body.split(None, 1)[0]
+        if re.fullmatch(r"(ev|exp|src|conf|trust|scope|sup|supersedes|rev|review|tier|cost)=\S+", first) \
+                or first.startswith("!"):
+            body = "\\" + body
+        parts.append(body)
         lines.append(" ".join(parts))
     out = "\n".join(lines)
     if out:
@@ -366,7 +393,9 @@ def migrate_text(text):
     cont = [ln for r in doc.records for ln in r.continuations] + \
            [ln for _, ln in doc.other_lines if ln.startswith("|")]
     if cont:
-        out += "===verbatim===\n" + "\n".join(cont) + "\n===end===\n"
+        esc = ["\\" + ln if re.match(r"^\\*===end===$", ln.strip()) else ln
+               for ln in cont]
+        out += "===verbatim===\n" + "\n".join(esc) + "\n===end===\n"
     return out
 
 # ---------------- CLI ----------------
@@ -380,6 +409,8 @@ def main(argv=None):
         p=sub.add_parser(name); p.add_argument("query"); p.add_argument("paths",nargs="+")
         p.add_argument("-k",type=int,default=10); p.add_argument("--kind")
         p.add_argument("--no-stale",action="store_true"); p.add_argument("--json",action="store_true")
+        p.add_argument("--include-failed",action="store_true")
+        p.add_argument("--include-expired",action="store_true")
     for name in ("validate","doctor","review"):
         p=sub.add_parser(name); p.add_argument("paths",nargs="+")
         p.add_argument("--json",action="store_true"); p.add_argument("--strict",action="store_true")
@@ -395,7 +426,9 @@ def main(argv=None):
 
     if a.cmd in ("search","explain"):
         _,recs=load_records(a.paths)
-        hits=Index(recs).search(a.query,k=a.k,kind=a.kind,include_stale=not a.no_stale)
+        hits=Index(recs).search(a.query,k=a.k,kind=a.kind,include_stale=not a.no_stale,
+                                include_failed=a.include_failed,
+                                include_expired=a.include_expired)
         if a.json: emit(hits,True)
         else:
             for h in hits:
@@ -405,7 +438,7 @@ def main(argv=None):
             if not hits: print("no hits")
         return 0
     if a.cmd=="validate":
-        issues=[i for f in collect(a.paths) for i in validate(parse(f))]
+        issues=[i for f in collect(a.paths) for i in validate(parse(f),strict=a.strict)]
         if a.json: emit(issues,True)
         else:
             for i in issues: print(f"{i['level']:7} {i['path']}:{i['line']} {i['code']} {i['message']}")
@@ -455,10 +488,12 @@ def main(argv=None):
         if a.cmd=="fmt": new,dropped=fmt_text(text,renumber=a.renumber),[]
         else: new,dropped=prune_text(text,drop_stale=a.drop_stale)
         changed=new!=text
-        if a.json: emit({"path":a.path,"changed":changed,"dropped":dropped},True)
+        if a.write and changed and not a.check:
+            open(a.path,"w",encoding="utf-8").write(new)
+        if a.json: emit({"path":a.path,"changed":changed,"dropped":dropped,
+                         "written":bool(a.write and changed and not a.check)},True)
         elif a.check: print(f"{'needs fmt/prune' if changed else 'clean'}: {a.path} dropped={dropped}")
         elif a.write:
-            if changed: open(a.path,"w",encoding="utf-8").write(new)
             print(f"{'wrote' if changed else 'unchanged'}: {a.path} dropped={dropped}")
         else: sys.stdout.write(new)
         return 1 if (a.check and changed) else 0

@@ -29,6 +29,7 @@ type Record struct {
 	Supersedes []string `json:"supersedes"`
 	Tier       string   `json:"tier"`
 	Cost       int      `json:"cost"`
+	Rev        string   `json:"rev,omitempty"`
 	Triggers   []string `json:"triggers"`
 	Line       int      `json:"line"`
 }
@@ -50,18 +51,37 @@ type Parsed struct {
 
 var (
 	Kinds       = map[string]bool{"r": true, "g": true, "s": true, "t": true, "p": true, "f": true, "d": true, "q": true}
-	Evidence    = map[string]float64{"verified": 1, "reported": 0.8, "inferred": 0.6, "unverified": 0.4, "waived": 0.3, "failed": 0.1}
+	Evidence    = map[string]float64{"verified": 1, "reported": 0.8, "inferred": 0.6, "unverified": 0.4, "waived": 0.2, "failed": 0}
 	Tiers       = map[string]int{"hot": 0, "warm": 1, "cold": 2}
 	BudgetTiers = map[string]int{"tiny": 500, "small": 2000, "medium": 8000, "large": 32000}
 	fields      = map[string]bool{"ev": true, "exp": true, "src": true, "conf": true, "trust": true, "scope": true, "supersedes": true, "sup": true, "tier": true, "cost": true, "rev": true, "review": true}
 	fieldRe     = regexp.MustCompile(`^[a-z][a-z0-9_]*=\S+$`)
 	secretRe    = regexp.MustCompile(`(?i)(AKIA[0-9A-Z]{16}|-----BEGIN|ghp_[A-Za-z0-9]{20,}|(api[_-]?key|secret|password|token)\s*[:=]\s*\S+)`)
-	tokenRe     = regexp.MustCompile(`[a-z0-9]+`)
-	scopeRe     = regexp.MustCompile(`^[\w.:/-]+$`)
+	tokenRe     = regexp.MustCompile(`[\p{L}\p{N}]{2,}`)
+	idRe        = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
+	metaLike    = map[string]bool{"confidence": true, "expires": true, "expiry": true, "evidence": true, "source": true, "trigger": true, "triggers": true, "priority": true, "prio": true, "author": true, "namespace": true, "supersede": true, "authority": true, "status": true, "sensitivity": true, "hash": true, "lang": true, "valid_until": true, "until": true, "token": true, "secret": true, "password": true, "api_key": true}
+	stopwords   = map[string]bool{"the": true, "a": true, "an": true, "and": true, "or": true, "of": true, "to": true, "in": true, "is": true, "are": true, "for": true, "on": true, "with": true, "without": true, "when": true, "what": true, "how": true, "this": true, "that": true, "it": true, "be": true, "as": true, "at": true, "by": true, "from": true, "der": true, "die": true, "das": true, "und": true, "oder": true, "ist": true, "im": true, "am": true, "ein": true, "eine": true, "mit": true, "für": true, "von": true, "zu": true, "den": true, "dem": true, "des": true}
+	scopeRe     = regexp.MustCompile(`^[\w.:/*-]+$`)
 	expRe       = regexp.MustCompile(`^\d{4}-\d{2}-\d{2}$`)
 )
 
-func tokens(s string) []string { return tokenRe.FindAllString(strings.ToLower(s), -1) }
+func tokens(s string) []string {
+	var out []string
+	for _, t := range tokenRe.FindAllString(strings.ToLower(s), -1) {
+		if !stopwords[t] {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+func validDate(s string) bool {
+	if !expRe.MatchString(s) {
+		return false
+	}
+	_, err := time.Parse("2006-01-02", s)
+	return err == nil
+}
 
 func applyKV(r *Record, kv map[string]string, issues *[]Issue, line int) {
 	for k, v := range kv {
@@ -75,7 +95,7 @@ func applyKV(r *Record, kv map[string]string, issues *[]Issue, line int) {
 			if secretRe.MatchString(k + "=" + v) { *issues = append(*issues, Issue{"warn", "secret-like", "field looks secret-like (redacted)", r.ID, line}) }
 		case k == "trust":
 			f, err := strconv.ParseFloat(v, 64)
-			if err != nil {
+			if err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
 				*issues = append(*issues, Issue{"error", "trust", "bad trust " + v, r.ID, line})
 			} else {
 				r.Trust = f
@@ -99,6 +119,8 @@ func applyKV(r *Record, kv map[string]string, issues *[]Issue, line int) {
 			r.Scope = v
 		case k == "tier":
 			r.Tier = v
+		case k == "rev":
+			r.Rev = v
 		}
 	}
 }
@@ -130,10 +152,12 @@ func Parse(text string) Parsed {
 				block = append(block, lines[i])
 			}
 			out.Verbatim = append(out.Verbatim, strings.Join(block, "\n"))
-		case strings.HasPrefix(s, "#capri/") || strings.HasPrefix(s, "#defaults"):
+		case strings.HasPrefix(s, "#capri/") && s != "#capri/1" && !strings.HasPrefix(s, "#capri/1 "):
+			out.Issues = append(out.Issues, Issue{"error", "version", "unsupported format version " + strings.Fields(s)[0], "", ln})
+		case s == "#capri/1" || strings.HasPrefix(s, "#capri/1 ") || strings.HasPrefix(s, "#defaults"):
 			for _, tok := range strings.Fields(s)[1:] {
-				if k, v, ok := strings.Cut(tok, "="); ok {
-					defaults[k] = v
+				if k, v, ok := strings.Cut(tok, "="); ok && k != "eol" && k != "sha" {
+					defaults[k] = v // defaults merge
 				}
 			}
 		case strings.HasPrefix(s, "#include"):
@@ -154,12 +178,18 @@ func Parse(text string) Parsed {
 			j := 2
 			for j < len(toks) {
 				tok := toks[j]
-				if strings.HasPrefix(tok, "!") {
+				if strings.HasPrefix(tok, "\\") && fieldRe.MatchString(tok[1:]) && fields[strings.SplitN(tok[1:], "=", 2)[0]] {
+					toks[j] = tok[1:]
+					break // escaped body token
+				}
+				if tok == "!-" {
+					r.Triggers = nil
+				} else if strings.HasPrefix(tok, "!") {
 					r.Triggers = splitCSV(tok[1:])
-				} else if k, v, ok := strings.Cut(tok, "="); ok && fieldRe.MatchString(tok) {
+				} else if k, v, ok := strings.Cut(tok, "="); ok && fieldRe.MatchString(tok) && (fields[k] || metaLike[k]) {
 					applyKV(&r, map[string]string{k: v}, &out.Issues, ln)
 				} else {
-					break
+					break // timeout=30 is body, as in core
 				}
 				j++
 			}
@@ -168,6 +198,18 @@ func Parse(text string) Parsed {
 				r.Cost = len(r.Body) + 24
 			}
 			out.Records = append(out.Records, r)
+		}
+	}
+	if len(out.Verbatim) > 0 { // compact ^<n> refs resolve vs first block
+		vlines := strings.Split(out.Verbatim[0], "\n")
+		for i := range out.Records {
+			body := out.Records[i].Body
+			if strings.HasPrefix(body, "^") {
+				if n, err := strconv.Atoi(body[1:]); err == nil && n >= 0 && n < len(vlines) {
+					out.Records[i].Body = strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(vlines[n]), "-* "))
+					out.Records[i].Cost = len(out.Records[i].Body) + 24
+				}
+			}
 		}
 	}
 	return out
@@ -180,13 +222,31 @@ func ParseJSONL(text string) ([]Record, []Issue) {
 		if strings.TrimSpace(line) == "" {
 			continue
 		}
+		var raw map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(line), &raw); err != nil || raw == nil {
+			issues = append(issues, Issue{"error", "jsonl", "record must be a JSON object", "", i + 1})
+			continue
+		}
+		badType := false
+		for _, f := range []string{"id", "kind", "body", "ev", "exp", "src", "scope", "tier", "rev"} {
+			if v, ok := raw[f]; ok && string(v) != "null" {
+				var str string
+				if json.Unmarshal(v, &str) != nil {
+					badType = true
+				}
+			}
+		}
+		if badType {
+			issues = append(issues, Issue{"error", "jsonl", "string field has non-string value", "", i + 1})
+			continue
+		}
 		var r Record
 		if err := json.Unmarshal([]byte(line), &r); err != nil {
 			issues = append(issues, Issue{"error", "jsonl", err.Error(), "", i + 1})
 			continue
 		}
-		if r.ID == "" || r.Kind == "" {
-			issues = append(issues, Issue{"error", "jsonl", "record missing id/kind", "", i + 1})
+		if r.ID == "" || r.Kind == "" || r.Body == "" {
+			issues = append(issues, Issue{"error", "jsonl", "record missing id/kind/body", "", i + 1})
 			continue
 		}
 		if r.Ev == "" {
@@ -236,6 +296,9 @@ func Validate(records []Record, today string) []Issue {
 			add("error", "dup-id", "duplicate id "+r.ID, r)
 		}
 		seen[r.ID] = r
+		if !idRe.MatchString(r.ID) {
+			add("error", "id", "bad id "+r.ID, r)
+		}
 		if !Kinds[r.Kind] {
 			add("error", "kind", "unknown kind "+r.Kind, r)
 		}
@@ -245,7 +308,7 @@ func Validate(records []Record, today string) []Issue {
 		if _, ok := Tiers[r.Tier]; !ok {
 			add("error", "tier", "unknown tier "+r.Tier, r)
 		}
-		if r.Trust < 0 || r.Trust > 1 {
+		if math.IsNaN(r.Trust) || r.Trust < 0 || r.Trust > 1 {
 			add("error", "trust", "trust outside 0..1", r)
 		}
 		if r.Cost <= 0 {
@@ -258,11 +321,14 @@ func Validate(records []Record, today string) []Issue {
 			add("error", "scope", "bad scope "+r.Scope, r)
 		}
 		if r.Exp != "" {
-			if !expRe.MatchString(r.Exp) {
+			if !validDate(r.Exp) {
 				add("error", "exp", "bad exp "+r.Exp, r)
 			} else if r.Exp < today {
 				add("warn", "expired", "expired "+r.Exp, r)
 			}
+		}
+		if r.Rev != "" && !validDate(r.Rev) {
+			add("error", "rev", "bad rev "+r.Rev, r)
 		}
 		if r.Ev == "verified" && r.Src == "" {
 			add("warn", "src", "verified without src", r)
@@ -336,6 +402,14 @@ func Query(records []Record, q string, opts QueryOpts) []Hit {
 	if k == 0 {
 		k = 10
 	}
+	if k < 0 || budget < 0 {
+		return nil
+	}
+	if opts.MaxTier != "" {
+		if _, ok := Tiers[opts.MaxTier]; !ok {
+			return nil
+		}
+	}
 	maxTier := 2
 	if v, ok := Tiers[opts.MaxTier]; ok {
 		maxTier = v
@@ -348,13 +422,60 @@ func Query(records []Record, q string, opts QueryOpts) []Hit {
 	if len(qt) == 0 {
 		return nil
 	}
+	byID := map[string]*Record{}
+	for i := range records {
+		byID[records[i].ID] = &records[i]
+	}
+	cyclic := map[string]bool{}
+	for _, r := range records {
+		seen := map[string]bool{}
+		stack := append([]string{}, r.Supersedes...)
+		for len(stack) > 0 {
+			cur := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			if cur == r.ID {
+				cyclic[r.ID] = true
+				break
+			}
+			if !seen[cur] {
+				seen[cur] = true
+				if tgt, ok := byID[cur]; ok {
+					stack = append(stack, tgt.Supersedes...)
+				}
+			}
+		}
+	}
 	superseded := map[string]bool{}
+	for _, r := range records {
+		if r.Ev != "verified" && r.Ev != "reported" {
+			continue
+		}
+		if r.Exp != "" && (!validDate(r.Exp) || r.Exp < today) {
+			continue
+		}
+		for _, t := range r.Supersedes {
+			tgt, ok := byID[t]
+			if !ok || t == r.ID || (cyclic[r.ID] && cyclic[t]) {
+				continue
+			}
+			if Evidence[r.Ev] < Evidence[tgt.Ev] {
+				continue
+			}
+			if (tgt.Kind == "g" || tgt.Kind == "r") && r.Kind != tgt.Kind {
+				continue
+			}
+			if r.Scope != "global" && tgt.Scope != "global" && tgt.Scope != r.Scope {
+				continue
+			}
+			if r.Scope != "global" && tgt.Scope == "global" && opts.Scope != r.Scope {
+				continue
+			}
+			superseded[t] = true
+		}
+	}
 	df := map[string]int{}
 	docs := map[string][]string{}
 	for _, r := range records {
-		for _, t := range r.Supersedes {
-			superseded[t] = true
-		}
 		toks := tokens(r.Body)
 		for _, t := range r.Triggers {
 			toks = append(toks, strings.ToLower(t))
@@ -389,7 +510,7 @@ func Query(records []Record, q string, opts QueryOpts) []Hit {
 		if r.Ev == "failed" {
 			continue
 		}
-		if r.Exp != "" && (!expRe.MatchString(r.Exp) || r.Exp < today) {
+		if r.Exp != "" && (!validDate(r.Exp) || r.Exp < today) {
 			continue
 		}
 		score := 0.0
@@ -430,7 +551,7 @@ func Query(records []Record, q string, opts QueryOpts) []Hit {
 		if (all[a].r.Kind == "g") != (all[b].r.Kind == "g") {
 			return all[a].r.Kind == "g"
 		}
-		return all[a].score/float64(all[a].r.Cost) > all[b].score/float64(all[b].r.Cost)
+		return all[a].score/float64(max(all[a].r.Cost, 1)) > all[b].score/float64(max(all[b].r.Cost, 1))
 	})
 	var picked []scored
 	used := 0

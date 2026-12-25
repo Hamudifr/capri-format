@@ -108,7 +108,7 @@ func TestConformanceAliasesUnknown(t *testing.T) {
 	p := Parse("@old f old body\n@2 f supersedes=old conf=0.85 tier=L1 !email New\n@3 f sup=old trust=0.6 tier=L4 !email Alias\n")
 	if len(p.Records) != 3 || p.Records[2].Supersedes[0] != "old" || p.Records[2].Trust != 0.6 { t.Fatalf("alias parse %+v", p.Records) }
 	if p.Records[1].Tier != "hot" || p.Records[2].Tier != "cold" { t.Fatalf("tier alias %+v", p.Records) }
-	bad := Parse("@1 f bogus=1 body here\n")
+	bad := Parse("@1 f confidence=0.9 body here\n")
 	found := false
 	for _, i := range bad.Issues { if i.Code == "unknown-field" && i.Level == "error" { found = true } }
 	if !found || bad.Records[0].Body != "body here" { t.Fatalf("unknown field %+v", bad) }

@@ -1,4 +1,4 @@
-#capri/1 src=README.md eol=1 sha=9345b773ae81
+#capri/1 src=README.md eol=1 sha=e7546b09156e
 @1 f !- ^0
 @2 f ^2
 @3 f ^4
@@ -81,183 +81,201 @@
 @80 f ^180
 @81 f ^181
 @82 f ^182
-@83 r ^183
-@84 f ^185
-@85 f ^186
-@86 f ^188
-@87 f ^190
-@88 f ^191
-@89 f ^192
-@90 f ^194
-@91 f !capabilities ^199
-@92 f ^201
-@93 f ^202
-@94 f ^203
-@95 f ^208
-@96 f ^210
-@97 f ^211
-@98 f ^212
-@99 f ^213
-@100 f ^218
-@101 f ^220
-@102 f ^221
-@103 f ^222
-@104 r ^227
-@105 g ^229
-@106 f ^230
-@107 f ^231
-@108 f ^236
-@109 f ^238
-@110 f ^239
-@111 f ^240
-@112 f ^245
-@113 f ^247
-@114 f ^248
-@115 f ^249
-@116 f ^254
-@117 f ^256
-@118 f ^257
-@119 f ^258
-@120 f ^262
-@121 f !sdk ^266
-@122 f ^267
-@123 f ^269
-@124 f ^272
-@125 f ^273
-@126 f ^274
-@127 f ^275
-@128 f ^278
-@129 f ^281
-@130 f ^283
-@131 f ^284
-@132 f ^285
-@133 g ^286
-@134 f ^287
-@135 f ^290
-@136 f !examples,demos ^294
-@137 f ^295
-@138 f ^296
-@139 f ^297
-@140 f ^298
-@141 f ^299
-@142 f ^300
-@143 f ^301
-@144 f ^302
-@145 f !measured ^306
-@146 f ^307
-@147 f ^309
-@148 f ^311
-@149 f ^312
-@150 f ^313
-@151 f ^314
-@152 f ^315
-@153 f ^316
-@154 f ^317
-@155 f ^319
-@156 f ^320
-@157 f ^321
+@83 f ^183
+@84 f ^184
+@85 f ^185
+@86 f ^186
+@87 f ^187
+@88 f ^188
+@89 f ^189
+@90 g ^190
+@91 g ^192
+@92 f ^193
+@93 f ^194
+@94 f ^196
+@95 f ^197
+@96 f ^199
+@97 f ^201
+@98 f ^202
+@99 f ^203
+@100 f ^205
+@101 f !capabilities ^210
+@102 f ^212
+@103 f ^213
+@104 f ^214
+@105 f ^219
+@106 f ^221
+@107 f ^222
+@108 f ^223
+@109 f ^224
+@110 f ^229
+@111 f ^231
+@112 f ^232
+@113 f ^233
+@114 r ^238
+@115 g ^240
+@116 f ^241
+@117 f ^242
+@118 f ^247
+@119 f ^249
+@120 f ^250
+@121 f ^251
+@122 f ^256
+@123 f ^258
+@124 f ^259
+@125 f ^260
+@126 f ^265
+@127 f ^267
+@128 f ^268
+@129 f ^269
+@130 f ^273
+@131 f !sdk ^277
+@132 f ^278
+@133 f ^280
+@134 f ^283
+@135 f ^284
+@136 f ^285
+@137 f ^286
+@138 f ^289
+@139 f ^292
+@140 f ^294
+@141 f ^295
+@142 f ^296
+@143 g ^297
+@144 f ^298
+@145 f ^301
+@146 f !examples,demos ^305
+@147 f ^306
+@148 f ^307
+@149 f ^308
+@150 f ^309
+@151 f ^310
+@152 f ^311
+@153 f ^312
+@154 f ^313
+@155 f !measured ^317
+@156 f ^318
+@157 f ^320
 @158 f ^322
-@159 r ^323
+@159 f ^323
 @160 f ^324
 @161 f ^325
 @162 f ^326
-@163 f !adoption ^330
-@164 f ^332
-@165 f ^333
-@166 f ^334
-@167 g ^335
-@168 f ^337
-@169 f ^338
-@170 g ^339
-@171 g ^340
-@172 f ^341
-@173 f ^343
-@174 f ^344
-@175 f ^345
-@176 f ^346
-@177 f ^348
-@178 f ^350
-@179 f ^351
-@180 f ^352
-@181 f ^353
-@182 f ^354
-@183 f ^355
-@184 f ^356
-@185 r ^357
-@186 f ^358
-@187 f ^359
-@188 f ^361
-@189 f !faq ^366
-@190 f ^368
-@191 f ^369
-@192 f ^374
-@193 r ^376
-@194 f ^377
-@195 f ^378
-@196 f ^383
-@197 f ^385
-@198 f ^386
-@199 f ^391
-@200 f ^393
-@201 f ^394
-@202 f ^399
-@203 f ^401
-@204 f ^402
-@205 f ^407
-@206 f ^409
-@207 f ^413
-@208 f !honest,limits ^417
-@209 g ^418
-@210 f ^419
-@211 f ^420
-@212 f ^421
-@213 f ^422
-@214 f ^423
-@215 f ^424
-@216 g ^425
-@217 f ^426
-@218 f ^427
-@219 f ^428
-@220 f ^429
-@221 f ^430
-@222 g ^431
-@223 f ^432
-@224 f ^433
-@225 f ^434
-@226 f ^435
-@227 f ^436
-@228 f !repository,contents ^440
-@229 f ^442
-@230 f ^443
-@231 f ^444
-@232 f ^445
-@233 f ^446
-@234 f ^447
-@235 f ^448
-@236 f ^449
-@237 f ^450
-@238 f ^451
-@239 f ^452
-@240 f ^453
-@241 f ^454
-@242 f ^455
-@243 f ^456
-@244 f ^457
-@245 f !license ^461
-@246 f !repository,format ^465
-@247 f ^466
-@248 f ^467
-@249 f ^468
-@250 f ^469
-@251 f ^470
-@252 f ^471
-@253 f !more,inside ^474
-@254 f ^475
-@255 f ^476
-@256 f ^477
-@257 f ^478
-@258 f ^479
-@259 f ^480
+@163 f ^327
+@164 f ^328
+@165 f ^330
+@166 f ^331
+@167 f ^332
+@168 f ^333
+@169 f ^334
+@170 f ^335
+@171 f ^336
+@172 f ^337
+@173 f ^338
+@174 f ^339
+@175 r ^340
+@176 f ^341
+@177 f ^342
+@178 f ^343
+@179 f !adoption ^347
+@180 f ^349
+@181 f ^350
+@182 f ^351
+@183 g ^352
+@184 f ^354
+@185 f ^355
+@186 g ^356
+@187 g ^357
+@188 f ^358
+@189 f ^360
+@190 f ^361
+@191 f ^362
+@192 f ^363
+@193 f ^364
+@194 f ^365
+@195 f ^367
+@196 f ^369
+@197 f ^370
+@198 f ^371
+@199 f ^372
+@200 f ^373
+@201 f ^374
+@202 f ^375
+@203 r ^376
+@204 f ^377
+@205 f ^378
+@206 f ^380
+@207 f !faq ^385
+@208 f ^387
+@209 f ^388
+@210 f ^393
+@211 r ^395
+@212 f ^396
+@213 f ^397
+@214 f ^402
+@215 f ^404
+@216 f ^405
+@217 f ^410
+@218 f ^412
+@219 f ^413
+@220 f ^418
+@221 f ^420
+@222 f ^421
+@223 f ^426
+@224 f ^428
+@225 f ^432
+@226 f !honest,limits ^436
+@227 g ^437
+@228 f ^438
+@229 f ^439
+@230 f ^440
+@231 f ^441
+@232 f ^442
+@233 f ^443
+@234 g ^444
+@235 f ^445
+@236 f ^446
+@237 f ^447
+@238 f ^448
+@239 f ^449
+@240 g ^450
+@241 f ^451
+@242 f ^452
+@243 f ^453
+@244 f ^454
+@245 f ^455
+@246 f !repository,contents ^459
+@247 f ^461
+@248 f ^462
+@249 f ^463
+@250 f ^464
+@251 f ^465
+@252 f ^466
+@253 f ^467
+@254 f ^468
+@255 f ^469
+@256 f ^470
+@257 f ^471
+@258 f ^472
+@259 f ^473
+@260 f ^474
+@261 f ^475
+@262 f ^476
+@263 f !license ^480
+@264 f !repository,format ^484
+@265 f ^485
+@266 f ^486
+@267 f ^487
+@268 f ^488
+@269 f ^489
+@270 f ^490
+@271 f !more,inside ^493
+@272 f ^494
+@273 f ^495
+@274 f ^496
+@275 f ^497
+@276 f ^498
+@277 f ^499
 ===verbatim===
 <div align="center">
 
@@ -324,10 +342,10 @@ Copy-paste client config (replace `/path/to/capri-format` with your clone):
 
 | Language | Path | Status |
 |---|---|---|
-| Python | `capri_sdk.py`, `sdk/python/` | selftest PASS, 12/12 tests |
-| TypeScript | `sdk/ts/` | 6/6 tests pass |
-| Go | `sdk/go/` | compiles, tests pass (CI: `go vet` + `go test`, conformance fixtures) |
-| Rust | `sdk/rust/` | compiles, tests pass (CI: `cargo test`, conformance fixtures) |
+| Python | `capri_sdk.py`, `sdk/python/` | selftest PASS, 17/17 runtime tests |
+| TypeScript | `sdk/ts/` | 8/8 tests pass |
+| Go | `sdk/go/` | 7 tests declared; compile/test evidence from CI (`go vet` + `go test`) |
+| Rust | `sdk/rust/` | 8 tests declared; compile/test evidence from CI (`cargo test`) |
 
 [What it is](#what-it-is) · [Try it](#try-it) · [Anatomy](#anatomy-of-a-record) ·
 [Grammar](#grammar) · [Capabilities](#capabilities) · [SDK](#sdk) ·
@@ -441,8 +459,19 @@ JSON. Demo: `python3 demos/demo_convert.py`.
 | `ev=` | Evidence: `verified` · `reported` · `inferred` · `unverified` · `waived` · `failed` — never upgraded silently |
 | `exp=` | After this date the record is stale; validators flag it, agents re-verify |
 | `src=` | Provenance pointer (file:line, URL, message id) — claims without `src` are unverified |
-| `!triggers` | Surfacing keywords; a task-start audit matches these before work begins |
-| `body` | One claim or rule per record. One record = one retrievable unit |
+| `!triggers` | Surfacing keywords; a task-start audit matches these before work begins (`!-` clears inherited triggers, `!email,-spam` suppresses on spam) |
+| `conf=` | Optional explicit confidence 0..1 (default: from evidence stage) |
+| `scope=` | Optional scope name; unscoped records are global |
+| `supersedes=` | Optional id(s) this record retires (authorized superseders only: verified/reported, same-kind for gates/rules) |
+| `rev=` | Optional review-by date |
+| `tier=` | Optional `hot`/`warm`/`cold` retrieval tier |
+| `cost=` | Optional relative retrieval cost |
+| `trust=` | Legacy dual alias: numeric → `conf=`, keyword (`system`/`repo`/`user`/`external`) → trust tier; external records cannot retire others |
+| `body` | One claim or rule per record. One record = one retrievable unit. A metadata-like first body token is escaped `\ev=...` so body text can never spoof metadata |
+
+Unknown kinds/evidence are validation errors, never silently accepted.
+A `#capri/1` header may carry defaults (`ev= exp= src= conf= scope=
+tier= cost= rev=`) applied to records that omit them.
 
 **Verbatim block:** `===verbatim===` … `===end===` preserves source
 text byte-exact for round-trip.
@@ -578,10 +607,16 @@ On a real agent knowledge base (details and denominators in
 | SDK storage vs source text | 1.052× (body stored once) |
 | Verbatim round-trip | byte-exact |
 
-Same 50 labelled tasks, retrieval architectures compared head to head:
-recall@3 0.60 → 1.00 and MRR 0.413 → 1.000 with the hybrid ranker;
-`.capri` slices averaged 72 chars returned per task at recall 1.00.
-Token cost per task: 262 with slices vs 880 loading whole files.
+Same 50 labelled tasks, retrieval architectures compared head to head
+(`benchmarks/bench.py`, synthetic): recall@3 0.60 → 1.00 and MRR
+0.413 → 1.000 for the hybrid ranker vs legacy BM25. Note the asymmetry:
+the hybrid ranker uses authored triggers/evidence metadata that plain
+Markdown lines do not carry — the win is the metadata mechanism, not
+the file extension. On the separate 40-question format comparison,
+`.capri` top-3 slices averaged 72 body chars at recall@3 1.00
+(280-char RAG chunks also reached recall@3 1.00, at 513 chars).
+Case-study token cost: 262 with slices vs 880 loading whole files
+(author-labelled set, see CASE-STUDY.capri).
 Stale-rule catch: expired records are flagged by `validate` and excluded
 from queries by default (see `examples/coding-assistant.capri`).
 Full before/after: [CASE-STUDY.capri](CASE-STUDY.capri). Synthetic
@@ -602,10 +637,12 @@ proposals only, evidence never auto-upgrades. `audit` is the task-start
 check: gate-first slice, expired/failed report, contradiction candidates,
 explicit `NO_VERIFIED_RULES` abstention.
 
-Compact form, measured on this README: 16,616 chars of Markdown becomes
-19,694 chars of `.capri` (1.185x — storage is *not* the win; verbatim
-preservation costs bytes). The win is retrieval: a 3-record slice is
-281 chars instead of the whole 16,616.
+Compact form, measured on this README (2026-12-25): 17,712 chars of
+Markdown becomes 20,940 chars of `.capri` (1.182x — storage is *not*
+the win; verbatim preservation costs bytes). The win is retrieval:
+a 3-record slice for one query is ~205 body chars instead of the
+whole file. (The 1.052x SDK-storage figure above is a different
+corpus — an agent knowledge base, not this README.)
 
 In layers, each useful on its own:
 

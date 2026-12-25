@@ -63,10 +63,10 @@ Copy-paste client config (replace `/path/to/capri-format` with your clone):
 
 | Language | Path | Status |
 |---|---|---|
-| Python | `capri_sdk.py`, `sdk/python/` | selftest PASS, 12/12 tests |
-| TypeScript | `sdk/ts/` | 6/6 tests pass |
-| Go | `sdk/go/` | compiles, tests pass (CI: `go vet` + `go test`, conformance fixtures) |
-| Rust | `sdk/rust/` | compiles, tests pass (CI: `cargo test`, conformance fixtures) |
+| Python | `capri_sdk.py`, `sdk/python/` | selftest PASS, 17/17 runtime tests |
+| TypeScript | `sdk/ts/` | 8/8 tests pass |
+| Go | `sdk/go/` | 7 tests declared; compile/test evidence from CI (`go vet` + `go test`) |
+| Rust | `sdk/rust/` | 8 tests declared; compile/test evidence from CI (`cargo test`) |
 
 [What it is](#what-it-is) · [Try it](#try-it) · [Anatomy](#anatomy-of-a-record) ·
 [Grammar](#grammar) · [Capabilities](#capabilities) · [SDK](#sdk) ·
@@ -180,8 +180,19 @@ JSON. Demo: `python3 demos/demo_convert.py`.
 | `ev=` | Evidence: `verified` · `reported` · `inferred` · `unverified` · `waived` · `failed` — never upgraded silently |
 | `exp=` | After this date the record is stale; validators flag it, agents re-verify |
 | `src=` | Provenance pointer (file:line, URL, message id) — claims without `src` are unverified |
-| `!triggers` | Surfacing keywords; a task-start audit matches these before work begins |
-| `body` | One claim or rule per record. One record = one retrievable unit |
+| `!triggers` | Surfacing keywords; a task-start audit matches these before work begins (`!-` clears inherited triggers, `!email,-spam` suppresses on spam) |
+| `conf=` | Optional explicit confidence 0..1 (default: from evidence stage) |
+| `scope=` | Optional scope name; unscoped records are global |
+| `supersedes=` | Optional id(s) this record retires (authorized superseders only: verified/reported, same-kind for gates/rules) |
+| `rev=` | Optional review-by date |
+| `tier=` | Optional `hot`/`warm`/`cold` retrieval tier |
+| `cost=` | Optional relative retrieval cost |
+| `trust=` | Legacy dual alias: numeric → `conf=`, keyword (`system`/`repo`/`user`/`external`) → trust tier; external records cannot retire others |
+| `body` | One claim or rule per record. One record = one retrievable unit. A metadata-like first body token is escaped `\ev=...` so body text can never spoof metadata |
+
+Unknown kinds/evidence are validation errors, never silently accepted.
+A `#capri/1` header may carry defaults (`ev= exp= src= conf= scope=
+tier= cost= rev=`) applied to records that omit them.
 
 **Verbatim block:** `===verbatim===` … `===end===` preserves source
 text byte-exact for round-trip.
@@ -317,10 +328,16 @@ On a real agent knowledge base (details and denominators in
 | SDK storage vs source text | 1.052× (body stored once) |
 | Verbatim round-trip | byte-exact |
 
-Same 50 labelled tasks, retrieval architectures compared head to head:
-recall@3 0.60 → 1.00 and MRR 0.413 → 1.000 with the hybrid ranker;
-`.capri` slices averaged 72 chars returned per task at recall 1.00.
-Token cost per task: 262 with slices vs 880 loading whole files.
+Same 50 labelled tasks, retrieval architectures compared head to head
+(`benchmarks/bench.py`, synthetic): recall@3 0.60 → 1.00 and MRR
+0.413 → 1.000 for the hybrid ranker vs legacy BM25. Note the asymmetry:
+the hybrid ranker uses authored triggers/evidence metadata that plain
+Markdown lines do not carry — the win is the metadata mechanism, not
+the file extension. On the separate 40-question format comparison,
+`.capri` top-3 slices averaged 72 body chars at recall@3 1.00
+(280-char RAG chunks also reached recall@3 1.00, at 513 chars).
+Case-study token cost: 262 with slices vs 880 loading whole files
+(author-labelled set, see CASE-STUDY.capri).
 Stale-rule catch: expired records are flagged by `validate` and excluded
 from queries by default (see `examples/coding-assistant.capri`).
 Full before/after: [CASE-STUDY.capri](CASE-STUDY.capri). Synthetic
@@ -341,10 +358,12 @@ proposals only, evidence never auto-upgrades. `audit` is the task-start
 check: gate-first slice, expired/failed report, contradiction candidates,
 explicit `NO_VERIFIED_RULES` abstention.
 
-Compact form, measured on this README: 16,616 chars of Markdown becomes
-19,694 chars of `.capri` (1.185x — storage is *not* the win; verbatim
-preservation costs bytes). The win is retrieval: a 3-record slice is
-281 chars instead of the whole 16,616.
+Compact form, measured on this README (2026-12-25): 17,712 chars of
+Markdown becomes 20,940 chars of `.capri` (1.182x — storage is *not*
+the win; verbatim preservation costs bytes). The win is retrieval:
+a 3-record slice for one query is ~205 body chars instead of the
+whole file. (The 1.052x SDK-storage figure above is a different
+corpus — an agent knowledge base, not this README.)
 
 In layers, each useful on its own:
 

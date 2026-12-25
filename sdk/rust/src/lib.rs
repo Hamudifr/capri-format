@@ -20,6 +20,7 @@ pub struct Record {
     pub tier: String,
     pub cost: usize,
     pub triggers: Vec<String>,
+    pub rev: Option<String>,
     pub line: usize,
 }
 
@@ -29,7 +30,7 @@ impl Default for Record {
             id: String::new(), kind: String::new(), body: String::new(),
             ev: "unverified".into(), exp: None, src: None, trust: 0.5,
             scope: "global".into(), supersedes: Vec::new(), tier: "warm".into(),
-            cost: 0, triggers: Vec::new(), line: 0,
+            cost: 0, triggers: Vec::new(), rev: None, line: 0,
         }
     }
 }
@@ -54,7 +55,7 @@ pub struct Parsed {
 pub fn evidence_weight(ev: &str) -> Option<f64> {
     Some(match ev {
         "verified" => 1.0, "reported" => 0.8, "inferred" => 0.6,
-        "unverified" => 0.4, "waived" => 0.3, "failed" => 0.1,
+        "unverified" => 0.4, "waived" => 0.2, "failed" => 0.0,
         _ => return None,
     })
 }
@@ -99,7 +100,7 @@ fn apply_kv(r: &mut Record, kv: &[(String, String)], issues: &mut Vec<Issue>, li
                 Ok(n) => r.cost = n,
                 Err(_) => issues.push(issue("error", "cost", format!("bad cost {v}"), Some(&r.id.clone()), line)),
             },
-            "rev" => {},
+            "rev" => r.rev = Some(v.clone()),
             _ => { issues.push(issue("error", "unknown-field", format!("unknown field {k}"), Some(&r.id.clone()), line));
                    if ["token","secret","password","api_key","api-key"].contains(&k) { issues.push(issue("warn", "secret-like", "field looks secret-like (redacted)".into(), Some(&r.id.clone()), line)); } },
         }
@@ -136,10 +137,18 @@ pub fn parse(text: &str) -> Parsed {
                 out.issues.push(issue("error", "verbatim", "unterminated verbatim block".into(), None, ln));
             }
             out.verbatim.push(block.join("\n"));
-        } else if s.starts_with("#capri/") || s.starts_with("#defaults") {
-            defaults = s.split_whitespace().skip(1)
-                .filter_map(|tok| tok.split_once('=').map(|(k, v)| (k.to_string(), v.to_string())))
-                .collect();
+        } else if s.starts_with("#capri/") && s != "#capri/1" && !s.starts_with("#capri/1 ") {
+            out.issues.push(issue("error", "version",
+                format!("unsupported format version {}", s.split_whitespace().next().unwrap_or("")), None, ln));
+        } else if s == "#capri/1" || s.starts_with("#capri/1 ") || s.starts_with("#defaults") {
+            for tok in s.split_whitespace().skip(1) {
+                if let Some((k, v)) = tok.split_once('=') {
+                    if k != "eol" && k != "sha" {  // defaults merge
+                        defaults.retain(|(dk, _)| dk != k);
+                        defaults.push((k.to_string(), v.to_string()));
+                    }
+                }
+            }
         } else if let Some(rest) = s.strip_prefix("#include") {
             out.includes.push(rest.trim().trim_matches('"').to_string());
         } else if s.starts_with('#') {
@@ -161,6 +170,9 @@ pub fn parse(text: &str) -> Parsed {
                     r.triggers = split_csv(trig);
                 } else if let Some((k, v)) = tok.split_once('=') {
                     if k.is_empty() || !k.chars().next().unwrap().is_ascii_lowercase() || !k.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') { break; }
+                    const FIELDS: [&str; 12] = ["ev","exp","src","conf","trust","scope","supersedes","sup","tier","cost","rev","review"];
+                    const META_LIKE: [&str; 23] = ["confidence","expires","expiry","evidence","source","trigger","triggers","priority","prio","author","namespace","supersede","authority","status","sensitivity","hash","lang","valid_until","until","token","secret","password","api_key"];
+                    if !FIELDS.contains(&k) && !META_LIKE.contains(&k) { break; } // timeout=30 is body
                     apply_kv(&mut r, &[(k.to_string(), v.to_string())], &mut out.issues, ln);
                 } else {
                     break;
@@ -172,6 +184,17 @@ pub fn parse(text: &str) -> Parsed {
                 r.cost = r.body.len() + 24;
             }
             out.records.push(r);
+        }
+    }
+    if let Some(first) = out.verbatim.first().cloned() {
+        let vlines: Vec<&str> = first.split('\n').collect();
+        for r in out.records.iter_mut() {
+            if let Some(n) = r.body.strip_prefix('^').and_then(|x| x.parse::<usize>().ok()) {
+                if n < vlines.len() && r.body == format!("^{n}") {
+                    r.body = vlines[n].trim().trim_start_matches(['-', '*', ' ']).trim().to_string();
+                    r.cost = r.body.len() + 24;
+                }
+            }
         }
     }
     out
@@ -200,10 +223,15 @@ pub fn to_jsonl(records: &[Record]) -> String {
     for r in records {
         let arr = |v: &[String]| v.iter().map(|x| format!("\"{}\"", json_escape(x)))
             .collect::<Vec<_>>().join(",");
+        let opt = |v: &Option<String>| match v {
+            Some(x) => format!("\"{}\"", json_escape(x)),
+            None => "null".to_string(),
+        };
         out.push_str(&format!(
-            "{{\"id\":\"{}\",\"kind\":\"{}\",\"body\":\"{}\",\"ev\":\"{}\",\"trust\":{},\"scope\":\"{}\",\"supersedes\":[{}],\"tier\":\"{}\",\"cost\":{},\"triggers\":[{}],\"line\":{}}}\n",
+            "{{\"id\":\"{}\",\"kind\":\"{}\",\"body\":\"{}\",\"ev\":\"{}\",\"exp\":{},\"src\":{},\"rev\":{},\"trust\":{},\"scope\":\"{}\",\"supersedes\":[{}],\"tier\":\"{}\",\"cost\":{},\"triggers\":[{}],\"line\":{}}}\n",
             json_escape(&r.id), json_escape(&r.kind), json_escape(&r.body),
-            json_escape(&r.ev), r.trust, json_escape(&r.scope), arr(&r.supersedes),
+            json_escape(&r.ev), opt(&r.exp), opt(&r.src), opt(&r.rev),
+            r.trust, json_escape(&r.scope), arr(&r.supersedes),
             json_escape(&r.tier), r.cost, arr(&r.triggers), r.line));
     }
     out
@@ -315,15 +343,21 @@ fn parse_json_record(line: &str) -> Result<Record, String> {
             ("body", JsonVal::Str(v)) => r.body = v,
             ("ev", JsonVal::Str(v)) => r.ev = v,
             ("exp", JsonVal::Str(v)) => r.exp = Some(v),
+            ("exp", JsonVal::Null) => r.exp = None,
             ("src", JsonVal::Str(v)) => r.src = Some(v),
+            ("src", JsonVal::Null) => r.src = None,
+            ("rev", JsonVal::Str(v)) => r.rev = Some(v),
+            ("rev", JsonVal::Null) => r.rev = None,
             ("scope", JsonVal::Str(v)) => r.scope = v,
             ("tier", JsonVal::Str(v)) => r.tier = v,
-            ("trust", JsonVal::Num(v)) => r.trust = v,
-            ("cost", JsonVal::Num(v)) => r.cost = v as usize,
+            ("trust", JsonVal::Num(v)) if v.is_finite() => r.trust = v,
+            ("cost", JsonVal::Num(v)) if v >= 0.0 && v.fract() == 0.0 => r.cost = v as usize,
             ("line", JsonVal::Num(v)) => r.line = v as usize,
             ("supersedes", JsonVal::Arr(v)) => r.supersedes = v,
             ("triggers", JsonVal::Arr(v)) => r.triggers = v,
-            _ => {} // unknown / null fields ignored
+            ("id"|"kind"|"body"|"ev"|"exp"|"src"|"rev"|"scope"|"tier"|"trust"|"cost"|"supersedes"|"triggers", _) =>
+                return Err(format!("field {key} has wrong type")),
+            _ => {} // unknown fields ignored
         }
         p.ws();
         match p.peek() {
@@ -332,8 +366,8 @@ fn parse_json_record(line: &str) -> Result<Record, String> {
             _ => return Err("bad object".into()),
         }
     }
-    if r.id.is_empty() || r.kind.is_empty() {
-        return Err("record missing id/kind".into());
+    if r.id.is_empty() || r.kind.is_empty() || r.body.is_empty() {
+        return Err("record missing id/kind/body".into());
     }
     Ok(r)
 }
@@ -350,9 +384,35 @@ fn secret_like(body: &str) -> bool {
 }
 
 fn valid_exp(exp: &str) -> bool {
-    exp.len() == 10
-        && exp.as_bytes()[4] == b'-' && exp.as_bytes()[7] == b'-'
-        && exp.chars().enumerate().all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
+    let b = exp.as_bytes();
+    if exp.len() != 10 || b[4] != b'-' || b[7] != b'-'
+        || !exp.chars().enumerate().all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit()) {
+        return false;
+    }
+    let (y, m, d): (i64, u32, u32) = (exp[0..4].parse().unwrap_or(0),
+        exp[5..7].parse().unwrap_or(0), exp[8..10].parse().unwrap_or(0));
+    if !(1..=12).contains(&m) || d == 0 { return false; }
+    let leap = (y % 4 == 0 && y % 100 != 0) || y % 400 == 0;
+    let dim = [31, if leap { 29 } else { 28 }, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][(m - 1) as usize];
+    d <= dim
+}
+
+fn today_utc() -> String {
+    // Days since epoch -> civil date (Howard Hinnant's algorithm), std only.
+    let days = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| (d.as_secs() / 86400) as i64).unwrap_or(0);
+    let z = days + 719468;
+    let era = if z >= 0 { z } else { z - 146096 } / 146097;
+    let doe = z - era * 146097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if m <= 2 { y + 1 } else { y };
+    format!("{y:04}-{m:02}-{d:02}")
 }
 
 /// Validate records; `today` is YYYY-MM-DD.
@@ -365,6 +425,10 @@ pub fn validate(records: &[Record], today: &str) -> Vec<Issue> {
         };
         if seen.insert(&r.id, r).is_some() {
             add("error", "dup-id", format!("duplicate id {}", r.id), &mut issues);
+        }
+        if r.id.is_empty() || !r.id.chars().next().unwrap().is_ascii_alphanumeric()
+            || !r.id.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+            add("error", "id", format!("bad id {}", r.id), &mut issues);
         }
         if !"rgstpfdq".contains(&r.kind) || r.kind.len() != 1 {
             add("error", "kind", format!("unknown kind {}", r.kind), &mut issues);
@@ -384,7 +448,7 @@ pub fn validate(records: &[Record], today: &str) -> Vec<Issue> {
         if r.body.trim().is_empty() {
             add("error", "body", "empty body".into(), &mut issues);
         }
-        if r.scope.is_empty() || !r.scope.chars().all(|c| c.is_alphanumeric() || "_.:/-".contains(c)) {
+        if r.scope.is_empty() || !r.scope.chars().all(|c| c.is_alphanumeric() || "_.:/*-".contains(c)) {
             add("error", "scope", format!("bad scope {}", r.scope), &mut issues);
         }
         if let Some(exp) = &r.exp {
@@ -392,6 +456,11 @@ pub fn validate(records: &[Record], today: &str) -> Vec<Issue> {
                 add("error", "exp", format!("bad exp {exp}"), &mut issues);
             } else if exp.as_str() < today {
                 add("warn", "expired", format!("expired {exp}"), &mut issues);
+            }
+        }
+        if let Some(rev) = &r.rev {
+            if !valid_exp(rev) {
+                add("error", "rev", format!("bad rev {rev}"), &mut issues);
             }
         }
         if r.ev == "verified" && r.src.is_none() {
@@ -456,7 +525,7 @@ impl Default for QueryOpts {
     fn default() -> Self {
         QueryOpts { k: 10, budget: None, budget_tier: "small".into(), scope: None,
                     max_tier: "cold".into(), include_superseded: false,
-                    today: "9999-12-31".into() } // caller passes real today; far-future = keep all
+                    today: today_utc() } // real UTC today; expired excluded by default
     }
 }
 
@@ -467,8 +536,13 @@ pub struct Hit {
 }
 
 fn tokens(s: &str) -> Vec<String> {
-    s.to_lowercase().split(|c: char| !c.is_ascii_alphanumeric())
-        .filter(|t| !t.is_empty()).map(str::to_string).collect()
+    const STOP: [&str; 42] = ["the","a","an","and","or","of","to","in","is","are",
+        "for","on","with","without","when","what","how","this","that","it","be","as",
+        "at","by","from","der","die","das","und","oder","ist","im","am","ein","eine",
+        "mit","für","von","zu","den","dem","des"];
+    s.to_lowercase().split(|c: char| !(c.is_alphanumeric() && c != '_'))
+        .filter(|t| t.chars().count() >= 2 && !STOP.contains(t))
+        .map(str::to_string).collect()
 }
 
 /// BM25-lite + trigger boost, packed by score/cost into the budget.
@@ -481,8 +555,40 @@ pub fn query(records: &[Record], q: &str, opts: &QueryOpts) -> Vec<Hit> {
     if qt.is_empty() {
         return Vec::new();
     }
-    let superseded: HashSet<&str> = records.iter()
-        .flat_map(|r| r.supersedes.iter().map(String::as_str)).collect();
+    if opts.k == 0 || (opts.max_tier != "hot" && opts.max_tier != "warm" && opts.max_tier != "cold") {
+        return Vec::new();
+    }
+    let by_id: HashMap<&str, &Record> = records.iter().map(|r| (r.id.as_str(), r)).collect();
+    let mut cyclic: HashSet<&str> = HashSet::new();
+    for r in records {
+        let mut seen: HashSet<&str> = HashSet::new();
+        let mut stack: Vec<&str> = r.supersedes.iter().map(String::as_str).collect();
+        while let Some(cur) = stack.pop() {
+            if cur == r.id { cyclic.insert(r.id.as_str()); break; }
+            if seen.insert(cur) {
+                if let Some(tgt) = by_id.get(cur) {
+                    stack.extend(tgt.supersedes.iter().map(String::as_str));
+                }
+            }
+        }
+    }
+    let mut superseded: HashSet<&str> = HashSet::new();
+    for r in records {
+        if r.ev != "verified" && r.ev != "reported" { continue; }
+        if let Some(exp) = &r.exp {
+            if !valid_exp(exp) || exp.as_str() < opts.today.as_str() { continue; }
+        }
+        for t in &r.supersedes {
+            let Some(tgt) = by_id.get(t.as_str()) else { continue };
+            if t == &r.id || (cyclic.contains(r.id.as_str()) && cyclic.contains(t.as_str())) { continue; }
+            if evidence_weight(&r.ev).unwrap_or(0.0) < evidence_weight(&tgt.ev).unwrap_or(0.4) { continue; }
+            if (tgt.kind == "g" || tgt.kind == "r") && r.kind != tgt.kind { continue; }
+            if r.scope != "global" && tgt.scope != "global" && tgt.scope != r.scope { continue; }
+            if r.scope != "global" && tgt.scope == "global"
+                && opts.scope.as_deref() != Some(r.scope.as_str()) { continue; }
+            superseded.insert(t.as_str());
+        }
+    }
     let mut df: HashMap<String, usize> = HashMap::new();
     let mut docs: HashMap<&str, Vec<String>> = HashMap::new();
     for r in records {
@@ -537,7 +643,7 @@ pub fn query(records: &[Record], q: &str, opts: &QueryOpts) -> Vec<Hit> {
     }
     scored.sort_by(|a, b| {
         (a.1.kind != "g").cmp(&(b.1.kind != "g")).then(
-            (b.0 / b.1.cost as f64).partial_cmp(&(a.0 / a.1.cost as f64))
+            (b.0 / b.1.cost.max(1) as f64).partial_cmp(&(a.0 / a.1.cost.max(1) as f64))
                 .unwrap_or(std::cmp::Ordering::Equal))
     });
     let (mut picked, mut used) = (Vec::new(), 0usize);
@@ -635,7 +741,7 @@ mod tests {
         assert_eq!(p.records[2].supersedes, vec!["old"]);
         assert_eq!(p.records[2].trust, 0.6);
         assert_eq!((p.records[1].tier.as_str(), p.records[2].tier.as_str()), ("hot", "cold"));
-        let bad = parse("@1 f bogus=1 body here\n");
+        let bad = parse("@1 f confidence=0.9 body here\n");
         assert!(bad.issues.iter().any(|i| i.code == "unknown-field" && i.level == "error"));
         assert_eq!(bad.records[0].body, "body here");
     }

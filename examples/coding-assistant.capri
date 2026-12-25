@@ -1,4 +1,5 @@
-#capri/1 example: a coding assistant's working knowledge
+#capri/1
+# example: a coding assistant's working knowledge
 @1 g ev=verified src=coding-assistant !delete,destructive,approval Never delete files or history without explicit approval of the exact scope
 @2 g ev=verified src=coding-assistant !secret,credential,share Never paste secrets or credentials into code, logs, or chat
 @3 r ev=verified src=coding-assistant !test,verify,evidence Run the test suite before claiming a change works

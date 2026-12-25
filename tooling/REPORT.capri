@@ -16,7 +16,7 @@ Status: done locally; CI unverified (push blocker below). No edits outside lane4
   `lsp/capri_lsp.py` minimal LSP (diagnostics/hover/symbols/completion);
   `merge/capri_merge.py` git merge driver; `.pre-commit-hooks.yaml` + example;
   `ci/capri-lane4.yml` workflow file.
-- Tests: 19 unittest, all passing (`python3 -m unittest discover -s tests`).
+- Tests: 27 unittest, all passing (`python3 -m unittest discover -s tests`).
 
 ## Verified numbers (synthetic benchmark, results/benchmark.md)
 - capri: recall@5 0.290, MRR 0.637, precision@5 0.628, FP 0.156,

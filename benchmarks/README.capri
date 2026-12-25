@@ -1,20 +1,29 @@
-#capri/1 src=benchmarks/README.md eol=1
+#capri/1 src=benchmarks/README.md eol=1 sha=3b94b2d4b906
 @1 f !benchmarks ^2
 @2 f ^5
-@3 f !avg,query,time ^11
-@4 f ^12
+@3 f !typo,questions,default ^13
+@4 f ^14
+@5 f ^15
+@6 f ^17
+@7 f ^18
 ===verbatim===
 # Benchmarks
 
-Reproducible mini-benchmark, synthetic labelled set:
+Reproducible mini-benchmark, synthetic labelled sets:
 
 ```bash
 python3 benchmarks/bench.py
-# records=100 queries=10 recall@3=10/10
-# avg returned body chars per query=111 (file is 7262 chars)
-# avg query time=0.65 ms
+# architecture comparison (50 labelled tasks): hybrid-full recall@3=1.00
+#   MRR=1.000 vs legacy-bm25 recall@3=0.60 MRR=0.413
+# format comparison (40 questions): capri hybrid recall@3=1.00 MRR=1.000
+#   avg top-3 body chars=72; 280-char RAG chunks recall@3=1.00 at 513 chars
+# typo questions: default recall@3=0.00, fuzzy=True recall@3=0.80
 ```
 
+Asymmetry, stated plainly: the hybrid ranker uses authored
+triggers/evidence metadata that plain Markdown lines do not carry.
+The measured win is the metadata mechanism, not the file extension.
+
 Larger measured numbers from a real agent knowledge base, with
-denominators: [../BENCHMARK.md](../BENCHMARK.capri).
+denominators: [../BENCHMARK.capri](../BENCHMARK.capri).
 ===end===

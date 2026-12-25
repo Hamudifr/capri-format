@@ -32,7 +32,15 @@ from collections import Counter, defaultdict, deque
 # ---------------------------------------------------------------- utilities
 
 def _clip(x, lo=0.0, hi=1.0):
+    if not isinstance(x, (int, float)) or isinstance(x, bool) or x != x:
+        return lo  # NaN fails closed, never open
     return max(lo, min(hi, x))
+
+def _finite(x, name="value"):
+    if not isinstance(x, (int, float)) or isinstance(x, bool) \
+            or x != x or x in (float("inf"), float("-inf")):
+        raise ValueError(f"{name} must be a finite number")
+    return float(x)
 
 def _mean(xs):
     return sum(xs) / len(xs) if xs else 0.0
@@ -52,17 +60,17 @@ def _quantile(sorted_xs, q):
 
 _SYNONYMS = {
     "purchase": "buy", "bought": "buy", "buying": "buy",
-    "cost": "price", "pricing": "price", "expensive": "price",
-    "quick": "fast", "rapid": "fast", "speedy": "fast", "slow": "fast",
+    "cost": "price", "pricing": "price",
+    "quick": "fast", "rapid": "fast", "speedy": "fast",
     "error": "bug", "failure": "bug", "crash": "bug", "broken": "bug",
     "fix": "repair", "fixed": "repair",
-    "big": "large", "huge": "large", "small": "large",
+    "big": "large", "huge": "large",
     "start": "begin", "launch": "begin", "finish": "end", "complete": "end",
     "show": "display", "render": "display",
-    "save": "store", "load": "store", "delete": "remove",
+    "save": "store", "delete": "remove",
     "user": "account", "login": "account", "sign": "account",
     "test": "verify", "check": "verify", "validate": "verify",
-    "memory": "recall", "remember": "recall", "forget": "recall",
+    "memory": "recall", "remember": "recall",
     "agent": "capri", "assistant": "capri",
     "image": "picture", "photo": "picture", "draw": "picture",
     "song": "music", "audio": "music", "voice": "music",
@@ -138,7 +146,9 @@ class TfidfIndex:
         self.vecs: list[list[float]] = []
 
     def add(self, doc_id: str, text: str) -> None:
+        self.docs = [(d, t) for d, t in self.docs if d != doc_id]
         self.docs.append((doc_id, text))
+        self.vecs = []  # stale index: force rebuild on next search
 
     def build(self) -> "TfidfIndex":
         self.embedder.fit([t for _, t in self.docs])
@@ -146,7 +156,9 @@ class TfidfIndex:
         return self
 
     def search(self, query: str, k: int = 5) -> list[dict]:
-        if not self.vecs:
+        if k is None or k <= 0:
+            return []
+        if len(self.vecs) != len(self.docs):
             self.build()
         q = self.embedder.embed(query)
         scored = sorted(
@@ -156,13 +168,18 @@ class TfidfIndex:
         return scored[:k]
 
 def keyword_baseline_search(docs, query, k=5):
-    """Exact-token-overlap baseline (no stemming/synonyms/ngrams)."""
+    """Exact-token-overlap baseline (no stemming/synonyms/ngrams).
+    Score is distinct query-term coverage in 0..1."""
+    if k is None or k <= 0:
+        return []
     q = set(re.findall(r"[a-z0-9]+", query.lower()))
+    if not q:
+        return []
     scored = []
     for doc_id, text in docs:
-        toks = re.findall(r"[a-z0-9]+", text.lower())
-        scored.append({"id": doc_id,
-                       "score": sum(1 for t in toks if t in q) / max(1, len(q))})
+        toks = set(re.findall(r"[a-z0-9]+", text.lower()))
+        score = len(toks & q) / len(q)
+        scored.append({"id": doc_id, "score": round(score, 6)})
     return sorted(scored, key=lambda r: -r["score"])[:k]
 
 # ------------------------------------------------------- 2. sufficiency
@@ -179,7 +196,9 @@ def sufficiency(evidence: list[dict], required_facets: list[str],
     sources = set()
     for ev in evidence:
         sources.add(ev.get("source", "default"))
-        recency = math.exp(-max(0.0, ev.get("age_days", 0.0)) / 90.0)
+        age = ev.get("age_days", 0.0)
+        age = age if isinstance(age, (int, float)) and age == age else 1e9
+        recency = math.exp(-max(0.0, age) / 90.0)
         strength = _clip(ev.get("quality", 0.5)) * recency
         for f in ev.get("facets", []):
             best[f] = max(best.get(f, 0.0), strength)
@@ -203,6 +222,9 @@ class RegretTracker:
 
     def record(self, policy: str, chosen: float, oracle: float,
                predicted: float | None = None) -> float:
+        chosen, oracle = _finite(chosen, "chosen"), _finite(oracle, "oracle")
+        if predicted is not None:
+            predicted = _finite(predicted, "predicted")
         regret = max(0.0, oracle - chosen)
         self.rows.append({"policy": policy, "chosen": chosen, "oracle": oracle,
                           "predicted": predicted, "regret": regret})
@@ -266,14 +288,19 @@ def merge_simulations(runs: list[dict]) -> dict:
     pts: list[tuple[float, float]] = []
     run_means = []
     for run in runs:
-        samples, w = run.get("samples", []), float(run.get("weight", 1.0))
-        if not samples:
+        samples = [_finite(x, "sample") for x in run.get("samples", [])]
+        w = _finite(run.get("weight", 1.0), "weight")
+        if w < 0:
+            raise ValueError("weight must be >= 0")
+        if not samples or w == 0:
             continue
         run_means.append(_mean(samples))
         pts.extend((float(s), w / len(samples)) for s in samples)
     if not pts:
         return {"n_runs": 0, "denominator": 0, "mean": 0.0}
     total_w = sum(w for _, w in pts)
+    if total_w <= 0:
+        return {"n_runs": 0, "denominator": 0, "mean": 0.0}
     mean = sum(x * w for x, w in pts) / total_w
     var = sum(w * (x - mean) ** 2 for x, w in pts) / total_w
     pts.sort()
@@ -304,6 +331,10 @@ def health(checks: list[dict]) -> dict:
     penalty, failing = 0.0, []
     for c in checks:
         v, warn, fail = c["value"], c["warn"], c["fail"]
+        if not all(isinstance(x, (int, float)) and x == x for x in (v, warn, fail)):
+            failing.append({"name": c["name"], "value": v, "severity": "fail"})
+            penalty += 1.0 * c.get("weight", 1.0) / total_w
+            continue
         lower = c.get("direction", "lower_better") == "lower_better"
         badness = 0.0
         if lower:
@@ -429,13 +460,21 @@ def head_truncation_baseline(tree: dict, token_budget: int) -> dict:
 def decompose(goal: str, subtasks: list[dict]) -> dict:
     """subtasks: [{name, effort, uncertainty:0..1, depends_on:[names]}].
     Returns plan with total effort, critical path, propagated uncertainty."""
+    names = [s["name"] for s in subtasks]
+    if len(names) != len(set(names)):
+        raise ValueError("duplicate subtask name")
+    for s in subtasks:
+        if _finite(s.get("effort", 1.0), "effort") < 0:
+            raise ValueError("effort must be >= 0")
+        if not 0.0 <= _finite(s.get("uncertainty", 0.0), "uncertainty") <= 1.0:
+            raise ValueError("uncertainty must be in 0..1")
     by_name = {s["name"]: s for s in subtasks}
     memo: dict[str, float] = {}
     def crit(name, seen):
+        if name in seen or name not in by_name:
+            return 0.0  # cycle/missing: never memoised (seen-dependent)
         if name in memo:
             return memo[name]
-        if name in seen or name not in by_name:
-            return 0.0
         s = by_name[name]
         memo[name] = s.get("effort", 1.0) + max(
             (crit(d, seen | {name}) for d in s.get("depends_on", [])), default=0.0)
@@ -459,13 +498,32 @@ def inherit_constraints(parent: dict, child: dict) -> dict:
     for key, val in child.items():
         if key not in merged:
             merged[key] = val
-        elif isinstance(val, (int, float)) and isinstance(merged[key], (int, float)):
-            if val > merged[key]:
+        elif isinstance(val, bool) or isinstance(merged[key], bool):
+            if val != merged[key]:
                 conflicts.append({"key": key, "parent": merged[key],
                                   "child_tried": val, "kept": merged[key]})
-            merged[key] = min(merged[key], val)
+        elif isinstance(val, (int, float)) and isinstance(merged[key], (int, float)):
+            # caps (max_*) tighten downward; floors (min_*) tighten upward
+            if key.startswith("min_"):
+                if val < merged[key]:
+                    conflicts.append({"key": key, "parent": merged[key],
+                                      "child_tried": val, "kept": merged[key]})
+                merged[key] = max(merged[key], val)
+            else:
+                if val > merged[key]:
+                    conflicts.append({"key": key, "parent": merged[key],
+                                      "child_tried": val, "kept": merged[key]})
+                merged[key] = min(merged[key], val)
         elif isinstance(val, (list, set)) and isinstance(merged[key], (list, set)):
-            merged[key] = sorted(set(merged[key]) | set(val))
+            if key.startswith(("allowed", "allowlist")):
+                # an allowlist only ever shrinks (intersection), never grows
+                kept = sorted(set(merged[key]) & set(val))
+                if set(val) - set(merged[key]):
+                    conflicts.append({"key": key, "parent": sorted(set(merged[key])),
+                                      "child_tried": sorted(set(val)), "kept": kept})
+                merged[key] = kept
+            else:
+                merged[key] = sorted(set(merged[key]) | set(val))
         elif val != merged[key]:
             conflicts.append({"key": key, "parent": merged[key],
                               "child_tried": val, "kept": merged[key]})
@@ -476,9 +534,11 @@ def uncertainty_interval(estimates: list[float], z: float = 1.96) -> dict:
     n = len(estimates)
     if n == 0:
         return {"mean": 0.0, "lo": 0.0, "hi": 0.0, "denominator": 0}
+    estimates = [_finite(x, "estimate") for x in estimates]
     m = _mean(estimates)
     sd = math.sqrt(sum((x - m) ** 2 for x in estimates) / (n - 1)) if n > 1 else 0.0  # sample sd
-    half = z * sd / math.sqrt(n) if n > 1 else sd
+    # n=1: no spread information; report a wide interval, not a point
+    half = z * sd / math.sqrt(n) if n > 1 else max(1.0, abs(m))
     return {"mean": round(m, 6), "sd": round(sd, 6),
             "lo": round(m - half, 6), "hi": round(m + half, 6),
             "denominator": n}
@@ -513,7 +573,10 @@ def check_boundary(action: dict, boundaries: dict) -> dict:
     hit = set(action.get("tags", [])) & set(boundaries.get("forbidden", []))
     if hit:
         reasons.append(f"forbidden tags: {sorted(hit)}")
-    if action.get("cost", 0) > boundaries.get("max_cost", math.inf):
+    cost = action.get("cost", 0)
+    if not isinstance(cost, (int, float)) or isinstance(cost, bool) or cost != cost:
+        reasons.append("cost is not a finite number")
+    elif cost > boundaries.get("max_cost", math.inf):
         reasons.append("cost exceeds max_cost")
     return {"allowed": not reasons, "reasons": reasons}
 
@@ -534,6 +597,15 @@ def calibration(preds: list[float], outcomes: list[int], bins: int = 10) -> dict
     n = len(preds)
     if n == 0 or n != len(outcomes):
         raise ValueError("preds/outcomes must be non-empty and equal length")
+    if isinstance(bins, bool) or not isinstance(bins, int) or bins < 1:
+        raise ValueError("bins must be an integer >= 1")
+    for p in preds:
+        if not (isinstance(p, (int, float)) and not isinstance(p, bool)
+                and 0.0 <= p <= 1.0):
+            raise ValueError("preds must be probabilities in 0..1")
+    for y in outcomes:
+        if y not in (0, 1) or isinstance(y, bool):
+            raise ValueError("outcomes must be 0 or 1")
     eps = 1e-12
     brier = _mean([(p - y) ** 2 for p, y in zip(preds, outcomes)])
     logloss = -_mean([y * math.log(max(eps, p)) +
@@ -560,6 +632,17 @@ def calibration(preds: list[float], outcomes: list[int], bins: int = 10) -> dict
 
 def recalibrate(train_preds, train_outcomes, preds, bins: int = 10) -> list[float]:
     """Isotonic-ish bin mapping learned on train, applied to preds."""
+    if len(train_preds) != len(train_outcomes):
+        raise ValueError("train preds/outcomes must be equal length")
+    if isinstance(bins, bool) or not isinstance(bins, int) or bins < 1:
+        raise ValueError("bins must be an integer >= 1")
+    for p in list(train_preds) + list(preds):
+        if not (isinstance(p, (int, float)) and not isinstance(p, bool)
+                and 0.0 <= p <= 1.0):
+            raise ValueError("preds must be probabilities in 0..1")
+    for y in train_outcomes:
+        if y not in (0, 1) or isinstance(y, bool):
+            raise ValueError("outcomes must be 0 or 1")
     mapping = []
     global_rate = _mean(train_outcomes) if train_outcomes else 0.5
     for b in range(bins):
@@ -571,7 +654,7 @@ def recalibrate(train_preds, train_outcomes, preds, bins: int = 10) -> list[floa
     # enforce monotonicity (pool-adjacent-violators, simple forward max)
     for i in range(1, bins):
         mapping[i] = max(mapping[i], mapping[i - 1])
-    return [_clip(mapping[min(bins - 1, int(p * bins))], 0.001, 0.999) for p in preds]
+    return [_clip(mapping[max(0, min(bins - 1, int(p * bins)))], 0.001, 0.999) for p in preds]
 
 # ------------------------------------------------- 11. dependency impact
 

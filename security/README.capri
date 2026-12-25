@@ -3,9 +3,9 @@
 # Lane 3 — security / multi-agent prototype
 
 Stdlib-only Python, in-memory, deterministic (time injected where it matters).
-Run: `python3 -m unittest test_lane3 -v` → **78/78 tests pass** (0.01s).
+Run: `python3 -m unittest test_lane3 -v` → **92/92 tests pass** (0.01s).
 
-Files: `capri_lane3.py` (1,152 lines), `test_lane3.py` (632 lines).
+Files: `capri_lane3.py` (1,497 lines), `test_lane3.py` (794 lines).
 
 ## Coverage map (task item → implementation → tests)
 
