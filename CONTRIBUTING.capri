@@ -1,6 +1,6 @@
-#capri/1 src=CONTRIBUTING
+#capri/1 src=README.md
 @1 r ev=unverified !contribute,starter Starter tasks: check GitHub issues labelled good-first-issue if any exist; none are promised by this file
 @2 r ev=verified src=sdk/conformance.json !conformance,fixtures Conformance: a new SDK port must pass sdk/conformance.capri against sdk/conformance.json and match Python parse, validate and query behaviour
-@3 r ev=reported src=sdk/run_tests.sh !go,rust,compile Go (7 tests declared) and Rust (8 tests declared) are CI-configured via sdk/run_tests.sh but not locally compile-verified; a green CI run is the compile evidence
+@3 r ev=reported src=sdk/run_tests.sh !go,rust,compile Go (12 tests declared) and Rust (13 tests declared) are CI-configured via sdk/run_tests.sh but not locally compile-verified; a green CI run is the compile evidence
 @4 r ev=verified !benchmark,proof Claims need denominators: measured numbers, same tasks, dumb baseline named
 @5 r ev=verified !license Contributions are accepted under the MIT License

@@ -33,8 +33,7 @@ flag themselves instead of posing as current. Evidence is authored,
 never inferred — converters default to `ev=unverified`, and nothing
 silently upgrades it.
 
-**Use it when** rules change, need provenance, must expire, or should
-fail closed. **Skip it when** plain notes are enough, or you need a
+**Use it when** rules change, need provenance, must expire, or should be enforced fail-closed by a hook. **Skip it when** plain notes are enough, or you need a
 hosted multi-user memory service — this is a portable record format,
 not a service.
 
@@ -98,7 +97,7 @@ python3 mcp_server.py   # paths stay under CAPRI_MCP_ROOT (default: cwd)
   "args": ["/path/to/capri-format/mcp_server.py"]}}}
 ```
 
-Same shape for all three: `claude_desktop_config.json`, `.mcp.json`,
+Same mcpServers shape in the three configs shown; verify against your client version for all three: `claude_desktop_config.json`, `.mcp.json`,
 or `.cursor/mcp.json` in your project.
 
 </details>
@@ -110,25 +109,25 @@ pip install git+https://github.com/Hamudifr/capri-format@v0.1.2
 ```
 
 Or just copy `capri_sdk.py` — it has no dependencies. Python is the
-supported SDK; TypeScript, Go, and Rust ports live in [`sdk/`](sdk/)
+supported SDK; TypeScript, Go, and Rust ports are in [`sdk/`](sdk/)
 with a shared conformance fixture.
 
 <details>
-<summary><b>Verified one-command install</b> (checksum required)</summary>
+<summary><b>Checksum-gated install</b> (checksum required)</summary>
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Hamudifr/capri-format/v0.1.2/install.sh | CAPRI_SHA256=<sha256 of capri_sdk.py from the release page> sh
 ```
 
 Pinned to the `v0.1.2` tag, never mutable `main`. The checksum is
-mandatory and verified before anything is installed; a failed check
+mandatory and checked before anything is installed; a failed check
 leaves your previous install untouched.
 
 </details>
 
 ## What we know, and what we don't
 
-The win is the mechanism — evidence labels, expiry, triggers,
+The measured advantage appears to come from the mechanism — evidence labels, expiry, triggers,
 abstention — not the file extension. In our simulated eval (40 frozen
 tasks, a salience agent, not an LLM), Markdown carrying the same
 metadata tied `.capri` at 35/40, stale violations 0/10 each; delivered
@@ -152,7 +151,7 @@ Threat model: [docs/THREAT-MODEL.capri](docs/THREAT-MODEL.capri) ·
 [Capabilities](CAPABILITIES.capri) · [Adoption](ADOPTION.capri) ·
 [Contributing](CONTRIBUTING.capri) · [Changelog](CHANGELOG.capri)
 
-Most prose here is also stored as `.capri` records — including this
+The README, spec, usage and FAQ are also stored as `.capri` records — including this
 page ([README.capri](README.capri)), whose verbatim block byte-matches
 this file. Spec `capri/1` is frozen until real-user evidence justifies
 a v0.2.
