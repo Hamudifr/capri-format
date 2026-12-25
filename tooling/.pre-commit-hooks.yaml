@@ -1,16 +1,33 @@
-# NOTE: pre-commit only discovers .pre-commit-hooks.yaml at a hook repo's
-# ROOT. This copy lives in tooling/ (lane layout); copy it to the repo
-# root to consume via `repo:`. Entries assume that root layout.
-# fmt/prune/validate all accept the many filenames pre-commit passes.
+# Duplicate of the repo-root .pre-commit-hooks.yaml (pre-commit only
+# discovers that one); keep the two in sync.
+# pre-commit hook definitions for consumers using this repo as a hook
+# repo (`repo: https://github.com/Hamudifr/capri-format`). Entries
+# must work from the CONSUMER's repo root, so no entry may reference
+# a path that only exists in this repo's checkout:
+# - capri-validate: language python installs this package (pyproject)
+#   and runs the canonical `capri` console script (capri_sdk:main).
+#   Canonical capri/1 only: legacy .capri3 files are excluded --
+#   migrate them (tooling/capri.py migrate) or use the legacy hook.
+# - capri-validate-legacy / capri-fmt-check: language script resolves
+#   tooling/capri inside the cloned hook repo (it execs the sibling
+#   capri.py), covering legacy .capri3 plus capri/1 fmt, which the
+#   canonical CLI does not expose yet. tooling/capri must stay
+#   executable (git mode 100755) for script hooks to run.
 - id: capri-validate
-  name: capri validate
-  entry: python3 tooling/capri.py validate
-  language: system
+  name: capri validate (canonical capri/1)
+  entry: capri validate
+  language: python
   types: [file]
-  files: \.capri3?$
+  files: \.capri$
+- id: capri-validate-legacy
+  name: capri validate (legacy capri/3, tooling CLI)
+  entry: tooling/capri validate
+  language: script
+  types: [file]
+  files: \.capri3$
 - id: capri-fmt-check
-  name: capri fmt --check
-  entry: python3 tooling/capri.py fmt --check
-  language: system
+  name: capri fmt --check (tooling CLI)
+  entry: tooling/capri fmt --check
+  language: script
   types: [file]
   files: \.capri3?$

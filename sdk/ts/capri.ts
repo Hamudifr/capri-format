@@ -3,8 +3,10 @@
 // Semantics mirror ../python and the core SDK where feasible: strict header
 // (tab ok, first/once, eol/sha), compact trigger inheritance, negative
 // triggers + query negation, escaped body tokens, byte-exact verbatim.
-// Single-char terms/triggers match (stopwords excepted); scope is a glob
-// (`*`/`?` within a segment, `**` across segments, concrete scope = prefix);
+// Single-char terms/triggers match (stopwords excepted); matching folds
+// NFC + casefold (ß->ss, ς->σ, ligatures) + Nd digits -> ASCII, mirroring
+// ../python; scope is a glob (`*`/`?` within a segment, `**` across
+// segments, concrete scope = prefix, parent + global records visible);
 // default cost = 24 + body length in Unicode code points (not UTF-16 units).
 export type Tier = "hot" | "warm" | "cold";
 export interface CapriRecord {
@@ -46,8 +48,34 @@ export function validDate(s: string): boolean {
   const leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
   return d <= [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mo - 1];
 }
+// Matching fold (stored text/ids/scopes stay exact): NFC, casefold
+// approximation of Python str.casefold (ß->ss, final sigma, ligatures,
+// micro sign, long s; exotic Greek ypogegrammeni expansions not covered),
+// Nd digits -> ASCII value (zero-starts table shared with ../python).
+const ND_ZERO = [0x30,0x660,0x6f0,0x7c0,0x966,0x9e6,0xa66,0xae6,0xb66,0xbe6,
+  0xc66,0xce6,0xd66,0xde6,0xe50,0xed0,0xf20,0x1040,0x1090,0x17e0,0x1810,
+  0x1946,0x19d0,0x1a80,0x1a90,0x1b50,0x1bb0,0x1c40,0x1c50,0xa620,0xa8d0,
+  0xa900,0xa9d0,0xa9f0,0xaa50,0xabf0,0xff10,0x104a0,0x10d30,0x11066,0x110f0,
+  0x11136,0x111d0,0x112f0,0x11450,0x114d0,0x11650,0x116c0,0x11730,0x118e0,
+  0x11950,0x11c50,0x11d50,0x11da0,0x11f50,0x16a60,0x16ac0,0x16b50,0x1d7ce,
+  0x1d7d8,0x1d7e2,0x1d7ec,0x1d7f6,0x1e140,0x1e2f0,0x1e4f0,0x1e950,0x1fbf0];
+const CASEFOLD_EXTRA: Record<string, string> = {
+  "ß": "ss", "ς": "σ", "µ": "μ", "ſ": "s",
+  "ﬀ": "ff", "ﬁ": "fi", "ﬂ": "fl", "ﬃ": "ffi", "ﬄ": "ffl", "ﬅ": "st", "ﬆ": "st",
+};
+export function fold(s: string): string {
+  return s.normalize("NFC").toLowerCase()
+    .replace(/[ßςµſﬀ-ﬆ]/g, (c) => CASEFOLD_EXTRA[c] ?? c)
+    .normalize("NFC")
+    .replace(/\p{Nd}/gu, (c) => {
+      const cp = c.codePointAt(0)!;
+      if (cp < 0x80) return c;
+      for (const z of ND_ZERO) if (cp >= z && cp <= z + 9) return String(cp - z);
+      return c;  // Nd added after the shared table: left exact, both SDKs
+    });
+}
 const tokens = (s: string): string[] =>
-  (s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => !STOP.has(w));
+  (fold(s).match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => !STOP.has(w));
 // Default cost: 24 + body length in Unicode code points (not UTF-16 code
 // units, not bytes, not grapheme clusters): "café \u{1F600}" = 6 -> 30.
 const codePoints = (s: string): number => [...s].length;
@@ -130,9 +158,14 @@ function scopeCovers(pat: string, other: string): boolean {
   }
   return dp[0];
 }
+// Visible under a query scope: global always; a parent record scope
+// (record `repo`, query `repo/capri`) applies to its descendants, and a
+// descendant record is visible from its parent query (legacy prefix);
+// glob record scopes match/overlap the query. Siblings stay hidden.
 const scopeVisible = (queryScope: string, recordScope: string): boolean =>
   recordScope === "global" || scopeOverlap(recordScope, queryScope) ||
-  scopeCovers(queryScope, recordScope);
+  scopeCovers(queryScope, recordScope) ||
+  scopeCovers(recordScope, queryScope);
 const issue = (level: Issue["level"], code: string, message: string,
                id: string | undefined, line: number): Issue => ({ level, code, message, id, line });
 
@@ -175,7 +208,7 @@ function convertField(k: string, v: string, issues: Issue[],
       issues.push(issue("error", "supersedes", "empty supersedes entry", id, line));
     return ["supersedes", parts.filter(Boolean)];
   }
-  if (k === "tier") return ["tier", TIER_ALIAS[v] ?? v];
+  if (k === "tier") return ["tier", Object.hasOwn(TIER_ALIAS, v) ? TIER_ALIAS[v] : v];
   if (k === "review") return ["rev", v];
   return [k, v];
 }
@@ -431,19 +464,37 @@ export function parseJsonl(text: string): { records: CapriRecord[]; issues: Issu
       checkSurrogates(d);
       if (!d || typeof d !== "object" || Array.isArray(d))
         throw new Error("record must be an object");
-      // aliases: conf wins over numeric trust; sup/review; trust=<keyword>
+      // aliases: conf wins over numeric trust; sup/review; trust=<keyword>;
+      // trust_tier (python/go/rust spelling) and trustTier (TS) both read.
+      // Conflicting spellings, or an unknown tier, fail closed (issue,
+      // record dropped): silently dropping `external` would let an
+      // untrusted gate supersede.
+      const tierVals = [d.trustTier, d.trust_tier]
+        .filter((v) => v !== undefined && v !== null);
+      if (tierVals.length > 1 && tierVals[0] !== tierVals[1])
+        throw new Error("conflicting trustTier/trust_tier");
+      if (tierVals.length) d.trustTier = tierVals[0];
+      delete d.trust_tier;
       if ("conf" in d) {
-        if (typeof d.trust === "string" && !("trustTier" in d))
+        if (typeof d.trust === "string") {
+          if (d.trustTier !== undefined && d.trustTier !== d.trust)
+            throw new Error("conflicting trust/trustTier");
           d.trustTier = d.trust;
+        }
         d.trust = d.conf;
       }
       if ("sup" in d && !("supersedes" in d)) d.supersedes = d.sup;
       if ("review" in d && !("rev" in d)) d.rev = d.review;
       if (typeof d.trust === "string") {
         if (!TRUST_TIERS.has(d.trust)) throw new Error(`bad trust ${d.trust}`);
-        if (!("trustTier" in d)) d.trustTier = d.trust;
+        if (d.trustTier !== undefined && d.trustTier !== d.trust)
+          throw new Error("conflicting trust/trustTier");
+        d.trustTier = d.trust;
         delete d.trust;
       }
+      if (d.trustTier !== undefined && d.trustTier !== null &&
+          (typeof d.trustTier !== "string" || !TRUST_TIERS.has(d.trustTier)))
+        throw new Error(`bad trust tier ${String(d.trustTier)}`);
       for (const f of ["id", "kind", "body"])
         if (typeof d[f] !== "string") throw new Error(`${f} must be a string`);
       for (const f of ["ev", "scope", "tier"])
@@ -474,7 +525,8 @@ export function parseJsonl(text: string): { records: CapriRecord[]; issues: Issu
         trust: (d.trust as number) ?? 0.5,
         scope: (d.scope as string) ?? "global",
         supersedes: supersedes ?? [],
-        tier: (TIER_ALIAS[d.tier as string] ?? d.tier ?? "warm") as Tier,
+        tier: ((typeof d.tier === "string" && Object.hasOwn(TIER_ALIAS, d.tier)
+          ? TIER_ALIAS[d.tier] : d.tier) ?? "warm") as Tier,
         cost: "cost" in d ? (d.cost as number) : defaultCost(body),
         triggers: trig,
         neg: [...(negIn ?? []).map((x) => x.startsWith("-") && x.length > 1 ? x.slice(1) : x),
@@ -568,8 +620,8 @@ export function validate(records: CapriRecord[],
     if (!/^[A-Za-z0-9][A-Za-z0-9_-]*$/.test(r.id))
       issues.push(issue("error", "id", `bad id ${r.id}`, r.id, r.line));
     if (!KINDS.has(r.kind)) issues.push(issue("error", "kind", `unknown kind ${r.kind}`, r.id, r.line));
-    if (!(r.ev in EVIDENCE)) issues.push(issue("error", "ev", `unknown evidence ${r.ev}`, r.id, r.line));
-    if (!(r.tier in TIERS)) issues.push(issue("error", "tier", `unknown tier ${r.tier}`, r.id, r.line));
+    if (!Object.hasOwn(EVIDENCE, r.ev)) issues.push(issue("error", "ev", `unknown evidence ${r.ev}`, r.id, r.line));
+    if (!Object.hasOwn(TIERS, r.tier)) issues.push(issue("error", "tier", `unknown tier ${r.tier}`, r.id, r.line));
     if (!(Number.isFinite(r.trust) && r.trust >= 0 && r.trust <= 1))
       issues.push(issue("error", "trust", "trust outside 0..1", r.id, r.line));
     if (r.trustTier !== undefined && !TRUST_TIERS.has(r.trustTier))
@@ -638,17 +690,18 @@ export function query(records: CapriRecord[], q: string, opts: QueryOpts = {}):
   if (!Number.isInteger(k) || k < 0) return [];
   if (opts.budget !== undefined && !(Number.isInteger(opts.budget) && opts.budget >= 0))
     return [];
-  if (opts.budgetTier !== undefined && !(opts.budgetTier in BUDGET_TIERS)) return [];
+  if (opts.budgetTier !== undefined && !Object.hasOwn(BUDGET_TIERS, opts.budgetTier)) return [];
   const budget = opts.budget ?? BUDGET_TIERS[opts.budgetTier ?? "small"];
-  const maxTierName = TIER_ALIAS[opts.maxTier ?? ""] ?? opts.maxTier ?? "cold";
-  if (!(maxTierName in TIERS)) return [];
+  const maxTierName = (opts.maxTier && Object.hasOwn(TIER_ALIAS, opts.maxTier)
+    ? TIER_ALIAS[opts.maxTier] : opts.maxTier) ?? "cold";
+  if (!Object.hasOwn(TIERS, maxTierName)) return [];
   const maxTier = TIERS[maxTierName as Tier];
   const today = opts.today ?? new Date().toISOString().slice(0, 10);
   if (!validDate(today)) return [];
   const scope = opts.scope ? opts.scope.replace(/\/+$/, "") || undefined : undefined;
   if (scope !== undefined && !validScope(scope)) return [];
   if (k === 0 || budget === 0) return [];
-  const negq = new Set([...q.toLowerCase().matchAll(/(?:^|\s)-([\p{L}\p{N}]+)/gu)]
+  const negq = new Set([...fold(q).matchAll(/(?:^|\s)-([\p{L}\p{N}]+)/gu)]
     .map((m) => m[1]).filter((w) => !STOP.has(w)));
   const qt = [...new Set(tokens(q).filter((t) => !negq.has(t)))];
   if (!qt.length) return [];
@@ -659,13 +712,17 @@ export function query(records: CapriRecord[], q: string, opts: QueryOpts = {}):
   if (!opts.includeSuperseded) {
     for (const r of records) {
       if (r.ev !== "verified" && r.ev !== "reported") continue;
-      if (r.trustTier === "external") continue;
+      // external (or unknown/bogus) trust tier never retires a record,
+      // gates included; only system/repo/user/absent may supersede.
+      if (r.trustTier !== undefined && r.trustTier !== null &&
+          !["system", "repo", "user"].includes(r.trustTier)) continue;
       if (r.exp && (!validDate(r.exp) || r.exp < today)) continue;
       for (const t of r.supersedes) {
         const tgt = byId.get(t);
         if (!tgt || t === r.id) continue;
         if (cyclic.has(r.id) && cyclic.has(t)) continue;
-        if ((EVIDENCE[r.ev] ?? 0) < (EVIDENCE[tgt.ev] ?? 0.4)) continue;
+        if ((EVIDENCE[r.ev] ?? 0) <
+            (Object.hasOwn(EVIDENCE, tgt.ev) ? EVIDENCE[tgt.ev] : 0)) continue;
         if ((tgt.kind === "g" || tgt.kind === "r") && r.kind !== tgt.kind) continue;
         if (r.scope !== "global" && tgt.scope !== "global" &&
             !scopeCovers(r.scope, tgt.scope)) continue;
@@ -680,9 +737,9 @@ export function query(records: CapriRecord[], q: string, opts: QueryOpts = {}):
     const counts = new Map<string, number>();
     for (const t of tokens(r.body)) counts.set(t, (counts.get(t) ?? 0) + 1);
     const trigParts = new Set(r.triggers.flatMap(
-      (t) => t.toLowerCase().split("-").filter((p) => p)));
+      (t) => fold(t).split("-").filter((p) => p)));
     const negParts = new Set((r.neg ?? []).flatMap(
-      (t) => t.toLowerCase().split("-").filter((p) => p)));
+      (t) => fold(t).split("-").filter((p) => p)));
     for (const t of new Set([...counts.keys(), ...trigParts]))
       df.set(t, (df.get(t) ?? 0) + 1);
     return { counts, trigParts, negParts };
@@ -690,9 +747,10 @@ export function query(records: CapriRecord[], q: string, opts: QueryOpts = {}):
   const n = Math.max(records.length, 1);
   const scored: Array<{ score: number; idx: number; r: CapriRecord }> = [];
   records.forEach((r, idx) => {
-    if ((TIERS[r.tier] ?? 1) > maxTier) return;
+    if (!Object.hasOwn(TIERS, r.tier) || TIERS[r.tier] > maxTier) return;
     if (scope && !scopeVisible(scope, r.scope)) return;
     if (superseded.has(r.id)) return;
+    if (!Object.hasOwn(EVIDENCE, r.ev)) return;  // unknown ev fails closed, no opt-in
     if (r.ev === "failed" && !opts.includeFailed) return;
     if (!opts.includeExpired && r.exp && (!validDate(r.exp) || r.exp < today)) return;
     const { counts, trigParts, negParts } = docs[idx];
@@ -709,7 +767,7 @@ export function query(records: CapriRecord[], q: string, opts: QueryOpts = {}):
     }
     if (score <= 0) return;
     const trust = Number.isFinite(r.trust) ? Math.min(1, Math.max(0, r.trust)) : 0.5;
-    score *= (0.5 + 0.5 * trust) * (EVIDENCE[r.ev] ?? 0.4);
+    score *= (0.5 + 0.5 * trust) * (EVIDENCE[r.ev] ?? 0);
     score *= r.tier === "hot" ? 1.2 : r.tier === "cold" ? 0.7 : 1;
     scored.push({ score, idx, r });
   });

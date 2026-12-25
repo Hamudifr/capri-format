@@ -1,4 +1,4 @@
-#capri/1 src=SPEC.capri eol=1 sha=8ebf63af210a
+#capri/1 src=SPEC.capri eol=1 sha=9d2df90b57a9
 @1 f !capri,core,knowledge ^2
 @2 f ^3
 @3 f ^4
@@ -39,7 +39,7 @@ authored directly by agents.
 - exp: once today is past this date, validate flags expired and query excludes by default
 - src: optional provenance pointer (file:line, URL, message id); strict validate requires it for verified/reported, plain validate does not
 - aliases sup=/review=/tier=L1..L4 normalize to canonical; metadata-like unknown field= (confidence=, expires=, ...) is an error, other field= text (timeout=30) is body
-- header `#capri/1` may carry defaults (ev/exp/src/conf/scope/tier/cost/rev/trust) applied to records that omit them, plus compact-form eol=/sha=; metadata optional, leading tokens only, any order, at most once each
+- header `#capri/1` may carry defaults (exp/src/conf/scope/tier/cost/rev) applied to records that omit them, plus compact-form eol=/sha=; ev=/trust= are per-record only (a header cannot set them); metadata optional, leading tokens only, any order, at most once each
 - body escape: a leading metadata-like body token is written `\ev=verified ...`; the backslash marks it as body, never metadata
 - trust= dual semantics (legacy alias, do not author): numeric trust=0..1 -> conf; keyword trust=system|repo|user|external -> trust tier. Canonical authoring is conf= plus the tier field; parsers normalize both, renderers emit canonical only
 - rev: review-by date; cost: relative retrieval cost; conf: explicit confidence 0..1

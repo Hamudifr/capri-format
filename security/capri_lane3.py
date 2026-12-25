@@ -772,7 +772,7 @@ class Store:
             stored.vv = dict(existing.vv)
         else:
             stored.vv = {}
-        stored.vv[principal] = stored.vv.get(principal, 0) + 1
+        stored.vv[principal] = min(MAX_VV_COUNTER, stored.vv.get(principal, 0) + 1)
         stored.access_count = existing.access_count if existing else 0
         stored.created_at = existing.created_at if existing else now
         if not self.is_admin(principal):
@@ -782,7 +782,9 @@ class Store:
         self.journal.append({"op": "put", "id": rec.id, "by": principal,
                               "quarantined": stored.quarantined,
                               "poison_score": verdict.score})
-        return stored
+        # Copy, like get/search: mutating the returned record (value,
+        # vv, revoked, ...) must never mutate store state.
+        return copy.deepcopy(stored)
 
     # -- permission-aware retrieval ---------------------------------------
     def get(self, record_id: str, principal: str, now: Optional[float] = None,
@@ -1276,13 +1278,27 @@ class AgentRegistry:
                 raise PermissionDenied("registration requires registrar key")
         self._keys[agent] = key.encode()
 
-    def sign(self, agent: str, record: Record) -> dict:
+    def sign(self, agent: str, record: Record, *,
+             key: Optional[str] = None) -> dict:
+        """Attest as `agent`, proving possession of that agent's key.
+
+        The registry alone is not a signing oracle: without the
+        attestor's own key (or with another agent's key) this raises
+        PermissionDenied, so holding a registry reference cannot forge
+        a quorum. Keys are compared in constant time and never echoed.
+        """
         if not _valid_principal(agent) or agent not in self._keys:
             raise PermissionDenied(f"unregistered agent {agent}")
-        msg = f"{record.id}:{record.content_hash()}".encode()
+        if not isinstance(record, Record):
+            raise ValueError("record must be a Record")
+        if not (isinstance(key, str) and key) or not hmac.compare_digest(
+                self._keys[agent], key.encode()):
+            raise PermissionDenied("signing requires the attestor's own key")
+        digest = record.content_hash()
+        msg = f"{record.id}:{digest}".encode()
         sig = hmac.new(self._keys[agent], msg, hashlib.sha256).hexdigest()
         return {"agent": agent, "record_id": record.id,
-                "content_hash": record.content_hash(), "signature": sig}
+                "content_hash": digest, "signature": sig}
 
     def verify(self, attestation: dict, record: Record) -> bool:
         if not isinstance(attestation, dict) or not isinstance(record, Record):
@@ -1297,7 +1313,9 @@ class AgentRegistry:
             return False
         if attestation.get("content_hash") != record.content_hash():
             return False  # attests to different content than presented
-        expected = self.sign(agent, record)["signature"]
+        # Verify directly; never route through sign() (key-gated).
+        msg = f"{record.id}:{record.content_hash()}".encode()
+        expected = hmac.new(self._keys[agent], msg, hashlib.sha256).hexdigest()
         return hmac.compare_digest(expected, attestation.get("signature", ""))
 
 def verify_quorum(registry: AgentRegistry, record: Record,
@@ -1469,14 +1487,24 @@ def import_federated(store: Store, remote: Record, *, into_namespace: str,
             "attribution": (stored.origin_author, stored.origin_namespace)}
 
 # ---------------------------------------------------------------- CRDT-ish sync
+MAX_VV_ENTRIES = 256        # bound sync-state size per record
+MAX_VV_COUNTER = 1_000_000  # bound any single counter (dominance DoS)
+
 def _check_vv(vv: dict) -> dict:
+    """Version vector bounds: at most MAX_VV_ENTRIES principals, each
+    counter in 0..MAX_VV_COUNTER. An unbounded counter (10**18) would
+    dominate every future legit version forever; an unbounded dict is
+    a memory/merge DoS. Over-cap vectors are rejected, not clamped,
+    so a peer cannot silently rewrite causality."""
     if vv is None:
         return {}
     if not isinstance(vv, dict):
         raise ValueError("version vector must be a dict")
+    if len(vv) > MAX_VV_ENTRIES:
+        raise ValueError(f"version vector has more than {MAX_VV_ENTRIES} entries")
     out = {}
     for k, v in vv.items():
-        if not _valid_principal(k) or not _is_int(v) or v < 0:
+        if not _valid_principal(k) or not _is_int(v)                 or not 0 <= v <= MAX_VV_COUNTER:
             raise ValueError(f"bad version vector entry {k!r}: {v!r}")
         out[k] = v
     return out
@@ -1595,12 +1623,22 @@ def apply_delta(store: Store, delta: list[Record], *, principal: str,
     and an apply-time failure restores the store snapshot.
 
     Permission derives ONLY from the authenticated principal's own
-    rights. Peer-controlled fields (author, origin, trust, ACL,
-    lamport) confer nothing: ACLs/origin are stripped for non-admin
-    sync, trust is capped, lamport is capped near the local clock,
-    and a private record of another author cannot be overwritten or
-    made public by a namespace grant. Tombstoned/revoked ids and
-    qualified keys never resurrect under a new id."""
+    rights. Authorship is not peer-claimed: a non-admin syncs only
+    records authored by themselves (a namespace write grant does not
+    let you sync as someone else); each author syncs their own, an
+    admin may sync anyone's. Origin attribution claiming anyone but
+    the author is refused, trust/lamport are capped, vv counters and
+    entry count are capped (see _check_vv), and a private record of
+    another author cannot be overwritten or made public by a grant.
+
+    Deletes: a non-admin may tombstone only their own existing
+    record; `revoked` is an admin act and a non-admin delta carrying
+    it is refused. A tombstone/revocation for an unknown id is
+    refused for non-admins (tombstone squatting would permanently
+    block the legit id/qualified key; pre-revocation is the admin
+    revocation log's job). A live qualified key held by another
+    author cannot be taken over under a new id. Tombstoned/revoked
+    ids and qualified keys never resurrect under a new id."""
     if not _valid_principal(principal) or principal in store.revoked_principals:
         raise PermissionDenied("sync principal is not a live principal")
     if policy not in ("lww", "trust", "manual"):
@@ -1637,6 +1675,37 @@ def apply_delta(store: Store, delta: list[Record], *, principal: str,
                                      or existing.kind != remote.kind):
             raise PermissionDenied(
                 "delta record id collides with a different local record")
+        by_qkey = next((r for r in store.records.values()
+                        if r.qualified_key == remote.qualified_key
+                        and r.id != remote.id), None)
+        if not admin:
+            # Author spoof: the syncing principal IS the author, or
+            # the record does not sync. Origin claims likewise.
+            if remote.author != principal:
+                raise PermissionDenied(
+                    "delta author must be the syncing principal")
+            if remote.origin_author not in (None, remote.author) or \
+                    remote.origin_namespace not in (None, remote.namespace):
+                raise PermissionDenied(
+                    "delta origin attribution cannot be claimed")
+            # Revoke others / revoke at all: revocation is admin-only,
+            # even for your own record (tombstone is the author delete).
+            if remote.revoked:
+                raise PermissionDenied(
+                    "revoked records sync only from an admin")
+            if remote.tombstone:
+                if existing is None:
+                    raise PermissionDenied(
+                        "tombstone for unknown record id (squatting)")
+                if existing.author != principal:
+                    raise PermissionDenied(
+                        "cannot tombstone another author's record")
+            # Qualified-key takeover/squat: a different live (or dead)
+            # record holding this qkey under another author is not
+            # replaceable/tombstoneable by syncing a new id over it.
+            if by_qkey is not None and by_qkey.author != principal:
+                raise PermissionDenied(
+                    "qualified key is held by another author")
         # Private records: only author/admin/acl_write may overwrite,
         # and visibility/ACL cannot be loosened by a grant holder.
         for local in (existing, next(
@@ -1724,15 +1793,15 @@ def apply_delta(store: Store, delta: list[Record], *, principal: str,
                                  tombstone=existing.tombstone or remote.tombstone,
                                  revoked=existing.revoked or remote.revoked,
                                  quarantined=existing.quarantined or remote.quarantined)
-                store.records[remote.id] = merged
+                store.records[remote.id] = copy.deepcopy(merged)
                 if merged.revoked:
                     store.revoked_ids.add(remote.id)
                 applied.append(remote.id)
             elif vv_dominates(remote.vv, existing.vv):
-                store.records[remote.id] = replace(
+                store.records[remote.id] = copy.deepcopy(replace(
                     remote, tombstone=existing.tombstone or remote.tombstone,
                     revoked=existing.revoked or remote.revoked,
-                    quarantined=existing.quarantined or remote.quarantined)
+                    quarantined=existing.quarantined or remote.quarantined))
                 if remote.revoked:
                     store.revoked_ids.add(remote.id)
                 applied.append(remote.id)

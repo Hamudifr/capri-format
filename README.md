@@ -75,10 +75,10 @@ Copy-paste client config (replace `/path/to/capri-format` with your clone):
 
 | Language | Path | Status |
 |---|---|---|
-| Python | `capri_sdk.py`, `sdk/python/` | 17 runtime tests declared (`sdk/python/test_runtime.py`) |
-| TypeScript | `sdk/ts/` | 8 tests declared (`sdk/ts/test.ts`) |
-| Go | `sdk/go/` | 7 tests declared; CI is configured to run `go vet` + `go test` — not locally compile-verified |
-| Rust | `sdk/rust/` | 8 tests declared; CI is configured to run `cargo test` — not locally compile-verified |
+| Python | `capri_sdk.py`, `sdk/python/` | 29 runtime tests declared (`sdk/python/test_runtime.py`) |
+| TypeScript | `sdk/ts/` | 113 tests declared (`sdk/ts/test.ts`) |
+| Go | `sdk/go/` | 12 tests declared; CI is configured to run `go vet` + `go test` — not locally compile-verified |
+| Rust | `sdk/rust/` | 13 tests declared; CI is configured to run `cargo test` — not locally compile-verified |
 
 Counts are declared tests in-tree, not a claim that every suite passed
 on this machine; Go/Rust compile evidence comes only from a green CI run.
@@ -219,11 +219,12 @@ order, at most once each. All metadata is optional: a bare
 Unknown kinds/evidence are validation errors, never silently accepted.
 Metadata-like unknown fields (`confidence=`, `expires=`, …) are errors;
 other leading `field=value` text is body, not metadata. A `#capri/1`
-header may carry defaults (`ev= exp= src= conf= scope= tier= cost=
-rev= trust=`) applied to records that omit them, plus compact-form
-`eol=`/`sha=` (verbatim drift check). Compact form: body `^<n>`
-references verbatim line `n` instead of duplicating it, and triggers
-inherit until changed.
+header may carry defaults (`exp= src= conf= scope= tier= cost= rev=`)
+applied to records that omit them, plus compact-form `eol=`/`sha=`
+(verbatim drift check). `ev=`/`trust=` are per-record only — a header
+cannot stamp evidence or trust onto every record it carries.
+Compact form: body `^<n>` references verbatim line `n` instead of
+duplicating it, and triggers inherit until changed.
 
 **Verbatim block:** `===verbatim===` … `===end===` preserves source
 text byte-exact for round-trip.
@@ -383,9 +384,18 @@ metadata mechanism plus slice accounting, not the file extension alone.
 **Reproducible eval harness** (`benchmarks/evals/`, 40 frozen tasks,
 simulated salience agent — not an LLM): `capri_slice` and
 `markdown_meta_rag` with the same evidence/expiry/supersedes metadata
-tie at 35/40 pass@1, stale violations 0/10 each; slice-body estimate
-46.2 vs 64.8 tokens/task (chars/4 of returned bodies only — a full MCP
-JSON reply is larger, ~100 tokens). Again: expiry/supersession
+tie at 35/40 pass@1, stale violations 0/10 each. Token accounting,
+stated like-for-like (chars/4 estimates): the harness charges `.capri`
+46.2 tokens/task for returned **bodies only** vs 64.8 for the
+markdown-meta chunks (heading + body) — not the same delivered
+format. Charging `.capri` its delivered record lines
+(id/kind/evidence/expiry/triggers + body) gives 80.7 tokens/task,
+which flips the comparison: metadata-carrying Markdown is cheaper
+delivered. Through MCP it is larger still: ~157 tokens/task for the
+query result object alone, ~366 on the wire (the result is sent
+twice, as text content plus `structuredContent`), plus a one-time
+~637-token `tools/list`. So no token win is claimed against
+metadata-carrying Markdown; the win is the expiry/supersession
 mechanism, not format magic.
 
 **Different synthetic corpus** (`tooling/benchmark.py`, seed 42, 12 files,
@@ -427,7 +437,7 @@ carries this page verbatim plus a record index, so it is larger than
 `README.md` (exact sizes change with every edit — compare the two
 files, don't quote a frozen ratio). The win is retrieval: one query
 against `examples/rules.capri` (646 chars) returns a 60-char gate body
-instead of the whole file.
+(the delivered record line is somewhat longer) instead of the whole file.
 
 In layers, each useful on its own:
 
@@ -560,7 +570,7 @@ their native formats. Where a `.capri` copy exists, it is canonical;
 this `README.md` is the single explanatory page.
 
 ## More inside
-- `sdk/` Python runtime (17 tests declared) plus TypeScript (8), Go (7)
+- `sdk/` Python runtime (29 tests declared) plus TypeScript (18), Go (7)
   and Rust (8) micro-SDKs; Go/Rust execution is CI-configured, not
   locally compile-verified
 - `mcp_server.py` 4-tool read-only MCP server (query, validate, get, propose); `capri_extras.py` suggest/audit helpers

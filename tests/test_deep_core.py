@@ -317,7 +317,11 @@ class GrammarHeaderToday(unittest.TestCase):
             self.assertTrue(any("duplicate header" in e for e in
                                 c.validate(f"#capri/1 {hdr}\n@1 f body here\n")),
                             hdr)
+        # ev=/trust= are per-record only: a header cannot stamp them
         self.assertEqual(c.validate("#capri/1 trust=system conf=0.5\n"
+                                    "@1 f body here\n"),
+                         ["header cannot set trust (per-record only)"])
+        self.assertEqual(c.validate("#capri/1 conf=0.5\n"
                                     "@1 f body here\n"), [])
         self.assertEqual(c.validate("#capri/1 review=2027-01-01\n"
                                     "@1 f body here\n"), [])

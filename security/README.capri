@@ -3,9 +3,9 @@
 # Lane 3 — security / multi-agent prototype
 
 Stdlib-only Python, in-memory, deterministic (time injected where it matters).
-Run: `python3 -m unittest test_lane3 -v` → **105/105 tests pass**.
+Run: `python3 -m unittest test_lane3 -v` → **111/111 tests pass**.
 
-Files: `capri_lane3.py` (2,308 lines), `test_lane3.py` (1,022 lines).
+Files: `capri_lane3.py` (2,377 lines), `test_lane3.py` (1,145 lines).
 
 ## Coverage map (task item → implementation → tests)
 
@@ -18,9 +18,9 @@ Files: `capri_lane3.py` (2,308 lines), `test_lane3.py` (1,022 lines).
 | Atomic transactions | `Transaction`: validate-all-then-apply-all (permission/secret/version/lease), duplicate-id abort, optimistic concurrency, deletes, rollback | part of 7/7 |
 | Leases | TTL leases + monotonic fencing tokens; stale-token writes rejected | part of 7/7 |
 | Adversarial contradiction | `detect_contradictions` (value/polarity, numeric tolerance, temporal windows); `resolve_contradiction` with per-author dedupe + per-namespace cap (sybil flood loses, cross-namespace corroboration wins), adversarial-shape flag, close-call review | 5/5 |
-| Cross-agent verification | HMAC attestation registry, content-hash binding, k-of-n distinct non-author quorum; `promote_observation` (observation→assertion only via quorum, provenance kept) | 4/4 |
+| Cross-agent verification | HMAC attestation registry, content-hash binding, k-of-n distinct non-author quorum; `sign` requires proving the attestor's own key (registry alone is not a signing oracle); `promote_observation` (observation→assertion only via quorum, provenance kept) | 4/4 + sign-oracle regression |
 | Federation | Namespaces + qualified keys, `import_federated` (namespace remap, origin attribution preserved, observation stays observation, explicit write grant required, secret screen), conflict arbitration policies lww/trust/manual-queue | 6/6 |
-| Incremental CRDT-ish sync | Version vectors, `compute_delta` (only what peer lacks; tombstones always travel), idempotent `apply_delta` (stale copy cannot resurrect revoked/tombstoned), LWW register, OR-set (concurrent add beats remove), G-counter | 7/7 + 200/200 randomized OR-set merge-law checks (commutative/idempotent) run ad hoc |
+| Incremental CRDT-ish sync | Version vectors (capped: ≤256 entries, counters ≤1,000,000), `compute_delta` (only what peer lacks; tombstones always travel), idempotent `apply_delta`: non-admin syncs only own-authored records (no author/origin spoof, grant does not cure it), tombstone only own existing record, `revoked` admin-only, unknown-id tombstone refused (no squatting), other author's qualified key cannot be taken over, stale copy cannot resurrect revoked/tombstoned; LWW register, OR-set (concurrent add beats remove), G-counter | 7/7 + Lane E regressions + 200/200 randomized OR-set merge-law checks (commutative/idempotent) run ad hoc |
 | Transfer package compatibility | Semver-ish schema gate (major reject / newer-minor strip unknown fields / older-minor defaults), checksum + record-count integrity, capability negotiation, secret refusal both directions, namespace remap with attribution | 6/6 |
 | Cross-modal refs | `CrossRef` + `validate_refs`: dangling, hash mismatch, modality mismatch, illegal relation matrix, cycle detection | 3/3 |
 | Economics / retention | `retention_plan`: value = importance × access × recency decay, greedy value-density knapsack under byte budget, protected (pinned/legal-hold/sole-provenance) always kept + over-budget flagged, archive/compact/delete paths, monthly saving estimate | 4/4 + protected invariant checked across budgets ad hoc |
@@ -29,12 +29,13 @@ Files: `capri_lane3.py` (2,308 lines), `test_lane3.py` (1,022 lines).
 
 Cross-cutting rules: permission filtering before counting; secrets never
 echoed (masked previews); observations are not facts until quorum-promoted;
-revocation cascades and replays; optimization never weakens a control.
+revocation cascades and replays; optimization never weakens a control;
+`put`/`get`/`search` return copies, never live store records.
 
 ## Honest limits (prototype, not production)
 
 - In-memory only; no persistence, WAL, or crash recovery (journal is a list).
-- HMAC shared-secret attestation, not PKI/signatures; key distribution unsolved.
+- HMAC shared-secret attestation, not PKI/signatures; key distribution unsolved. `sign` requires the attestor's key, but an in-process holder of the registry object can still inspect its private key store — real deployment keeps keys with attestors, out of the verifier.
 - Poisoning/secret detection is pattern+heuristic based — evadable by
   paraphrase/encoding; scores are calibrated by tests, not by a corpus.
 - Local `put` lets an author write into any namespace (federated import is

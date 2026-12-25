@@ -11,12 +11,15 @@ query negation (-term), escaped leading body tokens, byte-exact verbatim
 (\\===end=== escape, unterminated/multiple blocks are errors), duplicate
 meta is an error (first wins), meta-like unknown fields stay in the body.
 SDK extensions: #include, #defaults, budget tiers, cost/scope/tier fields.
-Single-char terms/triggers match (stopwords excepted); scope is a glob
-(`*`/`?` within a segment, `**` across segments, concrete scope = prefix);
+Single-char terms/triggers match (stopwords excepted); matching folds
+NFC + casefold + Nd digits -> ASCII, mirroring ../ts; numeric grammar
+(conf/cost/date/ref) is ASCII digits only, as in TS. Scope is a glob
+(`*`/`?` within a segment, `**` across segments, concrete scope = prefix,
+parent + global records visible under a descendant query);
 default cost = 24 + body length in Unicode code points (not bytes).
 """
 from __future__ import annotations
-import hashlib, json, math, re, time
+import hashlib, json, math, re, time, unicodedata
 from collections import Counter, deque
 from dataclasses import dataclass, field, asdict
 from datetime import date
@@ -41,16 +44,16 @@ _REC = re.compile(r"^@(\S+)\s+([a-z])\s+(.*)$")
 _FIELD = re.compile(r"^(ev|exp|src|conf|trust|scope|sup|supersedes|rev|review|tier|cost)=(\S+)$")
 _FIELDLIKE = re.compile(r"^[a-z][a-z0-9_]*=\S+$")
 _TRIG = re.compile(r"^!([\w\-äöüß,]+|-)$", re.UNICODE)
-_REF = re.compile(r"^\^(\d+)$")
-_FLOAT = re.compile(r"^-?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$")
-_INT = re.compile(r"^-?\d+$")
+_REF = re.compile(r"^\^([0-9]+)$")  # ASCII digits only, TS parity:
+_FLOAT = re.compile(r"^-?([0-9]+(\.[0-9]*)?|\.[0-9]+)([eE][+-]?[0-9]+)?$")
+_INT = re.compile(r"^-?[0-9]+$")  # Python \d/float()/int() accept e.g. ٣
 _SCOPE_SEG = re.compile(r"[\w.*?-]+", re.UNICODE)
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 _HEADER_FIELDS = {"src", "ev", "exp", "conf", "trust", "scope", "tier", "cost", "rev"}
 
 
 def _valid_date(s) -> bool:
-    if not isinstance(s, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", s):
+    if not isinstance(s, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", s):
         return False
     try:
         date.fromisoformat(s)  # rejects year 0000, month 13, Feb 30, ...
@@ -59,8 +62,27 @@ def _valid_date(s) -> bool:
         return False
 
 
+# Matching fold (stored text/ids/scopes stay exact): NFC + casefold +
+# Nd digits -> ASCII value. Zero-starts table shared with ../ts so both
+# SDKs fold exactly the same digits (newer-Unicode Nd left exact).
+_ND_ZERO = (0x30,0x660,0x6f0,0x7c0,0x966,0x9e6,0xa66,0xae6,0xb66,0xbe6,
+            0xc66,0xce6,0xd66,0xde6,0xe50,0xed0,0xf20,0x1040,0x1090,0x17e0,
+            0x1810,0x1946,0x19d0,0x1a80,0x1a90,0x1b50,0x1bb0,0x1c40,0x1c50,
+            0xa620,0xa8d0,0xa900,0xa9d0,0xa9f0,0xaa50,0xabf0,0xff10,0x104a0,
+            0x10d30,0x11066,0x110f0,0x11136,0x111d0,0x112f0,0x11450,0x114d0,
+            0x11650,0x116c0,0x11730,0x118e0,0x11950,0x11c50,0x11d50,0x11da0,
+            0x11f50,0x16a60,0x16ac0,0x16b50,0x1d7ce,0x1d7d8,0x1d7e2,0x1d7ec,
+            0x1d7f6,0x1e140,0x1e2f0,0x1e4f0,0x1e950,0x1fbf0)
+_ND_FOLD = {z + i: str(i) for z in _ND_ZERO for i in range(10)}
+
+
+def _fold(s: str) -> str:
+    s = unicodedata.normalize("NFC", s).casefold()
+    return unicodedata.normalize("NFC", s).translate(_ND_FOLD)
+
+
 def _tokens(s: str) -> list[str]:
-    return [t for t in _TOKEN.findall(s.lower()) if t not in _STOP]
+    return [t for t in _TOKEN.findall(_fold(s)) if t not in _STOP]
 
 
 def _default_cost(body: str) -> int:
@@ -163,12 +185,15 @@ def _scope_covers(pat: str, other: str) -> bool:
 
 
 def _scope_visible(query_scope: str, record_scope: str) -> bool:
-    """Record visible under a query scope: `global` always; else the
-    record scope overlaps the query glob, or the query covers it
-    (concrete query = prefix, so `repo` sees `repo/capri`)."""
+    """Record visible under a query scope: `global` always; a parent
+    record scope (record `repo`, query `repo/capri`) applies to its
+    descendants, and a descendant record is visible from its parent
+    query (concrete query = prefix, so `repo` sees `repo/capri`);
+    glob record scopes match/overlap the query. Siblings stay hidden."""
     return (record_scope == "global"
             or _scope_overlap(record_scope, query_scope)
-            or _scope_covers(query_scope, record_scope))
+            or _scope_covers(query_scope, record_scope)
+            or _scope_covers(record_scope, query_scope))
 
 
 def _strict_float(s: str):
@@ -236,7 +261,20 @@ class Record:
             raise ValueError("record must be an object")
         d = dict(d)
         # aliases: conf (wins over numeric trust, as in core), sup, review;
-        # trust=<keyword> is the core trust tier, trust=<number> is conf.
+        # trust=<keyword> is the core trust tier, trust=<number> is conf;
+        # trustTier (TS spelling) and trust_tier both read. Conflicting
+        # spellings, or an unknown tier, fail closed: silently dropping
+        # `external` would let an untrusted gate supersede.
+        _tiers = [d[k] for k in ("trust_tier", "trustTier")
+                  if d.get(k) is not None]
+        if len(_tiers) > 1 and _tiers[0] != _tiers[1]:
+            raise ValueError("conflicting trust_tier/trustTier")
+        if _tiers:
+            d["trust_tier"] = _tiers[0]
+        d.pop("trustTier", None)
+        if isinstance(d.get("trust"), str) and d.get("trust_tier") is not None \
+                and d["trust_tier"] != d["trust"]:
+            raise ValueError("conflicting trust/trust_tier")
         if "conf" in d:
             if not isinstance(d.get("trust"), str):
                 d["trust"] = d["conf"]  # explicit conf wins over numeric trust
@@ -267,6 +305,9 @@ class Record:
         for f in ("exp", "src", "rev", "trust_tier"):
             if known.get(f) is not None and not isinstance(known[f], str):
                 raise ValueError(f"{f} must be a string or null")
+        if known.get("trust_tier") is not None \
+                and known["trust_tier"] not in TRUST_TIERS:
+            raise ValueError(f"bad trust tier {known['trust_tier']!r}")
         if "source" in known and not isinstance(known["source"], str):
             raise ValueError("source must be a string")
         if "line" in known:
@@ -761,7 +802,10 @@ def _authorized_superseded(records, today, scope=None):
     cyclic = _cyclic_nodes(_graph(records))
     out = set()
     for r in records:
-        if r.ev not in ("verified", "reported") or r.trust_tier == "external":
+        # external (or unknown/bogus) trust tier never retires a record,
+        # gates included; only system/repo/user/absent may supersede.
+        if r.ev not in ("verified", "reported") \
+                or r.trust_tier not in (None, "system", "repo", "user"):
             continue
         if r.exp and (not _valid_date(r.exp)
                       or date.fromisoformat(r.exp) < today):
@@ -772,7 +816,7 @@ def _authorized_superseded(records, today, scope=None):
                 continue
             if r.id in cyclic and t in cyclic:
                 continue
-            if EVIDENCE[r.ev] < EVIDENCE.get(tgt.ev, 0.4):
+            if EVIDENCE[r.ev] < EVIDENCE.get(tgt.ev, 0.0):
                 continue
             if tgt.kind in ("g", "r") and r.kind != tgt.kind:
                 continue
@@ -903,7 +947,7 @@ class Capri:
         today = today or date.today()
         if k == 0 or budget == 0:
             return []
-        negq = {w for w in re.findall(r"(?:^|\s)-([^\W_]+)", query.lower(),
+        negq = {w for w in re.findall(r"(?:^|\s)-([^\W_]+)", _fold(query),
                                       re.UNICODE) if w not in _STOP}
         q = list(dict.fromkeys(t for t in _tokens(query) if t not in negq))
         if not q:
@@ -916,9 +960,9 @@ class Capri:
         for r in self.records:
             counts = Counter(_tokens(r.body))
             trig_parts = {p for t in r.triggers
-                          for p in t.lower().split("-") if p}
+                          for p in _fold(t).split("-") if p}
             neg_parts = {p for t in r.neg
-                         for p in t.lower().split("-") if p}
+                         for p in _fold(t).split("-") if p}
             docs.append((counts, trig_parts, neg_parts))
             for t in set(counts) | trig_parts:
                 df[t] += 1
@@ -931,6 +975,8 @@ class Capri:
                 continue
             if r.id in superseded:
                 continue
+            if r.ev not in EVIDENCE:
+                continue  # unknown ev fails closed, no opt-in
             if r.ev == "failed" and not include_failed:
                 continue
             if not include_expired and r.exp:
@@ -953,7 +999,7 @@ class Capri:
                 continue
             trust = min(1.0, max(0.0, r.trust)) \
                 if isinstance(r.trust, (int, float)) and math.isfinite(r.trust) else 0.5
-            score *= (0.5 + 0.5 * trust) * EVIDENCE.get(r.ev, 0.4)
+            score *= (0.5 + 0.5 * trust) * EVIDENCE.get(r.ev, 0.0)
             score *= {"hot": 1.2, "warm": 1.0, "cold": 0.7}.get(r.tier, 1.0)
             scored.append((score, idx, r))
         eff = lambda r: max(r.cost, 1) if isinstance(r.cost, int) else 1
@@ -985,7 +1031,7 @@ class Capri:
                 days = (date.fromisoformat(r.exp) - today).days
                 fresh = 0.2 if days < 0 else min(1.0, 0.5 + days / 365)
         superseded = r.id in self.superseded_by
-        score = EVIDENCE.get(r.ev, 0.4) * (0.4 + 0.6 * r.trust) * fresh
+        score = EVIDENCE.get(r.ev, 0.0) * (0.4 + 0.6 * r.trust) * fresh
         if superseded:
             score *= 0.25
         grade = ("strong" if score >= 0.7 else "usable" if score >= 0.45

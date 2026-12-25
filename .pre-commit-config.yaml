@@ -1,13 +1,23 @@
+# Local hooks for this repo (paths are repo-root relative, which is
+# correct for repo: local; external consumers use
+# .pre-commit-hooks.yaml instead). Canonical capri/1 validation goes
+# through capri_sdk.py, legacy .capri3 and fmt through the tooling
+# CLI -- the two CLIs are not interchangeable.
 repos:
   - repo: local
     hooks:
       - id: capri-validate
-        name: capri validate
+        name: capri validate (canonical capri/1)
+        entry: python3 capri_sdk.py validate
+        language: system
+        files: \.capri$
+      - id: capri-validate-legacy
+        name: capri validate (legacy capri/3, tooling CLI)
         entry: python3 tooling/capri.py validate
         language: system
-        files: \.capri3?$
+        files: \.capri3$
       - id: capri-fmt-check
-        name: capri fmt --check
+        name: capri fmt --check (tooling CLI)
         entry: python3 tooling/capri.py fmt --check
         language: system
         files: \.capri3?$

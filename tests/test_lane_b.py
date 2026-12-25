@@ -120,14 +120,21 @@ class McpStrictness(unittest.TestCase):
                            {"path": "sub/A.CAPRI", "q": "alpha"})
                 self.assertFalse(r["abstain"])
                 self.assertEqual(len(M._cache), 1)
-                # same size + restored mtime => cache key unchanged,
-                # cached text served (proves cache, keyed on fd stat)
+                # unchanged file => cache hit, still one entry
+                r = M.call("capri_query",
+                           {"path": "sub/A.CAPRI", "q": "alpha"})
+                self.assertFalse(r["abstain"], "expected cache hit")
+                self.assertEqual(len(M._cache), 1)
+                # same size + restored mtime still misses: ctime is in
+                # the key and utime cannot restore it, so fresh text
+                # (Omega) is served and alpha no longer matches
                 st = f.stat()
                 f.write_text("@1 f ev=verified Omega beta gamma\n")
                 os.utime(f, ns=(st.st_atime_ns, st.st_mtime_ns))
                 r = M.call("capri_query",
                            {"path": "sub/A.CAPRI", "q": "alpha"})
-                self.assertFalse(r["abstain"], "expected cache hit")
+                self.assertTrue(r["abstain"],
+                                "ctime change must invalidate cache")
                 # new mtime => fresh read, no stale hit
                 os.utime(f, ns=(st.st_atime_ns, st.st_mtime_ns + 10**9))
                 r = M.call("capri_query",

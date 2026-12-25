@@ -1,9 +1,9 @@
-#capri/1 ev=reported scope=repo/capri tier=warm trust=0.7
+#capri/1 scope=repo/capri tier=warm
 #include base.capri
 @1 g ev=verified src=spec:2 trust=0.9 tier=hot !merge,ci Merge only when exact-head checks are green
-@2 r trust=0.8 !memory,recall Search memory before answering history questions
+@2 r ev=reported trust=0.8 !memory,recall Search memory before answering history questions
 @3 f ev=verified src=bench:1 supersedes=old1 trust=0.85 !format Retrieval returns far fewer chars than grep
-@4 d scope=repo/other trust=0.5 tier=cold !format Other-repo format decision, cold tier
+@4 d ev=reported scope=repo/other trust=0.5 tier=cold !format Other-repo format decision, cold tier
 ===verbatim===
 byte-exact block
 ===end===

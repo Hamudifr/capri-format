@@ -313,7 +313,7 @@ class MergeDeep(unittest.TestCase):
         self.assertNotIn("<verbatim block", text)
 
     def test_header_and_comments_preserved(self):
-        base = "#capri/1 ev=verified src=x\n# keep me\n@1 f alpha\n"
+        base = "#capri/1 src=x\n# keep me\n@1 f ev=verified alpha\n"
         ours = base.replace("alpha", "alpha ours")
         theirs = base + "@2 f beta\n"
         text, conf = MG.merge(base, ours, theirs)
@@ -524,10 +524,19 @@ class SchemaEditorDeep(unittest.TestCase):
         self.assertEqual(lang["comments"]["lineComment"], "#")
 
     def test_precommit_hooks(self):
-        hooks = (ROOT / "tooling/.pre-commit-hooks.yaml").read_text()
-        self.assertIn(r"\.capri3?$", hooks)
-        self.assertIn("tooling/capri.py validate", hooks)
-        self.assertIn("tooling/capri.py fmt --check", hooks)
+        # Hook-repo entries must resolve from the consumer's root:
+        # canonical validate via the installed console script, tooling
+        # hooks via language: script -- never a checkout-relative
+        # `python3 tooling/capri.py` system entry.
+        for rel in (".pre-commit-hooks.yaml",
+                    "tooling/.pre-commit-hooks.yaml"):
+            hooks = (ROOT / rel).read_text()
+            self.assertIn(r"\.capri3?$", hooks)
+            self.assertIn("entry: capri validate", hooks)
+            self.assertIn("language: python", hooks)
+            self.assertIn("entry: tooling/capri fmt --check", hooks)
+            self.assertIn("language: script", hooks)
+            self.assertNotIn("entry: python3 tooling/capri.py", hooks)
         example = (ROOT / "tooling/examples/.pre-commit-config.yaml").read_text()
         self.assertIn(r"\.capri3?$", example)
         self.assertNotIn("lane4", example)

@@ -1,4 +1,4 @@
-#capri/1 src=README.md eol=1 sha=a2ba301e65be
+#capri/1 src=README.md eol=1 sha=851a22e173f7
 @1 f !- ^0
 @2 f ^2
 @3 f ^4
@@ -7,71 +7,71 @@
 @6 f ^8
 @7 f ^9
 @8 f ^11
-@9 f ^14
-@10 f !mcp,server,itself,run,clone ^24
-@11 f ^25
-@12 f ^26
-@13 f ^27
-@14 f ^28
-@15 f ^29
-@16 f ^30
-@17 g ^31
-@18 f ^32
-@19 g ^35
-@20 f ^38
-@21 f ^41
-@22 f ^44
-@23 f ^45
-@24 f ^51
-@25 f ^54
-@26 f ^55
-@27 f ^61
-@28 f ^64
-@29 f ^65
-@30 g ^70
-@31 f ^73
-@32 f ^75
-@33 f ^77
-@34 f ^78
-@35 f ^79
-@36 f ^80
-@37 f ^82
-@38 f ^83
-@39 f ^85
-@40 f ^86
-@41 f ^87
-@42 f ^88
-@43 f ^92
-@44 f ^93
-@45 f ^94
-@46 f ^95
-@47 f ^99
-@48 r ^100
-@49 f ^101
-@50 f ^102
-@51 f ^103
-@52 f ^104
-@53 g ^107
-@54 f ^108
-@55 g ^109
-@56 f ^112
-@57 f ^113
-@58 f ^114
-@59 f ^119
-@60 f ^122
-@61 f !selftest,pass ^129
-@62 f ^132
-@63 f ^135
-@64 f ^140
-@65 f ^143
-@66 f !examples,skill,capri,valid ^147
-@67 f ^148
+@9 f ^24
+@10 f ^25
+@11 f ^26
+@12 f ^27
+@13 f ^28
+@14 f ^29
+@15 f ^30
+@16 g ^31
+@17 f ^32
+@18 f ^38
+@19 f ^40
+@20 f ^41
+@21 f ^48
+@22 f ^50
+@23 f ^51
+@24 f ^58
+@25 f ^60
+@26 f ^61
+@27 f ^68
+@28 g ^70
+@29 f ^73
+@30 f ^75
+@31 f ^77
+@32 f ^78
+@33 f ^79
+@34 f ^80
+@35 f ^82
+@36 f ^83
+@37 f ^85
+@38 f ^86
+@39 f ^87
+@40 f ^88
+@41 f ^90
+@42 f ^92
+@43 f ^93
+@44 f ^94
+@45 f ^95
+@46 f ^99
+@47 r ^100
+@48 f ^101
+@49 f ^102
+@50 f ^103
+@51 f ^104
+@52 f ^112
+@53 f ^113
+@54 f ^114
+@55 f !try ^118
+@56 f ^119
+@57 f ^126
+@58 f ^128
+@59 f ^129
+@60 f ^135
+@61 f ^137
+@62 f ^139
+@63 f ^140
+@64 f ^147
+@65 f ^148
+@66 f ^150
+@67 f ^152
 @68 f ^153
-@69 f ^156
-@70 f ^159
-@71 f ^160
-@72 f ^161
-@73 g ^162
+@69 f ^159
+@70 f ^160
+@71 f ^161
+@72 g ^162
+@73 f ^164
 @74 f ^166
 @75 f ^167
 @76 f ^168
@@ -79,262 +79,278 @@
 @78 f ^170
 @79 f ^172
 @80 f ^174
-@81 g !examples,skill,capri,valid,anatomy ^179
-@82 f ^180
-@83 f ^181
-@84 f ^182
-@85 f ^183
-@86 f ^184
-@87 f ^185
-@88 f !examples,skill,capri,valid,grammar ^191
-@89 f ^192
-@90 f ^193
-@91 f ^196
-@92 f ^197
-@93 f ^198
-@94 f ^199
-@95 f ^201
-@96 f ^203
-@97 g ^204
-@98 g ^205
-@99 f ^206
-@100 f ^207
-@101 f ^208
-@102 f ^209
-@103 f ^210
-@104 g ^211
-@105 f ^212
-@106 f ^213
-@107 f ^214
-@108 f ^215
-@109 g ^216
-@110 g ^218
-@111 f ^219
-@112 f ^220
-@113 f ^221
-@114 f ^222
-@115 f ^223
-@116 f ^224
-@117 f ^225
-@118 f ^227
-@119 f ^228
-@120 f ^230
-@121 f ^232
-@122 f ^233
-@123 f ^234
-@124 f ^235
-@125 f ^236
-@126 f ^237
-@127 f ^238
-@128 f ^239
-@129 f ^241
-@130 f ^242
-@131 f ^243
-@132 f ^245
-@133 f !examples,skill,capri,valid,capabilities ^250
-@134 f ^252
-@135 f ^253
-@136 f ^254
-@137 f ^259
-@138 f ^261
-@139 f ^262
-@140 f ^263
-@141 f ^264
-@142 f ^269
-@143 f ^271
-@144 f ^272
-@145 f ^273
-@146 r ^278
-@147 g ^280
-@148 f ^281
-@149 f ^282
-@150 f ^287
-@151 f ^289
-@152 f ^290
-@153 f ^291
-@154 f ^296
-@155 f ^298
-@156 f ^299
-@157 f ^300
-@158 f ^305
-@159 f ^307
-@160 f ^308
-@161 f ^309
-@162 f ^310
-@163 f ^314
-@164 f !examples,skill,capri,valid,sdk ^318
-@165 f ^319
-@166 f ^321
-@167 f ^324
-@168 f ^325
-@169 f ^326
-@170 f ^327
-@171 f ^330
-@172 f ^333
-@173 f ^335
-@174 f ^336
-@175 f ^337
-@176 g ^338
-@177 f ^339
-@178 f ^342
-@179 f !examples,skill,capri,valid,demos ^346
-@180 f ^347
-@181 f ^348
-@182 f ^349
-@183 f ^350
-@184 f ^351
-@185 g ^352
-@186 f ^353
-@187 f ^354
-@188 f ^355
-@189 f ^356
-@190 f ^357
-@191 f ^358
-@192 f ^359
-@193 f ^360
-@194 f !examples,skill,capri,valid,measured ^364
-@195 f ^365
-@196 f ^366
-@197 f ^368
-@198 f ^370
-@199 f ^372
-@200 f ^373
-@201 f ^374
-@202 f ^376
-@203 f ^377
-@204 f ^378
-@205 f ^379
-@206 f ^380
-@207 f ^382
-@208 f ^383
-@209 f ^384
-@210 f ^385
-@211 f ^386
-@212 f ^387
-@213 f ^388
-@214 f ^390
-@215 f ^391
-@216 f ^392
-@217 f ^393
-@218 f ^394
-@219 f ^396
-@220 f ^397
-@221 f ^398
-@222 f ^399
-@223 f ^400
-@224 f ^401
-@225 f ^402
-@226 f ^403
-@227 r ^405
-@228 f ^406
-@229 f ^407
-@230 f !examples,skill,capri,valid,adoption ^411
-@231 f ^413
-@232 f ^414
-@233 f ^415
-@234 g ^416
-@235 f ^418
-@236 f ^419
-@237 g ^420
-@238 g ^421
-@239 f ^422
-@240 f ^424
-@241 f ^425
-@242 f ^426
-@243 f ^427
-@244 g ^428
-@245 f ^429
-@246 f ^431
-@247 f ^433
-@248 f ^434
-@249 f ^435
-@250 f ^436
-@251 f ^437
-@252 f ^438
-@253 f ^439
-@254 r ^440
-@255 f ^441
-@256 f ^442
-@257 f ^444
-@258 f !examples,skill,capri,valid,faq ^449
+@81 f !grammar ^196
+@82 f ^197
+@83 f ^198
+@84 f ^199
+@85 f ^201
+@86 f ^203
+@87 g ^204
+@88 g ^205
+@89 f ^206
+@90 f ^207
+@91 f ^208
+@92 f ^209
+@93 f ^210
+@94 g ^211
+@95 f ^212
+@96 f ^213
+@97 f ^214
+@98 f ^215
+@99 g ^216
+@100 g ^218
+@101 f ^219
+@102 f ^220
+@103 f ^221
+@104 f ^222
+@105 f ^223
+@106 f ^224
+@107 f ^225
+@108 f ^226
+@109 f ^228
+@110 f ^229
+@111 f ^231
+@112 f ^233
+@113 f ^234
+@114 f ^235
+@115 f ^236
+@116 f ^237
+@117 f ^238
+@118 f ^239
+@119 f ^240
+@120 f ^242
+@121 f ^243
+@122 f ^244
+@123 f ^246
+@124 f !capabilities ^250
+@125 f ^251
+@126 f ^253
+@127 f ^254
+@128 f ^255
+@129 f ^257
+@130 f ^259
+@131 f ^260
+@132 f ^262
+@133 f ^263
+@134 f ^264
+@135 f ^265
+@136 f ^267
+@137 f ^269
+@138 f ^270
+@139 f ^272
+@140 f ^273
+@141 f ^274
+@142 f ^276
+@143 f ^278
+@144 r ^279
+@145 g ^281
+@146 f ^282
+@147 f ^283
+@148 f ^285
+@149 f ^287
+@150 f ^288
+@151 f ^290
+@152 f ^291
+@153 f ^292
+@154 f ^294
+@155 f ^296
+@156 f ^297
+@157 f ^299
+@158 f ^300
+@159 f ^301
+@160 f ^303
+@161 f ^305
+@162 f ^306
+@163 f ^308
+@164 f ^309
+@165 f ^310
+@166 f ^311
+@167 f ^313
+@168 f ^315
+@169 f !sdk ^319
+@170 f ^320
+@171 f ^322
+@172 f ^331
+@173 f ^343
+@174 f !examples,demos ^347
+@175 f ^348
+@176 f ^349
+@177 f ^350
+@178 f ^351
+@179 f ^352
+@180 g ^353
+@181 f ^354
+@182 f ^355
+@183 f ^356
+@184 f ^357
+@185 f ^358
+@186 f ^359
+@187 f ^360
+@188 f ^361
+@189 f !measured ^365
+@190 f ^366
+@191 f ^367
+@192 f ^369
+@193 f ^371
+@194 f ^373
+@195 f ^374
+@196 f ^375
+@197 f ^377
+@198 f ^378
+@199 f ^379
+@200 f ^380
+@201 f ^381
+@202 f ^383
+@203 f ^384
+@204 f ^385
+@205 f ^386
+@206 f ^387
+@207 f ^388
+@208 f ^389
+@209 f ^390
+@210 f ^391
+@211 f ^392
+@212 f ^393
+@213 f ^394
+@214 f ^395
+@215 f ^396
+@216 f ^397
+@217 f ^398
+@218 f ^400
+@219 f ^401
+@220 f ^402
+@221 f ^403
+@222 f ^404
+@223 f ^406
+@224 f ^407
+@225 f ^408
+@226 f ^409
+@227 f ^410
+@228 f ^411
+@229 f ^412
+@230 f ^413
+@231 r ^415
+@232 f ^416
+@233 f ^417
+@234 f !adoption ^421
+@235 f ^423
+@236 f ^424
+@237 f ^425
+@238 g ^426
+@239 f ^428
+@240 f ^429
+@241 g ^430
+@242 g ^431
+@243 f ^432
+@244 f ^434
+@245 f ^435
+@246 f ^436
+@247 f ^437
+@248 g ^438
+@249 f ^439
+@250 f ^441
+@251 f ^443
+@252 f ^444
+@253 f ^445
+@254 f ^446
+@255 f ^447
+@256 f ^448
+@257 f ^449
+@258 r ^450
 @259 f ^451
 @260 f ^452
-@261 f ^457
-@262 r ^459
-@263 f ^460
+@261 f ^454
+@262 f !faq ^458
+@263 f ^459
 @264 f ^461
-@265 f ^466
-@266 f ^468
-@267 f ^469
-@268 f ^474
-@269 f ^476
-@270 f ^477
-@271 f ^482
-@272 f ^484
-@273 f ^485
-@274 f ^490
-@275 f ^492
-@276 f ^496
-@277 f !examples,skill,capri,valid,honest ^500
-@278 g ^501
-@279 f ^502
-@280 f ^503
-@281 f ^504
-@282 f ^505
-@283 f ^506
-@284 f ^507
-@285 f ^508
-@286 f ^509
-@287 f ^510
-@288 f ^511
-@289 f ^512
-@290 f ^513
-@291 f ^514
-@292 g ^515
-@293 f ^516
-@294 f ^517
-@295 f ^518
-@296 f ^519
-@297 f ^520
-@298 f ^521
-@299 f ^522
-@300 f !examples,skill,capri,valid,repository ^526
-@301 f ^528
-@302 f ^529
-@303 f ^530
-@304 f ^531
-@305 f ^532
-@306 f ^533
-@307 f ^534
-@308 f ^535
-@309 f ^536
-@310 f ^537
-@311 f ^538
-@312 f ^539
-@313 f ^540
-@314 f ^541
-@315 f ^542
-@316 f ^543
-@317 f !examples,skill,capri,valid,license ^547
-@318 f !examples,skill,capri,valid,repository ^551
-@319 f ^552
-@320 g ^553
-@321 f ^554
-@322 f ^555
-@323 f ^556
-@324 f ^557
-@325 f ^558
-@326 f ^559
-@327 f !examples,skill,capri,valid,more ^562
-@328 f ^563
-@329 f ^564
-@330 f ^565
-@331 f ^566
-@332 f ^567
-@333 f ^568
-@334 f ^569
-@335 f ^570
-@336 f ^571
+@265 f ^462
+@266 f ^464
+@267 f ^466
+@268 f ^467
+@269 r ^469
+@270 f ^470
+@271 f ^471
+@272 f ^473
+@273 f ^475
+@274 f ^476
+@275 f ^478
+@276 f ^479
+@277 f ^481
+@278 f ^483
+@279 f ^484
+@280 f ^486
+@281 f ^487
+@282 f ^489
+@283 f ^491
+@284 f ^492
+@285 f ^494
+@286 f ^495
+@287 f ^497
+@288 f ^499
+@289 f ^500
+@290 f ^502
+@291 f ^504
+@292 f ^506
+@293 f !honest,limits ^510
+@294 g ^511
+@295 f ^512
+@296 f ^513
+@297 f ^514
+@298 f ^515
+@299 f ^516
+@300 f ^517
+@301 f ^518
+@302 f ^519
+@303 f ^520
+@304 f ^521
+@305 f ^522
+@306 f ^523
+@307 f ^524
+@308 g ^525
+@309 f ^526
+@310 f ^527
+@311 f ^528
+@312 f ^529
+@313 f ^530
+@314 f ^531
+@315 f ^532
+@316 f !repository,contents ^536
+@317 f ^538
+@318 f ^539
+@319 f ^540
+@320 f ^541
+@321 f ^542
+@322 f ^543
+@323 f ^544
+@324 f ^545
+@325 f ^546
+@326 f ^547
+@327 f ^548
+@328 f ^549
+@329 f ^550
+@330 f ^551
+@331 f ^552
+@332 f ^553
+@333 f !license ^557
+@334 f !repository,format ^561
+@335 f ^562
+@336 g ^563
+@337 f ^564
+@338 f ^565
+@339 f ^566
+@340 f ^567
+@341 f ^568
+@342 f ^569
+@343 f !more,inside ^572
+@344 f ^573
+@345 f ^574
+@346 f ^575
+@347 f ^576
+@348 f ^577
+@349 f ^578
+@350 f ^579
+@351 f ^580
+@352 f ^581
 ===verbatim===
 <div align="center">
 
@@ -413,10 +429,10 @@ Copy-paste client config (replace `/path/to/capri-format` with your clone):
 
 | Language | Path | Status |
 |---|---|---|
-| Python | `capri_sdk.py`, `sdk/python/` | 17 runtime tests declared (`sdk/python/test_runtime.py`) |
-| TypeScript | `sdk/ts/` | 8 tests declared (`sdk/ts/test.ts`) |
-| Go | `sdk/go/` | 7 tests declared; CI is configured to run `go vet` + `go test` — not locally compile-verified |
-| Rust | `sdk/rust/` | 8 tests declared; CI is configured to run `cargo test` — not locally compile-verified |
+| Python | `capri_sdk.py`, `sdk/python/` | 29 runtime tests declared (`sdk/python/test_runtime.py`) |
+| TypeScript | `sdk/ts/` | 113 tests declared (`sdk/ts/test.ts`) |
+| Go | `sdk/go/` | 12 tests declared; CI is configured to run `go vet` + `go test` — not locally compile-verified |
+| Rust | `sdk/rust/` | 13 tests declared; CI is configured to run `cargo test` — not locally compile-verified |
 
 Counts are declared tests in-tree, not a claim that every suite passed
 on this machine; Go/Rust compile evidence comes only from a green CI run.
@@ -557,11 +573,12 @@ order, at most once each. All metadata is optional: a bare
 Unknown kinds/evidence are validation errors, never silently accepted.
 Metadata-like unknown fields (`confidence=`, `expires=`, …) are errors;
 other leading `field=value` text is body, not metadata. A `#capri/1`
-header may carry defaults (`ev= exp= src= conf= scope= tier= cost=
-rev= trust=`) applied to records that omit them, plus compact-form
-`eol=`/`sha=` (verbatim drift check). Compact form: body `^<n>`
-references verbatim line `n` instead of duplicating it, and triggers
-inherit until changed.
+header may carry defaults (`exp= src= conf= scope= tier= cost= rev=`)
+applied to records that omit them, plus compact-form `eol=`/`sha=`
+(verbatim drift check). `ev=`/`trust=` are per-record only — a header
+cannot stamp evidence or trust onto every record it carries.
+Compact form: body `^<n>` references verbatim line `n` instead of
+duplicating it, and triggers inherit until changed.
 
 **Verbatim block:** `===verbatim===` … `===end===` preserves source
 text byte-exact for round-trip.
@@ -721,9 +738,18 @@ metadata mechanism plus slice accounting, not the file extension alone.
 **Reproducible eval harness** (`benchmarks/evals/`, 40 frozen tasks,
 simulated salience agent — not an LLM): `capri_slice` and
 `markdown_meta_rag` with the same evidence/expiry/supersedes metadata
-tie at 35/40 pass@1, stale violations 0/10 each; slice-body estimate
-46.2 vs 64.8 tokens/task (chars/4 of returned bodies only — a full MCP
-JSON reply is larger, ~100 tokens). Again: expiry/supersession
+tie at 35/40 pass@1, stale violations 0/10 each. Token accounting,
+stated like-for-like (chars/4 estimates): the harness charges `.capri`
+46.2 tokens/task for returned **bodies only** vs 64.8 for the
+markdown-meta chunks (heading + body) — not the same delivered
+format. Charging `.capri` its delivered record lines
+(id/kind/evidence/expiry/triggers + body) gives 80.7 tokens/task,
+which flips the comparison: metadata-carrying Markdown is cheaper
+delivered. Through MCP it is larger still: ~157 tokens/task for the
+query result object alone, ~366 on the wire (the result is sent
+twice, as text content plus `structuredContent`), plus a one-time
+~637-token `tools/list`. So no token win is claimed against
+metadata-carrying Markdown; the win is the expiry/supersession
 mechanism, not format magic.
 
 **Different synthetic corpus** (`tooling/benchmark.py`, seed 42, 12 files,
@@ -765,7 +791,7 @@ carries this page verbatim plus a record index, so it is larger than
 `README.md` (exact sizes change with every edit — compare the two
 files, don't quote a frozen ratio). The win is retrieval: one query
 against `examples/rules.capri` (646 chars) returns a 60-char gate body
-instead of the whole file.
+(the delivered record line is somewhat longer) instead of the whole file.
 
 In layers, each useful on its own:
 
@@ -898,7 +924,7 @@ their native formats. Where a `.capri` copy exists, it is canonical;
 this `README.md` is the single explanatory page.
 
 ## More inside
-- `sdk/` Python runtime (17 tests declared) plus TypeScript (8), Go (7)
+- `sdk/` Python runtime (29 tests declared) plus TypeScript (18), Go (7)
   and Rust (8) micro-SDKs; Go/Rust execution is CI-configured, not
   locally compile-verified
 - `mcp_server.py` 4-tool read-only MCP server (query, validate, get, propose); `capri_extras.py` suggest/audit helpers

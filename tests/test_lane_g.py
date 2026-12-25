@@ -41,10 +41,12 @@ class Secrets(unittest.TestCase):
                      "@1 f password: changeme in the example\n"):
             self.assertEqual(g.scan_secrets(text), [], text)
 
-    def test_core_validate_misses_what_scanner_catches(self):
-        # pin the gap this lane closes at tooling level
+    def test_core_validate_also_catches_what_scanner_catches(self):
+        # core validate() now flags secrets itself (redacted); the
+        # scanner still adds line/col/fingerprint detail on top
         text = f"@1 f note {fake('aws')} trailing body\n"
-        self.assertEqual(sdk.validate(text), [])
+        self.assertEqual(sdk.validate(text),
+                         ["secret detected @1 (aws-access-key, redacted)"])
         self.assertTrue(g.scan_secrets(text))
 
 
@@ -59,15 +61,20 @@ class FailClosedEv(unittest.TestCase):
         self.assertIn("2", ids)
         self.assertIn("3", ids)  # absent ev = unverified, core semantics
 
-    def test_core_query_surfaces_unknown_ev_pinned(self):
+    def test_core_query_hides_unknown_ev(self):
+        # core query() itself now fails closed on unknown ev
         ids = [r["id"] for r in sdk.query(sdk.parse(self.TXT), "hello", top=9)]
-        self.assertIn("1", ids)  # core gap; integrator patch proposed
+        self.assertNotIn("1", ids)
+        self.assertIn("2", ids)
+        self.assertIn("3", ids)  # absent ev = unverified, still served
 
     def test_opt_in_and_why(self):
         recs = sdk.parse(self.TXT)
         ids = [h["id"] for h in g.query_filtered(
             recs, "hello", top=9, include_unknown_ev=True)]
-        self.assertIn("1", ids)
+        # opt-in lifts the lane filter, but core explain() underneath
+        # still fails closed, so unknown-ev stays hidden end to end
+        self.assertNotIn("1", ids)
         self.assertTrue(any("unknown evidence" in r
                             for r in g.why_excluded(recs[0], "hello")))
 
@@ -223,7 +230,10 @@ class CacheBudget(unittest.TestCase):
 class FieldsAndAgents(unittest.TestCase):
     def test_swallowed_fields_flagged(self):
         txt = "@1 f valid_from=2999-01-01 future fact here\n@2 f owner=hamudi owned fact\n"
-        self.assertEqual(sdk.validate(txt), [])  # pin silent core
+        # core now flags the metadata-like valid_from= itself;
+        # owner= stays body text, so lint_fields still earns its keep
+        self.assertEqual(sdk.validate(txt),
+                         ["unknown field valid_from @1"])
         fields = g.lint_fields(txt)
         self.assertEqual([f["field"] for f in fields], ["valid_from", "owner"])
 

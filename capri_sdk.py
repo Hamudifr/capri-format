@@ -4,8 +4,10 @@ Record line: @<id> <kind> [ev=<evidence>] [exp=<date>] [src=<ptr>] [!trigger,tri
 Kinds: r rule, g gate, s skill, t state, p pointer, f fact, d decision, q question
 Evidence stages: verified reported inferred unverified waived failed
 Verbatim block: lines between ===verbatim=== and ===end=== preserved byte-exact.
-Compact form (from_md): header `#capri/1 src=<ptr> eol=<0|1>` sets src/ev defaults
-(ev defaults unverified, omitted when so), !triggers inherit until changed (!- clears),
+Compact form (from_md): header `#capri/1 src=<ptr> eol=<0|1>` sets src defaults
+(ev defaults unverified, omitted when so; header defaults may NOT set ev=/trust= --
+evidence and trust are per-record only, a header attempt is a validate error
+and is ignored), !triggers inherit until changed (!- clears),
 and body `^<n>` references verbatim line n instead of duplicating it — storage
 ~1.0x source instead of ~2.16x (records+verbatim both carrying every body).
 parse() resolves refs/defaults, so record dicts match the old expanded form.
@@ -21,7 +23,9 @@ dropped; oversize input raises ValueError (see MAX_* limits).
 Optional extensions (old files unaffected): `conf=<0..1>` explicit confidence,
 negative triggers `!email,-spam` (record is suppressed when a query mentions
 spam), query negation `-term`, char `budget=` and trust/budget tiers
-`tier="L1".."L4"` (top/budget/confidence-floor presets), `scope=<glob>` (`*`/`?` per segment, `**` across segments),
+`tier="L1".."L4"` (top/budget/confidence-floor presets), `scope=<glob>` (`*`/`?` per segment, `**` across segments; a concrete parent
+scope is visible in child-scope queries and unscoped/global records are
+visible in scoped queries),
 `supersedes=<id>` (alias `sup=`, hidden by default), `rev=<date>` review-by,
 canonical fields supersedes/conf/tier=hot|warm|cold; aliases sup/trust=<0..1>/tier=L1..L4 accepted, unknown leading field= tokens flagged,
 header `sha=<hash>` src-drift check, `explain()`, `index()` for repeated
@@ -31,8 +35,13 @@ JSONL converters with common field-name mapping, markdown frontmatter
 title/tags seeding in from_md.
 Query is hybrid BM25(body) + exact-trigger boost, weighted by evidence-stage
 confidence; failed and expired records are excluded unless explicitly included.
+Query fails closed: a record whose ev is not a known stage (case-sensitive,
+so ev=FAILED is invalid, not failed) is never served, and a trust=external
+gate (kind g) is never served as a gate. validate() also scans bodies and
+the verbatim block for secrets (AWS/GitHub keys, database-URL passwords)
+and reports them redacted, never echoing the secret.
 """
-import re, json, math, hashlib, sys, bisect, fnmatch
+import re, json, math, hashlib, sys, bisect, fnmatch, unicodedata
 from collections import Counter, defaultdict
 from datetime import date, datetime
 KINDS=set("rgstp fdq".replace(" ","")); EV={"verified","reported","inferred","unverified","waived","failed"}
@@ -41,15 +50,18 @@ MAX_TEXT=10_000_000; MAX_LINE=100_000; MAX_RECORDS=200_000; MAX_TOP=1000
 MAX_PAIR_CANDIDATES=500_000  # duplicates/contradictions quadratic guard
 REC=re.compile(r'^@(\S+)\s+([a-z])\s+(.*)$'); REF=re.compile(r'^\^(\d+)$')
 ESC=re.compile(r'^\\+===end===$'); META=re.compile(r'^(ev|exp|src|conf|trust|scope|sup|supersedes|rev|review|tier|cost)=(\S+)$')
-FIELDLIKE=re.compile(r'^[a-z][a-z0-9_]*=\S+$')
+FIELDLIKE=re.compile(r'^[A-Za-z][A-Za-z0-9_]*=\S+$')
+# Case-typos of real fields (Ev=, EXP=) are metadata attempts, not body.
+TYPO_META=re.compile(r'^(?:ev|exp|src|conf|trust|scope|sup|supersedes|rev|review|tier|cost)=',re.I)
 ALIAS={'sup':'supersedes','review':'rev'}
-META_LIKE={'confidence','expires','expiry','evidence','source','trigger','triggers','priority','prio','author','namespace','supersede','authority','status','sensitivity','hash','lang','valid_until','until'}
+META_LIKE={'confidence','expires','expiry','evidence','source','trigger','triggers','priority','prio','author','namespace','supersede','authority','status','sensitivity','hash','lang','valid_until','until','expires_at','valid_from','valid_to','expiry_date','effective_from'}
 TIER_ALIAS={'L1':'hot','L2':'warm','L3':'warm','L4':'cold','hot':'hot','warm':'warm','cold':'cold'}
-TRIG=re.compile(r'^!([\w\-äöüß,]+|-)$'); IDOK=re.compile(r'^[A-Za-z0-9][A-Za-z0-9_-]*$')
+TRIG=re.compile(r'^!([\w\u0300-\u036f\-äöüß,]+|-)$'); IDOK=re.compile(r'^[A-Za-z0-9][A-Za-z0-9_-]*$')
 CONF_RE=re.compile(r'^(?:0(?:\.\d*)?|1(?:\.0*)?|\.\d+)(?:[eE][+-]?\d{1,3})?$')
 COST_RE=re.compile(r'^(?:0|[1-9]\d{0,14})$')  # canonical non-negative int, <1e15
 SRC_RE=re.compile(r'^[A-Za-z0-9._/:@#%+=~?&;-]+$')
 SURROGATE=re.compile(r'[\ud800-\udfff]')
+def _norm(s): return unicodedata.normalize('NFC',s).casefold()  # toks/triggers match composed/decomposed + ß/ss
 def _check_text(s,what="text"):
     if not isinstance(s,str): raise TypeError(f"{what} must be str")
     if SURROGATE.search(s): raise ValueError(f"{what} contains lone surrogates (not UTF-8 encodable)")
@@ -148,7 +160,8 @@ def _needs_escape(tok):
     Iterative: a body of 100k backslashes must not recurse."""
     core=tok.lstrip("\\")
     if META.match(core) or TRIG.match(core) or REF.match(core): return True
-    return bool(FIELDLIKE.match(core) and core.split('=',1)[0] in META_LIKE)
+    return bool(FIELDLIKE.match(core) and (core.split('=',1)[0] in META_LIKE
+                                           or TYPO_META.match(core)))
 def _escape_body(body):
     """Render-time guard: body text can never inject leading metadata.
     A single backslash before a metadata-like first token marks it as body;
@@ -187,16 +200,19 @@ def _parse(text):
                 if k in seen_h or kk in seen_c:
                     errs.append(f"duplicate header field {k}"); continue
                 seen_h.add(k); seen_c.add(kk)
-                if k=="src" and v and len(v)<=500 and SRC_RE.match(v):
+                if k in ("ev","trust"):
+                    # Evidence/trust are per-record: a header must not stamp
+                    # verified/system onto every record it carries.
+                    errs.append(f"header cannot set {k} (per-record only)")
+                elif k=="src" and v and len(v)<=500 and SRC_RE.match(v):
                     dsrc=v; header_defaults["src"]=v
                 elif k=="eol" and v in ("0","1"): eol=int(v)
                 elif k=="sha" and re.fullmatch(r'[0-9a-f]{12}',v): hsha=v
-                elif kk in ("ev","exp","conf","scope","tier","cost","rev","trust") and v:
+                elif kk in ("exp","conf","scope","tier","cost","rev") and v:
                     if kk=="tier": v=TIER_ALIAS.get(v,v)
-                    ok={"ev":v in EV,"exp":_valid_date(v),"rev":_valid_date(v),
+                    ok={"exp":_valid_date(v),"rev":_valid_date(v),
                         "conf":_conf_value(v) is not None,"scope":_valid_scope(v),
-                        "tier":v in ("hot","warm","cold"),"cost":bool(COST_RE.match(v)),
-                        "trust":v in ("system","repo","user","external")}[kk]
+                        "tier":v in ("hot","warm","cold"),"cost":bool(COST_RE.match(v))}[kk]
                     if ok: header_defaults[kk]=v
                     else: errs.append(f"bad header field {k}={v}")
                 else: errs.append(f"bad header field {k}={v}")
@@ -226,7 +242,8 @@ def _parse(text):
                 if k in seen or raw in seen_raw:
                     errs.append(f"duplicate meta {k} @{m.group(1)}")
                 else: seen.add(k); seen_raw.add(raw); meta[k]=v
-            elif FIELDLIKE.match(tok) and tok.split('=',1)[0] in META_LIKE:
+            elif FIELDLIKE.match(tok) and (tok.split('=',1)[0] in META_LIKE
+                                           or TYPO_META.match(tok)):
                 errs.append(f"unknown field {tok.split('=',1)[0]} @{m.group(1)}")
                 break  # never silently drop the token from the body
             elif FIELDLIKE.match(tok):
@@ -239,8 +256,10 @@ def _parse(text):
                     parts=[] if tg.group(1)=="-" else tg.group(1).split(",")
                     if any(p in ("","-") for p in parts):
                         errs.append(f"bad trigger @{m.group(1)}")
-                    trig=[p for p in parts if p and not p.startswith("-")]
-                    neg=[p[1:] for p in parts if p.startswith("-") and len(p)>1]
+                    trig=[unicodedata.normalize("NFC",p) for p in parts
+                          if p and not p.startswith("-")]
+                    neg=[unicodedata.normalize("NFC",p[1:]) for p in parts
+                         if p.startswith("-") and len(p)>1]
             else: break
             pos=tm.end()
         if "!" not in seen and not compact: trig=[]; neg=[]
@@ -274,7 +293,7 @@ def _trigger_ok(t):
     unicode alphanumerics (no underscore), not a stopword. Single letters
     match (query terms include them); !the / !a / !_x / !e--mail cannot."""
     if not isinstance(t,str) or not t or len(t)>200: return False
-    segs=t.lower().split("-")
+    segs=_norm(t).split("-")
     if any(not seg or not re.fullmatch(r'[^\W_]+',seg,re.UNICODE) for seg in segs):
         return False
     return any(seg not in STOP for seg in segs)
@@ -309,9 +328,9 @@ def _semantic_errors(recs,today,strict=False,allow_expired=False):
         trig=r.get("triggers",[]); neg=r.get("neg",[])
         if (not isinstance(trig,list) or not isinstance(neg,list)
                 or any(not _trigger_ok(t) for t in trig+neg)
-                or len({t.lower() for t in trig})!=len(trig)
-                or len({t.lower() for t in neg})!=len(neg)
-                or {t.lower() for t in trig}&{t.lower() for t in neg}):
+                or len({_norm(t) for t in trig})!=len(trig)
+                or len({_norm(t) for t in neg})!=len(neg)
+                or {_norm(t) for t in trig}&{_norm(t) for t in neg}):
             errs.append(f"bad trigger {rid}")
         if REF.match(r["body"]): errs.append(f"bad ref {rid}")
         elif not r["body"]: errs.append(f"empty body {rid}")
@@ -334,17 +353,34 @@ def _semantic_errors(recs,today,strict=False,allow_expired=False):
     for cyc in _supersede_cycles(recs):
         errs.append("supersedes cycle "+"->".join(cyc))
     return errs
+SECRET_PATTERNS=[("aws-access-key",re.compile(r'\b(?:AKIA|ASIA)[0-9A-Z]{16}\b')),
+                 ("github-token",re.compile(r'\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{20,})\b')),
+                 ("database-url-password",re.compile(r'\b(?:postgres(?:ql)?|mysql|mongodb(?:\+srv)?|redis|amqp)://[^\s:/@]+:[^\s@]+@',re.I))]
+def _secret_kinds(text):
+    return [name for name,pat in SECRET_PATTERNS if pat.search(text)]
+def _redact(text):
+    for _,pat in SECRET_PATTERNS: text=pat.sub("[redacted]",text)
+    return text
 def validate(text, today=None, strict=False):
     """Schema errors as strings; [] means valid. strict=True also requires
     evidence, triggers, provenance src for verified/reported, and unique bodies.
     today= accepts date/datetime/'YYYY-MM-DD'; anything else raises ValueError."""
     today=_today_str(today)
     if not isinstance(strict,bool): raise TypeError("strict must be bool")
-    try: recs,_,errs,_=_parse(text)
-    except ValueError as e: return [str(e)]
+    try: recs,vtext,errs,_=_parse(text)
+    except ValueError as e: return [_redact(str(e))]
     errs=list(errs)
     if not recs: errs.append("no records")
-    return errs+_semantic_errors(recs,today,strict=strict)
+    reported=set()
+    for r in recs:
+        for kind in _secret_kinds(r["body"]+" "+str(r.get("src",""))):
+            errs.append(f"secret detected @{r['id']} ({kind}, redacted)")
+            reported.add(kind)
+    if vtext:  # secrets hiding in non-record verbatim lines (fences, short lines)
+        for kind in _secret_kinds(vtext):
+            if kind not in reported:
+                errs.append(f"secret detected in verbatim ({kind}, redacted)")
+    return [_redact(e) for e in errs+_semantic_errors(recs,today,strict=strict)]
 def _supersede_cycles(recs):
     """Cycles (SCCs of size>1) in the supersedes graph, as id lists.
     Iterative Tarjan: deep chains neither recurse nor touch the
@@ -386,7 +422,7 @@ def _words(t):
     # Letters+marks+numbers: Devanagari vowel signs stay attached.
     # CJK runs (no spaces) emit unigrams+bigrams so substring queries match.
     out=[]
-    for w in re.findall(r'[^\W_][\w\u0300-\u036f\u0900-\u097f]*',t.lower(),re.UNICODE):
+    for w in re.findall(r'[^\W_][\w\u0300-\u036f\u0900-\u097f]*',_norm(t),re.UNICODE):
         w=w.strip('_')
         if not w: continue
         if _CJK.search(w):
@@ -401,12 +437,12 @@ def _words(t):
     return out
 def toks(t):
     _check_text(t,"text")
-    return [w for w in _words(t) if w not in STOP and (len(w)>=2 or _CJK.match(w))]
+    return [w for w in _words(t) if w not in STOP and (len(w)>=2 or w.isdigit() or _CJK.match(w))]
 def _qterms(t):
     _check_text(t,"query")
     return [w for w in _words(t) if w not in STOP]
 def _trig_terms(r,key="triggers"):
-    return {p for t in r.get(key,[]) for p in t.lower().split("-")
+    return {p for t in r.get(key,[]) for p in _norm(t).split("-")
             if p and p not in STOP and re.fullmatch(r'[^\W_]+',p,re.UNICODE)}
 def _materialize(recs,what="records"):
     if isinstance(recs,(str,bytes,dict)): raise TypeError(f"{what} must be an iterable of record dicts")
@@ -460,7 +496,7 @@ def _superseded_ids(recs,today=None,scope=None):
 def confidence(r):
     # conf is an author assertion capped by evidence: unverified conf=0.99
     # must never outrank verified (evidence inflation guard, P0/P1 verify).
-    cap=EV_CONF.get(r.get("ev"),EV_CONF["unverified"])
+    cap=EV_CONF.get(r.get("ev"),0.0 if r.get("ev") is not None else EV_CONF["unverified"])
     c=r.get("conf")
     if isinstance(c,(int,float)) and not isinstance(c,bool) and 0<=c<=1: return min(float(c),cap)
     return cap
@@ -515,6 +551,24 @@ def _expand(term,vocab):
     cap=1 if len(term)<=4 else 2
     scored=[(_edit(term,v,cap),v) for v in vocab if abs(len(v)-len(term))<=cap]
     return [v for d,v in sorted(scored) if d<=cap][:3]
+def _scope_applies(rec_scope,query_scope):
+    """Record visible in a scoped query: unscoped/global always; glob
+    overlap; or a concrete parent scope (backend) inside a child query
+    (backend/api). A glob parent (backend/*) does not stretch deeper."""
+    if not rec_scope: return True
+    if _scope_overlap(rec_scope,query_scope): return True
+    if _valid_scope(rec_scope) and "*" not in rec_scope and "?" not in rec_scope:
+        rp,qp=rec_scope.split("/"),query_scope.split("/")
+        return len(rp)<len(qp) and qp[:len(rp)]==rp
+    return False
+def _servable(r,include_failed):
+    """Fail-closed query gate: unknown ev (incl. case typos like FAILED)
+    is never served; an external gate is never served as a gate."""
+    ev=r.get("ev")
+    if ev is not None and ev not in EV: return False
+    if ev=="failed" and not include_failed: return False
+    if r.get("trust")=="external" and r.get("kind")=="g": return False
+    return True
 TIERS={"L1":{"top":2,"budget":240,"min_confidence":0.8},
        "L2":{"top":3,"budget":600,"min_confidence":0.4},
        "L3":{"top":5,"budget":1500,"min_confidence":0.2},
@@ -555,7 +609,7 @@ def _rank(recs,q,top=None,budget=None,trigger_boost=1.0,confidence_weight=True,
     if scope is not None and not _valid_scope(scope):
         raise ValueError(f"bad scope {scope!r}")
     today=_today_str(today)
-    negq={w for w in re.findall(r'(?:^|\s)-([^\W_]+)',q.lower(),re.UNICODE)
+    negq={w for w in re.findall(r'(?:^|\s)-([^\W_]+)',_norm(q),re.UNICODE)
           if w not in STOP}
     qt=list(dict.fromkeys(t for t in _qterms(q) if t not in negq)); qtset=set(qt)
     syn={}
@@ -592,9 +646,9 @@ def _rank(recs,q,top=None,budget=None,trigger_boost=1.0,confidence_weight=True,
         avg=(total/N if N else 1) or 1; out=[]
         for ri,r,n,tf,tt,neghit in rows:
             if neghit: continue
-            if not include_failed and r.get("ev")=="failed": continue
+            if not _servable(r,include_failed): continue
             if not include_expired and "exp" in r and (not _valid_date(r["exp"]) or r["exp"]<today): continue
-            if scope and r.get("scope") and not _scope_overlap(r["scope"],scope): continue
+            if scope and not _scope_applies(r.get("scope"),scope): continue
             if not include_superseded and r["id"] in superseded: continue
             nt=_trig_terms(r,"neg")
             if nt & qtset: continue
@@ -650,9 +704,9 @@ def _rank(recs,q,top=None,budget=None,trigger_boost=1.0,confidence_weight=True,
     for i in bm.keys()|tg.keys():
         if i in excluded: continue
         r=idx.recs[i]
-        if not include_failed and r.get("ev")=="failed": continue
+        if not _servable(r,include_failed): continue
         if not include_expired and "exp" in r and (not _valid_date(r["exp"]) or r["exp"]<today): continue
-        if scope and r.get("scope") and not _scope_overlap(r["scope"],scope): continue
+        if scope and not _scope_applies(r.get("scope"),scope): continue
         if not include_superseded and r["id"] in idx.superseded(today,scope): continue
         if idx.neg[i] & qtset: continue
         conf=idx.conf[i]
@@ -704,7 +758,7 @@ def explain(recs,q,top=None,**kw):
 def coverage(hits,q):
     """Sufficiency: fraction of query terms covered by the returned slice."""
     _check_text(q,"query")
-    negq={w for w in re.findall(r'(?:^|\s)-([^\W_]+)',q.lower(),re.UNICODE)}
+    negq={w for w in re.findall(r'(?:^|\s)-([^\W_]+)',_norm(q),re.UNICODE)}
     qt=set(_qterms(q))-negq
     if not qt: return 1.0
     got=set()
@@ -724,12 +778,12 @@ def _reps(recs):
     reps=[]; sets=[]; seen={}
     for i,r in enumerate(recs):
         st=frozenset(toks(r["body"]))
-        key=("t",st) if st else ("e"," ".join(r["body"].lower().split()))
+        key=("t",st) if st else ("e"," ".join(_norm(r["body"]).split()))
         if key in seen: reps[seen[key]].append(i)
         else: seen[key]=len(reps); reps.append([i]); sets.append(st)
     return reps,sets
 def _similar(recs,threshold,partial=False):
-    """(reps, sets, [(rep_a,rep_b,jaccard)]) via prefix-filter join over
+    """(reps, sets, [(rep_a,rep_b,jaccard)], truncated) via prefix-filter join over
     representatives, so 100k identical bodies are one rep, not ~5e9 pairs.
     Candidate work is capped: duplicates/dedupe raise _PairCap past
     MAX_PAIR_CANDIDATES instead of hanging; partial=True (contradictions,
@@ -746,8 +800,9 @@ def _similar(recs,threshold,partial=False):
             for b in range(a+1,n):
                 u=sets[a]|sets[b]
                 pairs.append((a,b,len(sets[a]&sets[b])/len(u) if u else 1.0))
-                if len(pairs)>=MAX_PAIR_CANDIDATES: return reps,sets,pairs
-        return reps,sets,pairs
+                if len(pairs)>=MAX_PAIR_CANDIDATES:
+                    return reps,sets,pairs,n*(n-1)//2>MAX_PAIR_CANDIDATES
+        return reps,sets,pairs,False
     df=Counter(t for st in sets for t in st)
     order={t:(df[t],t) for t in df}
     inv=defaultdict(list)
@@ -757,35 +812,41 @@ def _similar(recs,threshold,partial=False):
         for t in sorted(st,key=lambda t:order[t])[:plen]: inv[t].append(i)
     cand=set(); work=0; truncated=False
     for ids in inv.values():
+        ids=sorted(ids,key=lambda i:len(sets[i]))  # length filter below
         for a in range(len(ids)):
+            la=len(sets[ids[a]])
             for b in range(a+1,len(ids)):
+                # jaccard ceiling min/max < threshold: sorted lengths mean
+                # every later b is at least as long, so break, not skip.
+                if la<threshold*len(sets[ids[b]]): break
                 work+=1
                 if work>MAX_PAIR_CANDIDATES:
                     if not partial:
                         raise _PairCap(f"too many duplicate candidates > {MAX_PAIR_CANDIDATES}; "
                                        "raise threshold or split the corpus")
                     truncated=True; break
-                cand.add((ids[a],ids[b]))
+                x,y=ids[a],ids[b]
+                cand.add((x,y) if x<y else (y,x))
             if truncated: break
         if truncated: break
     pairs=[]
     for a,b in sorted(cand):
         u=sets[a]|sets[b]; j=len(sets[a]&sets[b])/len(u) if u else 1.0
         if j>=threshold: pairs.append((a,b,j))
-    return reps,sets,pairs
+    return reps,sets,pairs,truncated
 def _pairs(recs,threshold):
     """Index pairs (a,b,jaccard); identical-set reps expand fully, so
     callers that only need groups should use _dup_groups instead."""
     recs=_materialize(recs)
-    reps,sets,pairs=_similar(recs,threshold)
+    reps,sets,pairs,_=_similar(recs,threshold)
     for rep in reps:
         for x in range(len(rep)):
             for y in range(x+1,len(rep)): yield rep[x],rep[y],1.0
     for a,b,j in pairs:
         for x in reps[a]:
             for y in reps[b]: yield (x,y,j) if x<y else (y,x,j)
-def _dup_groups(recs,threshold):
-    reps,sets,pairs=_similar(recs,threshold)
+def _dup_groups(recs,threshold,partial=False):
+    reps,sets,pairs,truncated=_similar(recs,threshold,partial=partial)
     parent=list(range(len(recs)))
     def find(x):
         while parent[x]!=x: parent[x]=parent[parent[x]]; x=parent[x]
@@ -796,11 +857,16 @@ def _dup_groups(recs,threshold):
     for a,b,_ in pairs: union(reps[a][0],reps[b][0])
     groups=defaultdict(list)
     for i in range(len(recs)): groups[find(i)].append(i)
-    return sorted((g for g in groups.values() if len(g)>1),key=lambda g:g[0])
-def duplicates(recs,threshold=0.9):
-    """Groups of ids whose bodies are exact/near duplicates (Jaccard>=threshold)."""
+    return sorted((g for g in groups.values() if len(g)>1),key=lambda g:g[0]),truncated
+def duplicates(recs,threshold=0.9,return_truncated=False):
+    """Groups of ids whose bodies are exact/near duplicates (Jaccard>=threshold).
+    Past the candidate cap this raises (informative) by default; with
+    return_truncated=True it returns (groups, truncated) partial instead."""
+    if not isinstance(return_truncated,bool): raise TypeError("return_truncated must be bool")
     recs=_materialize(recs)
-    return [[recs[i]["id"] for i in g] for g in _dup_groups(recs,threshold)]
+    groups,truncated=_dup_groups(recs,threshold,partial=return_truncated)
+    out=[[recs[i]["id"] for i in g] for g in groups]
+    return (out,truncated) if return_truncated else out
 def dedupe(recs,threshold=0.9,today=None):
     """Merge only identical text with the same kind and scope, original
     order. Near-duplicates never merge: a changed number (retry 3 vs 5),
@@ -808,7 +874,9 @@ def dedupe(recs,threshold=0.9,today=None):
     exception flip, a different kind, or the same gate in a different
     scope all survive -- use duplicates() to review near-duplicates.
     `threshold` is validated for compatibility but no longer merges
-    anything by similarity. Keeper ranking within an identical group
+    anything by similarity. A record carrying supersedes= is never
+    dropped; keepers union the group's triggers/neg/src (neg wins a
+    trigger conflict). Keeper ranking within an identical group
     never lets a failed/expired/superseded record evict a live twin,
     whatever explicit conf= claims. Index-based: duplicate ids cannot
     make the keeper drop itself."""
@@ -818,20 +886,40 @@ def dedupe(recs,threshold=0.9,today=None):
     def rank(i):
         r=recs[i]
         expired="exp" in r and (not _valid_date(r["exp"]) or r["exp"]<today)
-        return (r.get("ev")!="failed",not expired,r["id"] not in sup,
-                EV_RANK.get(r.get("ev"),2),
+        return (r.get("ev") is None or (r.get("ev") in EV and r.get("ev")!="failed"),
+                not expired,r["id"] not in sup,
+                EV_RANK.get(r.get("ev"),0 if r.get("ev") is not None else 2),
                 r.get("trust")!="external",confidence(r),-i)
     groups={}
     for i,r in enumerate(recs):
         scope=r.get("scope")
         key=(r["body"],r["kind"],scope if isinstance(scope,str) and scope else None)
         groups.setdefault(key,[]).append(i)
-    drop=set()
+    drop=set(); merged={}
     for g in groups.values():
-        if len(g)>1:
-            keep=max(g,key=rank)
-            drop.update(i for i in g if i!=keep)
-    return [r for i,r in enumerate(recs) if i not in drop]
+        if len(g)<=1: continue
+        # A superseder is never dropped (its retirement would resurrect
+        # the target); keepers absorb the group's triggers/neg/src so
+        # merging loses no retrieval or provenance signal.
+        keepers={max(g,key=rank)}|{i for i in g if recs[i].get("supersedes")}
+        drop.update(i for i in g if i not in keepers)
+        for k in keepers:
+            out=dict(recs[k]); trig=[]; neg=[]; srcs=[]
+            for i in [k]+[j for j in g if j!=k]:
+                for t in recs[i].get("triggers",[]):
+                    if _norm(t) not in {_norm(x) for x in trig}: trig.append(t)
+                for t in recs[i].get("neg",[]):
+                    if _norm(t) not in {_norm(x) for x in neg}: neg.append(t)
+                if recs[i].get("src") and recs[i]["src"] not in srcs:
+                    srcs.append(recs[i]["src"])
+            neg_keys={_norm(t) for t in neg}
+            trig=[t for t in trig if _norm(t) not in neg_keys]  # neg wins conflicts
+            if trig or "triggers" in out: out["triggers"]=trig
+            if neg: out["neg"]=neg
+            elif "neg" in out: del out["neg"]
+            if srcs: out["src"]=";".join(srcs)
+            merged[k]=out
+    return [merged.get(i,r) for i,r in enumerate(recs) if i not in drop]
 # Negators incl. permission bans, contractions (apostrophes stripped
 # before tokenising: can't->cant) and common DE/ES/FR/PT/IT/NL forms.
 NEGWORDS={"never","not","no","without","none","cannot","cant","mustnt",
@@ -852,24 +940,27 @@ def _polarity(body):
     scoped ban (never...without approval) all differ from a single
     negator and from none, so all are review candidates; an added
     unless/except clause likewise changes the claim's scope."""
-    words=re.findall(r'[^\W_]+',body.lower().replace("'","").replace("’",""),
+    words=re.findall(r'[^\W_]+',_norm(body).replace("'","").replace("’",""),
                      re.UNICODE)
     return (min(sum(w in NEGWORDS for w in words),2),
             any(w in EXCWORDS for w in words))
-def contradictions(recs,threshold=0.6):
+def contradictions(recs,threshold=0.6,return_truncated=False):
     """Candidate contradictions: similar bodies with opposing evidence or a
     negation/exception flip (never vs always, must vs must not, allowed
     vs forbidden, an added unless/except, double negation, common
     multilingual negators). Heuristic candidates for review, not proof;
-    capped at 1000 and candidate-guarded (partial results on huge
-    near-dupe corpora instead of a quadratic hang)."""
+    output capped at 1000, candidate generation length-filtered and
+    pair checks capped (partial results on huge near-dupe corpora
+    instead of a quadratic hang). return_truncated=True returns
+    (candidates, truncated) so partial results are never silent."""
+    if not isinstance(return_truncated,bool): raise TypeError("return_truncated must be bool")
     recs=_materialize(recs); _check_threshold(threshold)
     pol=[_polarity(r["body"]) for r in recs]
     evs={r.get("ev") for r in recs}
     if not (("failed" in evs and evs&{"verified","reported"})
             or len(set(pol))>1):
-        return []  # no opposing pair exists; skip the similarity join
-    reps,sets,pairs=_similar(recs,threshold,partial=True)
+        return ([],False) if return_truncated else []  # no opposing pair exists
+    reps,sets,pairs,truncated=_similar(recs,threshold,partial=True)
     def reasons(a,b):
         out=[]
         evs={recs[a].get("ev"),recs[b].get("ev")}
@@ -878,8 +969,9 @@ def contradictions(recs,threshold=0.6):
         if pol[a][0]!=pol[b][0]: out.append("negation flip")
         if pol[a][1]!=pol[b][1]: out.append("exception flip")
         return out
-    out=[]
+    out=[]; checked=[0]
     def emit(idxs_a,idxs_b,j,same=False):
+        nonlocal truncated
         # Bucket precheck: skip pair products with no possible reason.
         def cats(idxs):
             return {(recs[i].get("ev")=="failed",
@@ -892,18 +984,22 @@ def contradictions(recs,threshold=0.6):
         for a in idxs_a:
             for b in idxs_b:
                 if same and b<=a: continue
+                checked[0]+=1
+                if checked[0]>MAX_PAIR_CANDIDATES:
+                    truncated=True; return
                 rs=reasons(a,b)
                 if rs:
                     out.append({"a":recs[a]["id"],"b":recs[b]["id"],
                                 "overlap":round(j,3),"reason":", ".join(rs)})
-                    if len(out)>=1000: return
+                    if len(out)>=1000: truncated=True; return
     for rep in reps:
         if len(rep)>1: emit(rep,rep,1.0,same=True)
-        if len(out)>=1000: return out
-    for a,b,j in pairs:
-        emit(reps[a],reps[b],j)
-        if len(out)>=1000: break
-    return out
+        if len(out)>=1000 or checked[0]>MAX_PAIR_CANDIDATES: break
+    else:
+        for a,b,j in pairs:
+            emit(reps[a],reps[b],j)
+            if len(out)>=1000 or checked[0]>MAX_PAIR_CANDIDATES: break
+    return (out,truncated) if return_truncated else out
 def lint(text,today=None):
     """validate() plus contradiction candidates and review-due notes."""
     today=_today_str(today); out=validate(text,today=today)
@@ -922,6 +1018,7 @@ def from_md(text,src="doc.md"):
     if any(len(ln)>MAX_LINE for ln in text.split("\n")):
         raise ValueError(f"line too large > {MAX_LINE}")
     recs=[]; head=""; heads=[]; n=0; prev_trig=None; fm_end=-1; fm_tags=[]
+    fence=None  # ``` / ~~~ code fence: content is example, never records/gates
     lines=[ln[:-1] if ln.endswith("\r") else ln for ln in text.split("\n")]
     if lines and lines[0].strip()=="---":  # YAML frontmatter: title/tags seed records
         for j in range(1,min(len(lines),50)):
@@ -933,13 +1030,20 @@ def from_md(text,src="doc.md"):
                          if _trigger_ok(t) and not t.isdigit()))[:3]
     for i,ln in enumerate(lines):
         if i<=fm_end: continue
+        fm=re.match(r'^\s{0,3}(`{3,}|~{3,})',ln)
+        if fence is not None:
+            if fm and fm.group(1)[0]==fence: fence=None
+            continue
+        if fm: fence=fm.group(1)[0]; continue
         if ln.startswith("#"):
             lvl=len(ln)-len(ln.lstrip("#")); head=ln.lstrip("# ").strip()
             heads=heads[:lvl-1]+[head]; continue
         s=_body_of(ln)
         if re.fullmatch(r'[|\s:\-]+',s or "-"): continue
-        if len(s)<12 and not (ln.strip()[:1] in "-*" and len(s)>=4): continue
-        n+=1; low=(head+" "+s).lower()
+        if not any(ch.isalnum() for ch in s): continue  # short lines kept
+        # Kind comes from the line itself, never the heading above it:
+        # a "Never ..." heading must not fabricate gates from plain lines.
+        n+=1; low=_norm(s)
         kind="g" if re.search(r'\b(never|must|gate|approval|stop)\b',low) else "r" if re.search(r'\brule\b',low) else "f"
         # never auto-label evidence from prose keywords: converted = unverified
         trig=",".join((fm_tags or list(dict.fromkeys(
@@ -952,7 +1056,12 @@ def from_md(text,src="doc.md"):
     if eol: raw_lines=raw_lines[:-1]  # final "" is the eol marker, not a line
     esc=[("\\"+ln if re.match(r'^\\*===end===\r?$',ln) else ln) for ln in raw_lines]
     digest=hashlib.sha256(text.encode()).hexdigest()[:12]
-    return (f"#capri/1 src={_san_src(src)} eol={eol} sha={digest}\n"+"\n".join(recs)
+    # src stays relative: an absolute/home path would leak the author's
+    # filesystem layout into every converted record; keep the basename.
+    rel=src.replace("\\","/")
+    if re.match(r'^(?:[A-Za-z]:)?/',rel) or rel.startswith("~/"):
+        rel=rel.rstrip("/").rsplit("/",1)[-1] or "doc.md"
+    return (f"#capri/1 src={_san_src(rel)} eol={eol} sha={digest}\n"+"\n".join(recs)
             +("\n" if recs else "")+"===verbatim===\n"+"\n".join(esc)
             +("\n" if esc else "")+"===end===\n")
 def _san_id(v,fallback):
@@ -969,9 +1078,10 @@ def _san_trig(v):
     for x in items:
         if not isinstance(x,str): raise ValueError("trigger must be a string")
         _check_text(x,"trigger")
-        t=re.sub(r'-+','-',re.sub(r'[^\w\-äöüß]','-',x.strip())).strip('-')
+        t=unicodedata.normalize("NFC",re.sub(r'-+','-',
+            re.sub(r'[^\w\u0300-\u036f\-äöüß]','-',x.strip())).strip('-'))
         if not t or not _trigger_ok(t): raise ValueError(f"bad trigger {x!r} (can never match a query)")
-        if t.lower() not in seen: seen.add(t.lower()); out.append(t)
+        if _norm(t) not in seen: seen.add(_norm(t)); out.append(t)
     return out
 _JSON_ALIAS={"evidence":"ev","expires":"exp","source":"src","confidence":"conf",
              "review":"rev","sup":"supersedes"}
@@ -1083,7 +1193,7 @@ def from_json(obj):
                 extra+=f" conf={cv!r}"
             trig=_san_trig(it["triggers"]) if it.get("triggers") is not None else []
             neg=_san_trig(it["neg"]) if it.get("neg") is not None else []
-            if {t.lower() for t in trig}&{t.lower() for t in neg}:
+            if {_norm(t) for t in trig}&{_norm(t) for t in neg}:
                 raise ValueError("trigger in both triggers and neg")
             if trig or neg: extra+=" !"+",".join(trig+[f"-{t}" for t in neg])
         elif isinstance(it,str):
@@ -1206,7 +1316,7 @@ def _refuse(verb, text, today):
     # trigger/ref, dangling/unauthorized/cyclic supersedes) refuses.
     errs += _semantic_errors(recs, today, allow_expired=True)
     if errs:
-        raise ValueError(f"refusing to {verb} invalid capri: " + "; ".join(errs))
+        raise ValueError(f"refusing to {verb} invalid capri: " + _redact("; ".join(errs)))
     return recs, verbatim_text, hsha
 
 def fmt(text):

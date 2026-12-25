@@ -1,5 +1,19 @@
 #!/usr/bin/env python3
-"""capri — search/validate/explain/diff/doctor/review/fmt/prune/add for .capri files.
+"""capri-tooling — legacy/tooling CLI (NOT the canonical `capri`).
+
+The canonical capri/1 CLI is capri_sdk.py: the `capri` console script
+(pyproject) and the wrapper install.sh installs, with commands
+selftest|validate|convert|query|explain. This tooling CLI exists for
+legacy capri/3 files and repo tooling (migrate/doctor/review/fmt/
+prune/add/diff, multi-file search). Where commands overlap the
+canonical CLI (validate/search/explain) it warns on stderr -- the
+argument shapes and legacy semantics differ, so silently aliasing
+them would mislead -- while capri/1 validation/formatting/rendering
+already delegate to capri_sdk internally. `selftest` delegates to
+the canonical SDK outright. Silence the warning with
+CAPRI_TOOLING_NO_WARN=1.
+
+Commands: search/validate/explain/diff/doctor/review/fmt/prune/add.
 
 Stdlib only. Format observed in the local corpus (2026-12-24):
   #capri/3 generated-from <path> do-not-edit-md-canonical
@@ -795,9 +809,19 @@ def _files_or_error(paths):
 class _CliError(Exception):
     pass
 
+# Commands whose names also exist on the canonical capri_sdk CLI with
+# different argument shapes/semantics. Warn (stderr only; stdout and
+# exit codes unchanged) instead of silently pretending to be `capri`.
+_CANONICAL_OVERLAP={
+    "validate":"capri validate [--strict] FILE... (capri_sdk.py)",
+    "search":"capri query FILE WORDS... (capri_sdk.py)",
+    "explain":"capri explain FILE WORDS... (capri_sdk.py)",
+}
+
 def main(argv=None):
-    ap=argparse.ArgumentParser(prog="capri",description=__doc__)
+    ap=argparse.ArgumentParser(prog="capri-tooling",description=__doc__)
     sub=ap.add_subparsers(dest="cmd",required=True)
+    sub.add_parser("selftest",help="delegate to canonical capri_sdk selftest")
     for name in ("search","explain"):
         p=sub.add_parser(name); p.add_argument("query"); p.add_argument("paths",nargs="+")
         p.add_argument("-k",type=int,default=10); p.add_argument("--kind")
@@ -832,6 +856,14 @@ def main(argv=None):
         p.add_argument("--renumber",action="store_true"); p.add_argument("--drop-stale",action="store_true")
         p.add_argument("--json",action="store_true")
     a=ap.parse_args(argv)
+    if a.cmd in _CANONICAL_OVERLAP and \
+            os.environ.get("CAPRI_TOOLING_NO_WARN")!="1":
+        print(f"warning: tooling/capri.py {a.cmd} is the legacy/tooling "
+              f"CLI, not canonical capri; canonical form: "
+              f"{_CANONICAL_OVERLAP[a.cmd]}. capri/1 files are still "
+              f"checked via capri_sdk internally; legacy capri/3 "
+              f"semantics differ. (CAPRI_TOOLING_NO_WARN=1 silences)",
+              file=sys.stderr)
     try:
         return _run(a)
     except _CliError as e:
@@ -844,6 +876,13 @@ def main(argv=None):
         return 2
 
 def _run(a):
+    if a.cmd=="selftest":
+        # Canonical command, canonical implementation: delegate, do
+        # not grow a second selftest that can drift from capri_sdk.
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+        import capri_sdk as sdk
+        sdk.selftest()
+        return 0
     if a.cmd in ("search","explain"):
         if a.k<=0: raise _CliError("-k must be positive")
         files=_files_or_error(a.paths)

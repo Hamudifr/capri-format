@@ -1,14 +1,28 @@
-# Example consumer config (local hooks; adjust path if tooling/ moves).
+# Example consumer config. Preferred: use this repo as a hook repo,
+# which resolves entries correctly from your repo root:
+#   repos:
+#     - repo: https://github.com/Hamudifr/capri-format
+#       rev: v0.1.2  # pin a release
+#       hooks:
+#         - id: capri-validate
+#         - id: capri-fmt-check
+# The local form below only works inside a capri-format checkout
+# (paths are relative to that checkout's root).
 repos:
   - repo: local
     hooks:
       - id: capri-validate
-        name: capri validate
+        name: capri validate (canonical capri/1)
+        entry: python3 capri_sdk.py validate
+        language: system
+        files: \.capri$
+      - id: capri-validate-legacy
+        name: capri validate (legacy capri/3, tooling CLI)
         entry: python3 tooling/capri.py validate
         language: system
-        files: \.capri3?$
+        files: \.capri3$
       - id: capri-fmt-check
-        name: capri fmt --check
+        name: capri fmt --check (tooling CLI)
         entry: python3 tooling/capri.py fmt --check
         language: system
         files: \.capri3?$
