@@ -180,23 +180,23 @@ class OneCliSurface(unittest.TestCase):
             base, ours, theirs = (Path(d) / n for n in
                                   ("base", "ours", "theirs"))
             base.write_text("#capri/1\n@1 f alpha body\n@2 f beta body\n")
-            ours.write_text(base.read_text().replace("alpha", "alpha ours"))
-            theirs.write_text(base.read_text().replace("beta", "beta theirs"))
+            ours.write_text(base.read_text(encoding="utf-8").replace("alpha", "alpha ours"))
+            theirs.write_text(base.read_text(encoding="utf-8").replace("beta", "beta theirs"))
             r = subprocess.run(
                 [sys.executable, str(ROOT / "tooling/merge/capri_merge.py"),
                  str(base), str(ours), str(theirs), "x.capri"],
                 capture_output=True, text=True, timeout=60)
             self.assertEqual(r.returncode, 0, r.stderr)
-            self.assertIn("alpha ours", ours.read_text())
-            self.assertIn("beta theirs", ours.read_text())
-            theirs.write_text(ours.read_text().replace("alpha ours",
+            self.assertIn("alpha ours", ours.read_text(encoding="utf-8"))
+            self.assertIn("beta theirs", ours.read_text(encoding="utf-8"))
+            theirs.write_text(ours.read_text(encoding="utf-8").replace("alpha ours",
                                                       "alpha theirs"))
             r = subprocess.run(
                 [sys.executable, str(ROOT / "tooling/merge/capri_merge.py"),
                  str(base), str(ours), str(theirs), "x.capri"],
                 capture_output=True, text=True, timeout=60)
             self.assertEqual(r.returncode, 1)
-            self.assertIn("<<<<<<<", ours.read_text())
+            self.assertIn("<<<<<<<", ours.read_text(encoding="utf-8"))
 
 
 class Capri3LeftoverGuard(unittest.TestCase):
@@ -233,8 +233,8 @@ class Capri3LeftoverGuard(unittest.TestCase):
 
     def test_legacy_support_is_load_bearing(self):
         fixture = ROOT / "tooling/fixtures/sample.capri"
-        self.assertTrue(fixture.read_text().startswith("#capri/3"))
-        migrated = tool.migrate_text(fixture.read_text())
+        self.assertTrue(fixture.read_text(encoding="utf-8").startswith("#capri/3"))
+        migrated = tool.migrate_text(fixture.read_text(encoding="utf-8"))
         self.assertEqual(sdk.validate(migrated), [])
         self.assertTrue(sdk.validate(
             "#capri/3 generated-from x.md\n@0 n 0:1 hi\n"))
@@ -355,11 +355,11 @@ class SafeAddRetireAtomic(unittest.TestCase):
         line, warnings = tool.add_record(
             str(self.path), "2", "f", "ev=verified is body text, not meta")
         self.assertEqual(warnings, [])
-        recs = sdk.parse(self.path.read_text())
+        recs = sdk.parse(self.path.read_text(encoding="utf-8"))
         self.assertEqual(recs[1]["triggers"], [])       # !- emitted
         self.assertEqual(recs[1]["ev"], "unverified")   # not spoofed
         self.assertIn("ev=verified", recs[1]["body"])
-        self.assertEqual(sdk.validate(self.path.read_text()), [])
+        self.assertEqual(sdk.validate(self.path.read_text(encoding="utf-8")), [])
 
     def test_add_dry_run_and_cli(self):
         before = self.path.read_bytes()
@@ -369,11 +369,11 @@ class SafeAddRetireAtomic(unittest.TestCase):
         r = cli("add", str(self.path), "--id", "2", "--kind", "f",
                 "--trigger", "beta", "Beta", "body", "here")
         self.assertEqual(r.returncode, 0, r.stderr)
-        self.assertIn("@2", self.path.read_text())
+        self.assertIn("@2", self.path.read_text(encoding="utf-8"))
         r = cli("add", str(self.path), "--id", "2", "--kind", "f",
                 "Duplicate", "body")
         self.assertEqual(r.returncode, 2)
-        self.assertEqual(self.path.read_text().count("@2"), 1)
+        self.assertEqual(self.path.read_text(encoding="utf-8").count("@2"), 1)
 
     def test_refusals_leave_file_byte_identical(self):
         cases = [
@@ -419,7 +419,7 @@ class SafeAddRetireAtomic(unittest.TestCase):
             lambda: tool.add_record(str(self.path), "2", "f",
                                     "New email fact here", ev="inferred",
                                     supersedes="1"))
-        recs = sdk.parse(self.path.read_text())
+        recs = sdk.parse(self.path.read_text(encoding="utf-8"))
         self.assertEqual(
             [r["id"] for r in sdk.query(recs, "email", top=9)], ["1"])
 
@@ -427,18 +427,18 @@ class SafeAddRetireAtomic(unittest.TestCase):
         tool.add_record(str(self.path), "2", "g",
                         "Never send email without a second approval check",
                         ev="verified", supersedes="1", triggers=["email"])
-        recs = sdk.parse(self.path.read_text())
+        recs = sdk.parse(self.path.read_text(encoding="utf-8"))
         self.assertEqual(
             [r["id"] for r in sdk.query(recs, "email", top=9)], ["2"])
-        out, dropped = tool.prune_text(self.path.read_text())
+        out, dropped = tool.prune_text(self.path.read_text(encoding="utf-8"))
         self.assertEqual([d["id"] for d in dropped], ["1"])
         self.assertNotIn("@1", out)
 
     def test_add_allowed_despite_preexisting_expired(self):
         self.path.write_text("#capri/1\n@1 f exp=2020-01-01 Old body\n")
-        self.assertTrue(sdk.validate(self.path.read_text()))
+        self.assertTrue(sdk.validate(self.path.read_text(encoding="utf-8")))
         tool.add_record(str(self.path), "2", "f", "Fresh body here")
-        self.assertIn("@2", self.path.read_text())
+        self.assertIn("@2", self.path.read_text(encoding="utf-8"))
 
     def test_write_atomic_failure_mode_symlink(self):
         p = Path(self.dir.name) / "a.capri"
@@ -452,18 +452,21 @@ class SafeAddRetireAtomic(unittest.TestCase):
                 tool.write_atomic(str(p), "new\n")
         finally:
             tool.os.replace = real_replace
-        self.assertEqual(p.read_text(), "orig\n")
+        self.assertEqual(p.read_text(encoding="utf-8"), "orig\n")
         self.assertEqual(sorted(os.listdir(self.dir.name)),
                          ["a.capri", "x.capri"])  # no temp left behind
         tool.write_atomic(str(p), "new\n")
-        self.assertEqual(p.read_text(), "new\n")
+        self.assertEqual(p.read_text(encoding="utf-8"), "new\n")
         if os.name == "posix":  # mode bits not meaningful on Windows
             self.assertEqual(stat.S_IMODE(p.stat().st_mode), 0o640)
         link = Path(self.dir.name) / "link.capri"
-        link.symlink_to(p)
+        try:
+            link.symlink_to(p)
+        except OSError:
+            self.skipTest("symlink creation not permitted")
         tool.write_atomic(str(link), "via link\n")
         self.assertTrue(link.is_symlink())
-        self.assertEqual(p.read_text(), "via link\n")
+        self.assertEqual(p.read_text(encoding="utf-8"), "via link\n")
 
 
 if __name__ == "__main__":

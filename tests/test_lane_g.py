@@ -288,7 +288,7 @@ class Cli(unittest.TestCase):
             stats = self.run_cli("stats", p, "--json")
             self.assertEqual(json.loads(stats.stdout)[p]["records"], 3)
             q = os.path.join(d, "b.capri")
-            Path(q).write_text(Path(p).read_text().replace(
+            Path(q).write_text(Path(p).read_text(encoding="utf-8").replace(
                 "Never deploy on friday", "Never deploy on monday"))
             diff = self.run_cli("diff", p, q)
             self.assertEqual(diff.returncode, 1)
@@ -299,7 +299,7 @@ class Cli(unittest.TestCase):
             Path(q).write_text("@1 f ev=verified src=a tier=L1 !x Body here\n")
             self.assertEqual(self.run_cli("fix", q, "--check").returncode, 1)
             self.assertEqual(self.run_cli("fix", q, "--write").returncode, 0)
-            self.assertIn("tier=hot", Path(q).read_text())
+            self.assertIn("tier=hot", Path(q).read_text(encoding="utf-8"))
             self.assertEqual(self.run_cli("fix", q, "--check").returncode, 0)
 
     def test_scan_secrets_precommit_shape(self):

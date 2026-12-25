@@ -283,7 +283,37 @@ def _open_under_root(root, path):
     parts = [x for x in rel.parts if x not in ("", ".")]
     if not parts or any(x == ".." for x in parts):
         raise ValueError("path outside workspace root")
-    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    if os.name != "posix" or not hasattr(os, "O_NOFOLLOW"):
+        # Windows has no dir_fd/O_NOFOLLOW walk. Resolve containment,
+        # refuse any symlink/reparse component, then verify the opened
+        # file is the same inode that was checked (swap detection).
+        try:
+            cur = Path(root)
+            for part in parts:
+                cur = cur / part
+                if cur.is_symlink():
+                    raise ValueError("cannot read path")
+            target = cur.resolve()
+            target.relative_to(Path(root).resolve())
+            before = target.stat()
+            if not stat.S_ISREG(before.st_mode):
+                raise ValueError("cannot read path")
+            fd = os.open(target, os.O_RDONLY |
+                         getattr(os, "O_BINARY", 0))
+            try:
+                after = os.fstat(fd)
+                if (after.st_dev, after.st_ino) != (before.st_dev,
+                                                    before.st_ino):
+                    raise ValueError("cannot read path")
+            except BaseException:
+                os.close(fd)
+                raise
+            return fd
+        except ValueError:
+            raise
+        except OSError:
+            raise ValueError("cannot read path") from None
+    nofollow = os.O_NOFOLLOW
     nonblock = getattr(os, "O_NONBLOCK", 0)
     try:
         cur = os.open(root, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
@@ -1033,7 +1063,10 @@ def main():
                 line_out = _dumps(_error(None, INTERNAL_ERROR,
                                          "internal error"))
             try:
-                print(line_out, flush=True)
+                # bytes out: text stdout is cp1252 on Windows and would
+                # raise/die on non-ASCII record bodies in the result
+                sys.stdout.buffer.write(line_out.encode("utf-8") + b"\n")
+                sys.stdout.buffer.flush()
             except (BrokenPipeError, OSError, UnicodeEncodeError):
                 return
 

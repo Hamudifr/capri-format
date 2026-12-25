@@ -137,14 +137,20 @@ class McpDeep(unittest.TestCase):
             (root / "ok.capri").write_text("@1 f ev=verified alpha\n")
             (root / "secret.txt").write_text("alpha\n")
             (root / "dir.capri").mkdir()
-            os.mkfifo(root / "pipe.capri")
+            bad = ["secret.txt", "dir.capri", "missing.capri"]
+            if hasattr(os, "mkfifo"):  # no FIFOs on Windows
+                os.mkfifo(root / "pipe.capri")
+                bad.append("pipe.capri")
             outside = root.parent / "outside.capri"
-            (root / "link.capri").symlink_to("/etc/hostname")
+            try:
+                (root / "link.capri").symlink_to(root / "ok.capri")
+                bad.append("link.capri")
+            except OSError:
+                pass  # symlink creation needs privilege on Windows
             with mock.patch.dict(os.environ, {"CAPRI_MCP_ROOT": td}):
                 r = M.call("capri_query", {"path": "ok.capri", "q": "alpha"})
                 self.assertFalse(r["abstain"])
-                for bad in ("secret.txt", "dir.capri", "pipe.capri",
-                            "link.capri", "missing.capri"):
+                for bad in bad:
                     with self.assertRaises(ValueError, msg=bad):
                         M.call("capri_validate", {"path": bad})
             self.assertFalse(outside.exists() and False)
@@ -453,13 +459,16 @@ class ToolingDeep(unittest.TestCase):
             b.write_text(LEGACY)
             os.chmod(a, 0o640)
             link = Path(td) / "link.capri"
-            link.symlink_to(a)
+            try:
+                link.symlink_to(a)
+            except OSError:
+                self.skipTest("symlink creation not permitted")
             r = self.cli("fmt", "--check", str(a), str(b))
             self.assertIn(r.returncode, (0, 1), r.stderr)
             r = self.cli("fmt", "--write", "--renumber", str(link), str(b))
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertTrue(link.is_symlink())               # link kept
-            self.assertIn("@0 f", a.read_text())             # target written
+            self.assertIn("@0 f", a.read_text(encoding="utf-8"))             # target written
             if os.name == "posix":  # mode bits n/a on Windows
                 self.assertEqual(stat.S_IMODE(os.stat(a).st_mode), 0o640)
             self.assertFalse(list(Path(td).glob(".capri-*.tmp")))
@@ -472,7 +481,8 @@ class ToolingDeep(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             f = Path(td) / "a.capri3"
             f.write_text(LEGACY)
-            os.mkfifo(Path(td) / "pipe.capri")
+            if hasattr(os, "mkfifo"):  # no FIFOs on Windows
+                os.mkfifo(Path(td) / "pipe.capri")
             files = C.collect([td, str(f)])
             self.assertEqual(files, [str(f)])
             missing = []
@@ -531,17 +541,17 @@ class SchemaEditorDeep(unittest.TestCase):
         # `python3 tooling/capri.py` system entry.
         for rel in (".pre-commit-hooks.yaml",
                     "tooling/.pre-commit-hooks.yaml"):
-            hooks = (ROOT / rel).read_text()
+            hooks = (ROOT / rel).read_text(encoding="utf-8")
             self.assertIn(r"\.capri3?$", hooks)
             self.assertIn("entry: capri validate", hooks)
             self.assertIn("language: python", hooks)
             self.assertIn("entry: tooling/capri fmt --check", hooks)
             self.assertIn("language: script", hooks)
             self.assertNotIn("entry: python3 tooling/capri.py", hooks)
-        example = (ROOT / "tooling/examples/.pre-commit-config.yaml").read_text()
+        example = (ROOT / "tooling/examples/.pre-commit-config.yaml").read_text(encoding="utf-8")
         self.assertIn(r"\.capri3?$", example)
         self.assertNotIn("lane4", example)
-        attrs = (ROOT / "tooling/merge/.gitattributes.example").read_text()
+        attrs = (ROOT / "tooling/merge/.gitattributes.example").read_text(encoding="utf-8")
         self.assertIn("*.capri3 merge=capri", attrs)
 
 

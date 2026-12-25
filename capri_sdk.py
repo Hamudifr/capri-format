@@ -1487,6 +1487,10 @@ def _read(path):
     if os.path.getsize(path)>MAX_TEXT: raise ValueError(f"file too large > {MAX_TEXT} bytes")
     return open(path,encoding="utf-8").read()
 def main():
+    # Windows consoles default cp1252; record bodies are UTF-8
+    for _s in (sys.stdout,sys.stderr):
+        try: _s.reconfigure(encoding="utf-8")
+        except Exception: pass
     args=sys.argv[1:]; cmd=args[0] if args else "selftest"
     try:
         if cmd=="selftest": selftest()

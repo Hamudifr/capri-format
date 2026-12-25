@@ -45,10 +45,11 @@ def run_installer(td, dest, serve=None, sha="good", cwd=None, extra_env=None):
         env.update(extra_env)
     r = subprocess.run(["sh", str(ROOT / "install.sh")], env=env,
                        cwd=cwd, capture_output=True, text=True)
-    args = args_file.read_text() if args_file.exists() else ""
+    args = args_file.read_text(encoding="utf-8") if args_file.exists() else ""
     return r, args
 
 
+@unittest.skipUnless(os.name == "posix", "install.sh is a POSIX shell installer")
 class InstallerLaneD(unittest.TestCase):
     def test_relative_capri_home_absolutized(self):
         with tempfile.TemporaryDirectory() as td:
@@ -57,7 +58,7 @@ class InstallerLaneD(unittest.TestCase):
             r, _ = run_installer(td, "rel/bin", cwd=work)
             self.assertEqual(r.returncode, 0, r.stderr)
             dest = work / "rel" / "bin"
-            wrapper = (dest / "capri").read_text()
+            wrapper = (dest / "capri").read_text(encoding="utf-8")
             self.assertIn(str(dest), wrapper,
                           "wrapper must embed the absolute install dir")
             elsewhere = Path(td) / "elsewhere"
@@ -97,7 +98,7 @@ class InstallerLaneD(unittest.TestCase):
             self.assertNotEqual(r.returncode, 0,
                                 "manifest presence must not waive "
                                 "CAPRI_SHA256")
-            self.assertEqual((dest / "capri_sdk.py").read_text(),
+            self.assertEqual((dest / "capri_sdk.py").read_text(encoding="utf-8"),
                              "previous install\n")
 
     def _post_rename_failure_sdk(self, td):
@@ -121,9 +122,9 @@ class InstallerLaneD(unittest.TestCase):
                                  serve=self._post_rename_failure_sdk(td))
             self.assertNotEqual(r.returncode, 0)
             self.assertIn("rolling back", r.stderr)
-            self.assertEqual((dest / "capri_sdk.py").read_text(),
+            self.assertEqual((dest / "capri_sdk.py").read_text(encoding="utf-8"),
                              "previous sdk\n")
-            self.assertEqual((dest / "capri").read_text(),
+            self.assertEqual((dest / "capri").read_text(encoding="utf-8"),
                              "#!/bin/sh\necho previous\n")
             self.assertEqual(
                 [p.name for p in dest.glob(".*tmp*")], [])
@@ -144,7 +145,7 @@ class InstallerLaneD(unittest.TestCase):
 class PrCommentExample(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.text = (ROOT / "examples/lane-g/pr-comment.yml").read_text()
+        cls.text = (ROOT / "examples/lane-g/pr-comment.yml").read_text(encoding="utf-8")
 
     def test_split_jobs_permissions(self):
         lint, _, comment = self.text.partition("\n  comment:")

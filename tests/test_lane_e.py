@@ -69,8 +69,8 @@ class SharedFixtureProperties(unittest.TestCase):
                 self.assertTrue(set(a) <= {r["id"] for r in recs})
 
     def test_conformance_fixture_expectations(self):
-        expect = json.loads((ROOT / "sdk/conformance.json").read_text())
-        recs = sdk.parse((ROOT / "sdk/conformance.capri").read_text())
+        expect = json.loads((ROOT / "sdk/conformance.json").read_text(encoding="utf-8"))
+        recs = sdk.parse((ROOT / "sdk/conformance.capri").read_text(encoding="utf-8"))
         self.assertEqual(len(recs), expect["records"])
         by_id = {r["id"]: r for r in recs}
         self.assertEqual(by_id[expect["gate"]]["kind"], "g")
@@ -110,7 +110,7 @@ class SharedFixtureProperties(unittest.TestCase):
 
 class MarkdownMetadata(unittest.TestCase):
     def test_frontmatter_tags_seed_triggers(self):
-        md = (ROOT / "examples/markdown-metadata.md").read_text()
+        md = (ROOT / "examples/markdown-metadata.md").read_text(encoding="utf-8")
         recs = sdk.parse(sdk.from_md(md))
         self.assertTrue(any("auth" in r["triggers"] for r in recs))
 
@@ -131,7 +131,7 @@ class MarkdownMetadata(unittest.TestCase):
         self.assertEqual(len(check_md_expiry.check(
             "<!-- exp=not-a-date -->", today)), 1)
         self.assertEqual(check_md_expiry.check("exp=2020-01-01 prose", today), [])
-        example = (ROOT / "examples/markdown-metadata.md").read_text()
+        example = (ROOT / "examples/markdown-metadata.md").read_text(encoding="utf-8")
         self.assertEqual(check_md_expiry.check(example, today), [])
 
 
@@ -160,11 +160,11 @@ class StatusAndPrep(unittest.TestCase):
             self.assertIn(needle, text)
 
     def test_ci_prep_not_active_and_pinned(self):
-        prep = (ROOT / "examples/ci-prep/capri-lint.yml").read_text()
+        prep = (ROOT / "examples/ci-prep/capri-lint.yml").read_text(encoding="utf-8")
         self.assertIn("PREP ONLY", prep)
         self.assertIn("actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683", prep)
         self.assertFalse((ROOT / ".github/workflows/capri-lint.yml").exists())
-        readme = (ROOT / "examples/ci-prep/README.capri").read_text()
+        readme = (ROOT / "examples/ci-prep/README.capri").read_text(encoding="utf-8")
         self.assertEqual(sdk.validate(readme), [])
 
 

@@ -30,7 +30,7 @@ class DriftCheck(unittest.TestCase):
         self.src = self.dir / "source.md"
         self.src.write_text("# Title\n\n- Never deploy without tests.\n")
         self.cap = self.dir / "pinned.capri"
-        self.cap.write_text(sdk.from_md(self.src.read_text(), src="source.md"))
+        self.cap.write_text(sdk.from_md(self.src.read_text(encoding="utf-8"), src="source.md"))
 
     def test_pinned_ok(self):
         status, _ = drift_check.check_file(self.cap)
@@ -43,11 +43,11 @@ class DriftCheck(unittest.TestCase):
         self.assertIn("source.md", detail)
 
     def test_verbatim_edit_is_drift(self):
-        self.cap.write_text(self.cap.read_text().replace("Never deploy", "Always deploy"))
+        self.cap.write_text(self.cap.read_text(encoding="utf-8").replace("Never deploy", "Always deploy"))
         self.assertEqual(drift_check.check_file(self.cap)[0], "drift")
 
     def test_unpinned_and_pin_roundtrip(self):
-        text = self.cap.read_text()
+        text = self.cap.read_text(encoding="utf-8")
         import re
         self.cap.write_text(re.sub(r" sha=[0-9a-f]{12}", "", text))
         self.assertEqual(drift_check.check_file(self.cap)[0], "unpinned")
@@ -75,7 +75,7 @@ class RuleUseLog(unittest.TestCase):
     def setUp(self):
         self.dir = Path(tempfile.mkdtemp())
         self.log = self.dir / "rule-use.jsonl"
-        self.recs = sdk.parse(RULES.read_text())
+        self.recs = sdk.parse(RULES.read_text(encoding="utf-8"))
 
     def test_opt_in_noop(self):
         self.assertIsNone(rule_use_log.log_hits(None, RULES, []))
@@ -84,7 +84,7 @@ class RuleUseLog(unittest.TestCase):
     def test_privacy_no_query_or_body_or_path(self):
         hits = sdk.query(self.recs, "send email to secret-person@example.com")
         entry = rule_use_log.log_hits(self.log, RULES, hits)
-        raw = self.log.read_text()
+        raw = self.log.read_text(encoding="utf-8")
         for forbidden in ("secret-person", "send email", "Never send",
                           str(RULES), "examples/rules"):
             self.assertNotIn(forbidden, raw)
@@ -126,14 +126,17 @@ class RuleUseLog(unittest.TestCase):
             f.write('{"v":1,"day":"2026-12-2')  # torn append
         self.assertEqual(len(rule_use_log.read_entries(self.log)), 1)
         link = self.dir / "link.jsonl"
-        link.symlink_to(self.log)
+        try:
+            link.symlink_to(self.log)
+        except OSError:
+            self.skipTest("symlink creation not permitted")
         with self.assertRaises(ValueError):
             rule_use_log.log_hits(link, RULES, [])
 
 
 class EnforceGates(unittest.TestCase):
     def setUp(self):
-        self.recs = sdk.parse(RULES.read_text())
+        self.recs = sdk.parse(RULES.read_text(encoding="utf-8"))
 
     def test_verified_gate_blocks(self):
         blocked, blocking, _, _ = enforce_gates.decide(
@@ -193,7 +196,7 @@ class RootCleanup(unittest.TestCase):
         for name in ("THREAT-MODEL", "RULE-USE-LOG", "GATES-HOOK",
                      "REAL-MODEL-EVAL-GATE", "SOURCE-DRIFT"):
             p = ROOT / "docs" / f"{name}.capri"
-            self.assertEqual(sdk.validate(p.read_text()), [], name)
+            self.assertEqual(sdk.validate(p.read_text(encoding="utf-8")), [], name)
             self.assertEqual(drift_check.check_file(p)[0], "ok", name)
 
 

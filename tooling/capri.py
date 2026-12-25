@@ -819,6 +819,9 @@ _CANONICAL_OVERLAP={
 }
 
 def main(argv=None):
+    for _s in (sys.stdout,sys.stderr):
+        try: _s.reconfigure(encoding="utf-8")
+        except Exception: pass
     ap=argparse.ArgumentParser(prog="capri-tooling",description=__doc__)
     sub=ap.add_subparsers(dest="cmd",required=True)
     sub.add_parser("selftest",help="delegate to canonical capri_sdk selftest")

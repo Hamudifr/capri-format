@@ -222,7 +222,7 @@ class BarVerdicts(unittest.TestCase):
 
 class DocsHonesty(unittest.TestCase):
     def test_pitch_labels_unproven_and_no_post(self):
-        pitch = (ROOT / "examples" / "lane-j" / "PITCH.md").read_text()
+        pitch = (ROOT / "examples" / "lane-j" / "PITCH.md").read_text(encoding="utf-8")
         for needle in ("Not posted", "Unproven", "half the rule violations",
                        "never say \"can't violate\"",
                        "Enforcement exists only where the hook"):
@@ -230,7 +230,7 @@ class DocsHonesty(unittest.TestCase):
 
     def test_preregistration_bar_and_antirigged(self):
         doc = (ROOT / "examples" / "lane-j" /
-               "PREREGISTRATION.md").read_text()
+               "PREREGISTRATION.md").read_text(encoding="utf-8")
         for needle in ("prepared, not executed", "RR ≤ 0.50",
                        "10 / 100 / 500", "metadata-markdown",
                        "No variant reruns", "freeze_hash"):

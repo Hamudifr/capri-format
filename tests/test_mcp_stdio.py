@@ -22,7 +22,7 @@ class McpStdioTest(unittest.TestCase):
         self.proc = subprocess.Popen(
             [sys.executable, str(ROOT / "mcp_server.py")],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE, text=True, cwd=ROOT)
+            stderr=subprocess.PIPE, text=True, encoding="utf-8", cwd=ROOT)
         self._id = 0
 
     def tearDown(self):

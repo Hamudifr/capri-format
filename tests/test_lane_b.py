@@ -21,7 +21,7 @@ import mcp_server as M  # noqa: E402
 
 def _version():
     m = re.search(r'^version = "([^"]+)"',
-                  (ROOT / "pyproject.toml").read_text(), re.M)
+                  (ROOT / "pyproject.toml").read_text(encoding="utf-8"), re.M)
     return m.group(1)
 
 
@@ -29,27 +29,27 @@ class VersionConsistency(unittest.TestCase):
     def test_all_surfaces_agree(self):
         v = _version()
         cargo = re.search(r'^version = "([^"]+)"',
-                          (ROOT / "sdk/rust/Cargo.toml").read_text(), re.M)
+                          (ROOT / "sdk/rust/Cargo.toml").read_text(encoding="utf-8"), re.M)
         self.assertEqual(cargo.group(1), v, "Rust Cargo.toml drift")
-        ts = json.loads((ROOT / "sdk/ts/package.json").read_text())
+        ts = json.loads((ROOT / "sdk/ts/package.json").read_text(encoding="utf-8"))
         self.assertEqual(ts["version"], v, "npm package.json drift")
         self.assertEqual(M.SERVER_VERSION, v, "MCP serverInfo drift")
         init = M.handle(json.dumps({"jsonrpc": "2.0", "id": 1,
                                     "method": "initialize", "params": {}}))
         self.assertEqual(init["result"]["serverInfo"]["version"], v)
-        install = (ROOT / "install.sh").read_text()
+        install = (ROOT / "install.sh").read_text(encoding="utf-8")
         self.assertIn(f"CAPRI_REF:-v{v}", install, "installer ref drift")
-        pub = (ROOT / "PUBLISHING.capri").read_text()
+        pub = (ROOT / "PUBLISHING.capri").read_text(encoding="utf-8")
         self.assertIn(f"version {v}", pub)
         self.assertNotRegex(pub, r"version 0\.1\.[01]\b",
                             "PUBLISHING.capri stale version claim")
         for rel in ("README.md", "README.capri"):
             self.assertIn(f"capri-format/v{v}/install.sh",
-                          (ROOT / rel).read_text(), f"{rel} install ref")
+                          (ROOT / rel).read_text(encoding="utf-8"), f"{rel} install ref")
 
     def test_pyproject_ships_capri_extras(self):
         mods = re.search(r"py-modules = \[(.*?)\]",
-                         (ROOT / "pyproject.toml").read_text()).group(1)
+                         (ROOT / "pyproject.toml").read_text(encoding="utf-8")).group(1)
         for mod in ("capri_sdk", "mcp_server", "capri_extras"):
             self.assertIn(f'"{mod}"', mods)
 
@@ -111,9 +111,14 @@ class McpStrictness(unittest.TestCase):
             f = root / "sub" / "A.CAPRI"  # uppercase ext accepted
             f.write_text("@1 f ev=verified Alpha beta gamma\n")
             outside = root.parent / "outside.capri"
-            (root / "link.capri").symlink_to(f)
-            (root / "dirlink").symlink_to(root / "sub",
-                                          target_is_directory=True)
+            bad = ["../outside.capri", "sub/../../x.capri"]
+            try:
+                (root / "link.capri").symlink_to(f)
+                (root / "dirlink").symlink_to(root / "sub",
+                                              target_is_directory=True)
+                bad += ["link.capri", "dirlink/A.CAPRI"]
+            except OSError:
+                pass  # symlink creation needs privilege on Windows
             with mock.patch.dict(os.environ, {"CAPRI_MCP_ROOT": td}):
                 M._cache.clear()
                 r = M.call("capri_query",
@@ -140,8 +145,7 @@ class McpStrictness(unittest.TestCase):
                 r = M.call("capri_query",
                            {"path": "sub/A.CAPRI", "q": "alpha"})
                 self.assertTrue(r["abstain"])
-                for bad in ("link.capri", "dirlink/A.CAPRI",
-                            "../outside.capri", "sub/../../x.capri"):
+                for bad in bad:
                     with self.assertRaises(ValueError, msg=bad):
                         M.call("capri_query", {"path": bad, "q": "x"})
                 r = M.call("capri_get",
@@ -150,6 +154,7 @@ class McpStrictness(unittest.TestCase):
             M._cache.clear()
 
 
+@unittest.skipUnless(os.name == "posix", "install.sh is a POSIX shell installer")
 class Installer(unittest.TestCase):
     def _run(self, td, dest, sha_marker):
         """Stub curl serving local capri_sdk.py; sha_marker: hex|None|bad."""
@@ -182,7 +187,7 @@ class Installer(unittest.TestCase):
             for marker in (None, "bad"):
                 r = self._run(td, dest, marker)
                 self.assertNotEqual(r.returncode, 0, marker)
-                self.assertEqual((dest / "capri_sdk.py").read_text(),
+                self.assertEqual((dest / "capri_sdk.py").read_text(encoding="utf-8"),
                                  "previous install\n",
                                  "failed install must not clobber")
                 self.assertEqual(list(dest.glob(".*tmp*")), [])
