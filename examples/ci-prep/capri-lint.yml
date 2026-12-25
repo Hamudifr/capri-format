@@ -1,0 +1,51 @@
+# PREP ONLY -- not an active workflow. To activate: copy to
+# .github/workflows/capri-lint.yml and push (workflow files may need the
+# web UI; see tooling/ci/capri-lane4.yml note). Action pins copied from
+# .github/workflows/ci.yml (full SHAs, verified there 2026-12-25); do not
+# replace them with mutable tags.
+#
+# Why lint markdown: HTML-comment exp= metadata is read by other tools
+# but enforced by no converter, so expired dates go stale silently.
+# Why a timed benchmark step: benchmarks/bench.py already runs in ci.yml
+# untimed; timing it makes speed regressions visible. No hard threshold
+# yet -- runner variance is unmeasured, so this step reports duration
+# and fails only past a generous ceiling (see README.capri here).
+name: capri-lint-prep
+"on": [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - name: markdown metadata expiry lint
+        run: python examples/ci-prep/check_md_expiry.py examples/markdown-metadata.md README.md
+      - name: capri lint (validate + contradictions + review-due)
+        # No CLI lint subcommand exists; call the SDK function directly.
+        run: |
+          python - <<'PY'
+          import glob, sys
+          import capri_sdk as sdk
+          bad = 0
+          for path in sorted(glob.glob("examples/*.capri")) + ["STATUS.capri"]:
+              if path.endswith("coding-assistant.capri"):
+                  continue  # intentionally expired; ci.yml checks it separately
+              problems = sdk.lint(open(path, encoding="utf-8").read())
+              for p in problems:
+                  print(path, p); bad += 1
+          sys.exit(1 if bad else 0)
+          PY
+      - name: benchmark (timed, generous ceiling only)
+        run: |
+          start=$(date +%s)
+          python benchmarks/bench.py
+          elapsed=$(( $(date +%s) - start ))
+          echo "bench.py elapsed: ${elapsed}s (local reference ~7s, 2026-12-25)"
+          test "$elapsed" -lt 120

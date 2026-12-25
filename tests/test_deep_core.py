@@ -58,15 +58,22 @@ class RecursionAndLimits(unittest.TestCase):
 
 class DedupeAudit(unittest.TestCase):
     def test_dedupe_keeper_never_evicts_gate_or_live(self):
+        # identical text but different kind never merges: gate and fact
+        # are distinct records, neither evicts the other
         gate = c.parse("@1 g ev=unverified never send email\n"
                        "@2 f ev=verified conf=1.0 never send email\n")
-        self.assertEqual([r["id"] for r in c.dedupe(gate)], ["1"])
+        self.assertEqual([r["id"] for r in c.dedupe(gate)], ["1", "2"])
         failed = c.parse("@1 f ev=failed conf=1.0 same body text\n"
                          "@2 f ev=verified same body text\n")
         self.assertEqual([r["id"] for r in c.dedupe(failed)], ["2"])
         expired = c.parse("@1 g ev=verified exp=2020-01-01 never send email\n"
                           "@2 f ev=unverified never send email\n")
         self.assertEqual([r["id"] for r in c.dedupe(expired, today="2026-01-01")],
+                         ["1", "2"])
+        # within an identical kind+scope group the live twin is keeper
+        live = c.parse("@1 g ev=verified exp=2020-01-01 never send email\n"
+                       "@2 g ev=unverified never send email\n")
+        self.assertEqual([r["id"] for r in c.dedupe(live, today="2026-01-01")],
                          ["2"])
 
     def test_tokenless_bodies_not_duplicates(self):

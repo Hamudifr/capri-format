@@ -1,5 +1,7 @@
 #!/bin/sh
-# Lane1 test runner. Go/Rust steps skip honestly when toolchains are absent.
+# Lane1 test runner. Run from the repo root as `sdk/run_tests.sh`
+# (executable bit set; `sh sdk/run_tests.sh` also works) or from sdk/
+# as `./run_tests.sh`. Go/Rust steps skip honestly when toolchains absent.
 set -u
 cd "$(dirname "$0")"
 fail=0

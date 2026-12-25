@@ -1,4 +1,5 @@
-"""Tiny MCP-style stdio server: query / validate / propose. No-match abstains.
+"""Tiny MCP-style stdio server: query / validate / get / propose (all
+read-only). No-match abstains.
 
 JSON-RPC robustness: malformed JSON, unknown methods/tools and bad
 arguments return JSON-RPC error objects; the process never dies on a
@@ -12,14 +13,23 @@ import math
 import os
 import stat
 import sys
+from collections import OrderedDict
+from datetime import date
 from pathlib import Path
 
 import capri_sdk as sdk
 
 _KIND_ENUM = sorted(sdk.KINDS)
+SERVER_VERSION = "0.1.2"  # keep in sync: tests/test_lane_b.py
+# Extension match is case-insensitive (.CAPRI == .capri), in the schema
+# exactly as in _load(); character classes, not (?i), for JSON Schema.
 _PATH_SCHEMA = {"type": "string", "minLength": 1, "maxLength": 4096,
-                "pattern": r"\.capri$",
+                "pattern": r"\.[cC][aA][pP][rR][iI]$",
                 "description": "Workspace-relative .capri regular file"}
+# Every tool is read-only (propose never writes): say so, or MCP clients
+# must assume destructive/open-world defaults.
+_ANNOTATIONS = {"readOnlyHint": True, "destructiveHint": False,
+                "idempotentHint": True, "openWorldHint": False}
 _TEXT_SCHEMA = {"type": "string", "maxLength": sdk.MAX_TEXT}
 _ONE_SOURCE = {"oneOf": [{"required": ["path"]}, {"required": ["text"]}]}
 
@@ -27,6 +37,7 @@ TOOLS = [
     {"name": "capri_query",
      "description": "Query a .capri file by path (preferred; saves context) or inline text; "
                     "abstains unless a verified/reported record matches",
+     "annotations": _ANNOTATIONS,
      "inputSchema": {"type": "object",
                      "properties": {"path": _PATH_SCHEMA,
                                     "text": _TEXT_SCHEMA,
@@ -36,12 +47,26 @@ TOOLS = [
                      **_ONE_SOURCE}},
     {"name": "capri_validate",
      "description": "Validate a .capri file by path or inline text",
+     "annotations": _ANNOTATIONS,
      "inputSchema": {"type": "object",
                      "properties": {"path": _PATH_SCHEMA, "text": _TEXT_SCHEMA},
                      "required": [], "additionalProperties": False,
                      **_ONE_SOURCE}},
+    {"name": "capri_get",
+     "description": "Get one record by id from a .capri file by path or inline "
+                    "text; NOT_FOUND (abstain) when absent, warnings flag "
+                    "expired/failed/unverified/superseded records",
+     "annotations": _ANNOTATIONS,
+     "inputSchema": {"type": "object",
+                     "properties": {"path": _PATH_SCHEMA,
+                                    "text": _TEXT_SCHEMA,
+                                    "id": {"type": "string", "minLength": 1,
+                                           "maxLength": 128}},
+                     "required": ["id"], "additionalProperties": False,
+                     **_ONE_SOURCE}},
     {"name": "capri_propose",
      "description": "Propose a record (never writes); evidence is always unverified",
+     "annotations": _ANNOTATIONS,
      "inputSchema": {"type": "object",
                      "properties": {"kind": {"type": "string", "enum": _KIND_ENUM},
                                     "body": {"type": "string", "minLength": 1,
@@ -60,7 +85,12 @@ INTERNAL_ERROR = -32603
 SUPPORTED_PROTOCOLS = ("2025-06-18", "2025-03-26", "2024-11-05")
 _ALLOWED_ARGS = {"capri_query": {"path", "text", "q"},
                  "capri_validate": {"path", "text"},
+                 "capri_get": {"path", "text", "id"},
                  "capri_propose": {"kind", "body"}}
+# Bounded cache of file text keyed by (dev, ino, mtime_ns, size) of the
+# opened fd: a changed file is a different key, never a stale hit.
+_CACHE_MAX = 32
+_cache = OrderedDict()
 
 
 def _reject_constant(name):
@@ -82,7 +112,7 @@ def _loads(line):
 
 
 def _dumps(obj):
-    return json.dumps(obj, ensure_ascii=False, allow_nan=False)
+    return json.dumps(obj, ensure_ascii=False, allow_nan=False, separators=(",", ":"))
 
 
 def _load(a):
@@ -102,25 +132,18 @@ def _load(a):
     if not path.lower().endswith(".capri"):
         raise ValueError("path must be a .capri file")
     root = Path(os.environ.get("CAPRI_MCP_ROOT", os.getcwd())).resolve()
-    target = Path(path).resolve() if Path(path).is_absolute() \
-        else (root / path).resolve()
-    if root not in target.parents:
-        raise ValueError("path outside workspace root")
-    # O_NOFOLLOW + O_NONBLOCK + fstat: only a regular file is ever read,
-    # so a FIFO/device/socket can neither block the server nor be drained,
-    # and a symlink cannot redirect the read after the root check.
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | \
-        getattr(os, "O_NONBLOCK", 0)
-    try:
-        fd = os.open(target, flags)
-    except OSError:
-        raise ValueError("cannot read path") from None  # no fs detail leak
+    fd = _open_under_root(root, path)
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode):
             raise ValueError("path is not a regular file")
         if st.st_size > sdk.MAX_TEXT:
             raise ValueError("file too large")
+        key = (st.st_dev, st.st_ino, st.st_mtime_ns, st.st_size)
+        hit = _cache.get(key)
+        if hit is not None:
+            _cache.move_to_end(key)
+            return hit
         chunks, total = [], 0
         while True:
             chunk = os.read(fd, 65536)
@@ -130,14 +153,90 @@ def _load(a):
             if total > sdk.MAX_TEXT:
                 raise ValueError("file too large")
             chunks.append(chunk)
+        st2 = os.fstat(fd)
+        if (st2.st_dev, st2.st_ino, st2.st_mtime_ns, st2.st_size) != key:
+            # Never serve or cache a torn snapshot of a file that changed
+            # mid-read; caller retries against the new version.
+            raise ValueError("file changed during read; retry")
     except OSError:
         raise ValueError("cannot read path") from None
     finally:
         os.close(fd)
     try:
-        return b"".join(chunks).decode("utf-8")
+        text = b"".join(chunks).decode("utf-8")
     except UnicodeDecodeError:
         raise ValueError("file is not valid UTF-8") from None
+    _cache[key] = text
+    while len(_cache) > _CACHE_MAX:
+        _cache.popitem(last=False)
+    return text
+
+
+def _open_under_root(root, path):
+    """Open path under root with no symlink race: walk component by
+    component with dir_fd + O_NOFOLLOW, so neither the final file nor
+    any intermediate directory can be swapped for a symlink escaping
+    the root between a check and the open (there is no check-then-open
+    gap: the walk itself is the check)."""
+    p = Path(path)
+    if p.is_absolute():
+        try:
+            rel = p.relative_to(root)
+        except ValueError:
+            try:  # e.g. /tmp vs /private/tmp prefix alias
+                rel = p.resolve().relative_to(root)
+            except ValueError:
+                raise ValueError("path outside workspace root") from None
+    else:
+        rel = p
+    parts = [x for x in rel.parts if x not in ("", ".")]
+    if not parts or any(x == ".." for x in parts):
+        raise ValueError("path outside workspace root")
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    nonblock = getattr(os, "O_NONBLOCK", 0)
+    try:
+        cur = os.open(root, os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    except OSError:
+        raise ValueError("cannot read path") from None
+    try:
+        for part in parts[:-1]:
+            nxt = os.open(part, os.O_RDONLY | nofollow | nonblock |
+                          getattr(os, "O_DIRECTORY", 0), dir_fd=cur)
+            os.close(cur)
+            cur = nxt
+        return os.open(parts[-1], os.O_RDONLY | nofollow | nonblock,
+                       dir_fd=cur)
+    except OSError:
+        raise ValueError("cannot read path") from None
+    finally:
+        os.close(cur)
+
+def _warnings(r, recs):
+    """Per-record caution flags; evidence/expiry state a caller must not
+    mistake for a verified current rule."""
+    out = []
+    ev = r.get("ev") or "unverified"
+    if ev in ("unverified", "inferred", "waived", "failed"):
+        out.append(f"evidence:{ev}")
+    exp = r.get("exp")
+    if exp and sdk._valid_date(exp) and exp < date.today().isoformat():
+        out.append(f"expired:{exp}")
+    if any(x is not r and r["id"] in
+           str(x.get("supersedes", "")).split(",") for x in recs):
+        out.append("superseded")
+    if sum(1 for x in recs if x["id"] == r["id"]) > 1:
+        out.append("duplicate-id")
+    return out
+
+
+def _fmt(r, recs):
+    out = {"id": r["id"], "kind": r["kind"], "body": r["body"],
+           "ev": r.get("ev") or "unverified",
+           "warnings": _warnings(r, recs)}
+    for k in ("triggers", "exp", "src", "scope", "supersedes"):
+        if r.get(k):
+            out[k] = r[k]
+    return out
 
 
 def call(name, a):
@@ -153,20 +252,39 @@ def call(name, a):
             raise ValueError("q must be a non-empty string")
         if len(a["q"]) > 10000:
             raise ValueError("q too large")
-        hits = sdk.query(sdk.parse(_load(a)), a["q"])
+        recs = sdk.parse(_load(a))
+        hits = sdk.query(recs, a["q"])
         # Waived/inferred/unverified-only hits are not verified rules:
         # abstain (but still show the hits, labelled with their evidence,
         # so the caller can see why). Missing ev counts as unverified.
         verified = [r for r in hits if r.get("ev") in ("verified", "reported")]
-        fmt = lambda r: {"id": r["id"], "kind": r["kind"], "body": r["body"],
-                         "ev": r.get("ev") or "unverified"}
+        fmt = lambda r: _fmt(r, recs)
         return {"abstain": not verified, "no_verified_rules": not verified,
                 "status": "OK" if verified else
                           ("NO_VERIFIED_RULES" if hits else "NO_MATCH"),
                 "hits": [fmt(r) for r in verified],
                 "unverified_hits": [fmt(r) for r in hits if r not in verified]}
     if name == "capri_validate":
-        return {"errors": sdk.validate(_load(a))}
+        text = _load(a)
+        errors = sdk.validate(text)
+        try:  # warnings = lint findings that are not errors
+            warnings = [w for w in sdk.lint(text) if w not in errors]
+        except Exception:
+            warnings = []
+        return {"errors": errors, "warnings": warnings}
+    if name == "capri_get":
+        rid = a.get("id")
+        if isinstance(rid, bool) or not isinstance(rid, (str, int)) \
+                or not str(rid).strip() or len(str(rid)) > 128:
+            raise ValueError("id must be a non-empty string")
+        recs = sdk.parse(_load(a))
+        found = [r for r in recs if r["id"] == str(rid)]
+        if not found:
+            return {"found": False, "abstain": True, "status": "NOT_FOUND",
+                    "record": None, "warnings": []}
+        rec = _fmt(found[0], recs)
+        return {"found": True, "abstain": False, "status": "OK",
+                "record": rec, "warnings": rec["warnings"]}
     # capri_propose
     if not isinstance(a.get("body"), str) or not isinstance(a.get("kind"), str):
         raise ValueError("kind and body must be strings")
@@ -218,16 +336,17 @@ def handle(line):
     if not isinstance(req, dict):
         return _error(None, INVALID_REQUEST, "request must be an object")
     method = req.get("method")
+    req_id = req.get("id")
+    if "id" in req and not _valid_id(req_id):
+        return _error(None, INVALID_REQUEST,
+                      "id must be a string, finite integral number, or null")
+    if req.get("jsonrpc") != "2.0":  # required, exact: no 1.0/missing
+        return _error(req_id if "id" in req else None, INVALID_REQUEST,
+                      "jsonrpc must be 2.0")
     if "id" not in req:  # JSON-RPC notification: never respond
         if isinstance(method, str):
             return None
         return _error(None, INVALID_REQUEST, "method must be a string")
-    req_id = req.get("id")
-    if not _valid_id(req_id):
-        return _error(None, INVALID_REQUEST,
-                      "id must be a string, finite integral number, or null")
-    if req.get("jsonrpc") not in (None, "2.0"):
-        return _error(req_id, INVALID_REQUEST, "jsonrpc must be 2.0")
     if not isinstance(method, str):
         return _error(req_id, INVALID_REQUEST, "method must be a string")
     try:
@@ -270,7 +389,7 @@ def handle(line):
             agreed = pv if pv in SUPPORTED_PROTOCOLS else SUPPORTED_PROTOCOLS[0]
             out = {"protocolVersion": agreed,
                    "capabilities": {"tools": {"listChanged": False}},
-                   "serverInfo": {"name": "capri", "version": "0.1.1"}}
+                   "serverInfo": {"name": "capri", "version": SERVER_VERSION}}
         else:
             return _error(req_id, METHOD_NOT_FOUND,
                           f"unknown method: {method}"[:200])
@@ -305,23 +424,29 @@ def selftest():
     r = handle(json.dumps({"jsonrpc": "2.0", "id": 7, "method": "tools/call",
                            "params": {"name": "nope", "arguments": {}}}))
     assert r["error"]["code"] == METHOD_NOT_FOUND and r["id"] == 7
-    assert handle(json.dumps({"id": 1, "method": "bogus"}))["error"]["code"] == METHOD_NOT_FOUND
-    r = handle(json.dumps({"id": 2, "method": "tools/call",
+    assert handle(json.dumps({"jsonrpc": "2.0", "id": 1, "method": "bogus"}))["error"]["code"] == METHOD_NOT_FOUND
+    r = handle(json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
                            "params": {"name": "capri_query", "arguments": {}}}))
     assert r["error"]["code"] == INVALID_PARAMS and r["id"] == 2
     assert handle("[1,2]")["error"]["code"] == INVALID_REQUEST
-    r = handle(json.dumps({"id": 3, "method": "tools/list"}))
-    assert len(r["result"]["tools"]) == 3
+    r = handle(json.dumps({"jsonrpc": "2.0", "id": 3, "method": "tools/list"}))
+    assert len(r["result"]["tools"]) == 4
+    assert all(t["annotations"]["readOnlyHint"] for t in r["result"]["tools"])
     assert handle(json.dumps({"jsonrpc": "2.0",
                               "method": "notifications/initialized"})) is None
-    assert handle(json.dumps({"id": 4, "method": "capri_query",
+    assert handle(json.dumps({"jsonrpc": "2.0", "id": 4, "method": "capri_query",
                               "params": {}}))["error"]["code"] == METHOD_NOT_FOUND
-    r = handle(json.dumps({"id": 5, "method": "tools/call",
+    r = handle(json.dumps({"jsonrpc": "2.0", "id": 5, "method": "tools/call",
                            "params": {"name": "capri_propose",
                                       "arguments": {"kind": "x", "body": "hi"}}}))
     assert r["error"]["code"] == INVALID_PARAMS
-    r = handle(json.dumps({"id": 6, "method": "initialize", "params": []}))
+    r = handle(json.dumps({"jsonrpc": "2.0", "id": 6, "method": "initialize", "params": []}))
     assert r["error"]["code"] == INVALID_PARAMS
+    assert handle('{"id": 8, "method": "ping"}')["error"]["code"] == INVALID_REQUEST
+    assert handle('{"jsonrpc": "1.0", "id": 8, "method": "ping"}')["error"]["code"] == INVALID_REQUEST
+    r = call("capri_get", {"text": "@7 f ev=verified Alpha\n", "id": "7"})
+    assert r["found"] and r["record"]["body"] == "Alpha"
+    assert call("capri_get", {"text": "@7 f Alpha\n", "id": "9"})["status"] == "NOT_FOUND"
     print("mcp selftest PASS")
 
 

@@ -17,7 +17,7 @@ Micro-SDKs in TypeScript, Go, Rust + a fuller Python runtime, all speaking
 ```
 
 Record fields: `@id kind [ev=] [exp=] [src=] [conf=0..1] [scope=a/b]
-[supersedes=id,id] [tier=hot|warm|cold] [cost=chars] [!triggers] body`.
+[supersedes=id,id] [tier=hot|warm|cold] [cost=code-points] [!triggers] body`.
 Kinds `r g s t p f d q`; evidence `verified reported inferred unverified
 waived failed`. Header defaults apply to following records until replaced.
 
@@ -42,7 +42,10 @@ waived failed`. Header defaults apply to following records until replaced.
   secret-like body warning (redacted, never echoed), self-supersede,
   supersedes-missing warning, supersedes cycles.
 - **query/retrieve** — BM25-lite + trigger boost, weighted by trust × evidence
-  × tier; filters: scope (prefix, `global` always matches), max tier
+  × tier; filters: scope glob (`*`/`?` within a segment, `**` across
+  segments; a concrete scope also matches its descendants, so `repo` sees
+  `repo/capri` but `repo/*` does not see `repo/capri/sub`; `global` always
+  matches; invalid scope raises in Python, returns empty elsewhere), max tier
   (`L1`..`L4` aliases ok), superseded excluded, expired/failed excluded
   unless `includeExpired`/`includeFailed`; query negation `-term` and
   negative triggers suppress; packed greedily by score/cost into a char
@@ -51,8 +54,12 @@ waived failed`. Header defaults apply to following records until replaced.
   overflow. Invalid options (negative/non-integer k or budget, unknown
   budget tier/max tier, bad `today`) raise in Python and return empty in
   TS/Go/Rust; Go distinguishes explicit zero via `HasK`/`HasBudget`.
-  Tokenizer is Unicode letters/numbers (≥2 chars, stopwords removed) in all
-  four. Cycle/supersedes work is iterative O(N+E) — long chains do not
+  Tokenizer is Unicode letters/numbers (stopwords removed) in all four;
+  single-char terms and triggers match (`!x`, query `x`, `-y` negation),
+  except stopwords such as `a`. Default cost is 24 + body length in
+  Unicode **code points** in all four — not UTF-8 bytes (Go/Rust), not
+  UTF-16 code units (TS), not grapheme clusters: body `café 😀` is 6 code
+  points, cost 30 everywhere (parse, verbatim-ref, and JSONL defaults). Cycle/supersedes work is iterative O(N+E) — long chains do not
   recurse or blow up quadratically.
 - **JSONL** — parse + serialize, one flat record object per line. Missing
   fields get defaults (trust 0.5, ev unverified, scope global, tier warm,
@@ -90,15 +97,16 @@ records ≤ 100k; secret-like bodies flagged redacted in validation.
 ## Tests
 
 ```sh
-./run_tests.sh
+sdk/run_tests.sh        # from the repo root (executable; or: sh sdk/run_tests.sh)
+# equivalently: cd sdk && ./run_tests.sh
 ```
 
 | SDK | Command | Status on this box (2026-12-25) |
 |---|---|---|
-| Python | `python3 -m unittest test_runtime` | ✅ 23/23 pass |
-| TypeScript | `node test.ts` (Node 24 type-stripping) | ✅ 12/12 pass; `tsc` typecheck unverified (no tsc installed, no network install) |
-| Go | `go test ./...` | ⚠️ **blocked: no Go toolchain** (`go: command not found`, none in /usr/local, /opt, ~/.cargo) — 11 tests declared, compile unverified |
-| Rust | `cargo test` | ⚠️ **blocked: no rustc/cargo** — 12 tests declared, compile unverified |
+| Python | `python3 -m unittest test_runtime` | ✅ 24/24 pass |
+| TypeScript | `node test.ts` (Node 24 type-stripping) | ✅ 13/13 pass; `tsc` typecheck unverified (no tsc installed, no network install) |
+| Go | `go test ./...` | ⚠️ **blocked: no Go toolchain** (`go: command not found`, none in /usr/local, /opt, ~/.cargo) — 12 tests declared, compile unverified |
+| Rust | `cargo test` | ⚠️ **blocked: no rustc/cargo** — 13 tests declared, compile unverified |
 
 Go/Rust fallback: `check_syntax.py` verifies delimiter balance
 (string/comment-aware), API parity across all 4 SDKs (12 concepts), declared

@@ -1,0 +1,105 @@
+#capri/1 src=docs/GATES-HOOK.capri eol=1 sha=a2648ee9a3e1
+@1 g !enforce,gates,with,hook ^2
+@2 g ^3
+@3 f ^4
+@4 g !enforce,gates,with,hook,decision ^8
+@5 f ^9
+@6 g ^10
+@7 g ^11
+@8 g ^12
+@9 f ^13
+@10 g ^14
+@11 g ^15
+@12 f ^16
+@13 f ^17
+@14 f ^18
+@15 f ^19
+@16 f ^20
+@17 f !enforce,gates,with,hook,try ^24
+@18 f ^25
+@19 g ^26
+@20 f ^28
+@21 f ^29
+@22 g ^30
+@23 f !enforce,gates,with,hook,wire ^34
+@24 f ^35
+@25 f ^36
+@26 f ^40
+@27 f ^41
+@28 f ^42
+@29 f ^43
+@30 f ^48
+@31 g ^49
+@32 f ^50
+@33 f ^54
+@34 g ^55
+@35 f ^57
+@36 f ^58
+@37 g ^60
+@38 f ^61
+@39 f ^62
+===verbatim===
+# Enforce gates with a hook
+
+A gate record only helps if something enforces it. Retrieval puts the
+gate in front of the model; a hook puts it in front of the tool call.
+Example: examples/hooks/enforce_gates.py (stdlib only).
+
+## Decision rules
+
+- A gate blocks only when it surfaces for the action and its evidence
+  is verified or reported. Unverified and waived gates warn on stderr
+  and never block: an unproven record must not become a hard stop,
+  and a proven one must not be silently ignored.
+- Surfacing is query hits union gate-trigger words in the action
+  text, so enforcement is deterministic even when ranking would bury
+  the gate. Failed and expired gates never surface.
+- Approval clears exactly the named gate ids, never everything:
+  CAPRI_GATE_APPROVAL=1,3 or --approved 1,3. Approvals are echoed to
+  stderr for the surrounding system to log.
+- Fail closed: an unreadable or invalid rules file blocks (exit 2).
+  No verified coverage allows the action but prints
+  NO_VERIFIED_RULES, so "nothing covered this" stays visible.
+
+## Try it
+
+    python3 examples/hooks/enforce_gates.py \
+        --file examples/rules.capri send email to the team
+    # BLOCK gate @1 ... exit 2
+
+    CAPRI_GATE_APPROVAL=1 python3 examples/hooks/enforce_gates.py \
+        --file examples/rules.capri send email to the team
+    # allow, approval echoed ... exit 0
+
+## Wire it into an agent hook (PreToolUse shape)
+
+Most agent harnesses pass the pending tool call as JSON on stdin and
+treat exit 2 as block. The example accepts that shape with --json and
+reads action/command/tool/tool_name/tool_input fields:
+
+    {
+      "hooks": {
+        "PreToolUse": [
+          {"matcher": ".*",
+           "hooks": [{"type": "command",
+                      "command": "python3 /path/to/capri-format/examples/hooks/enforce_gates.py --file /path/to/rules.capri --json"}]}
+        ]
+      }
+    }
+
+Adapt the matcher and paths to your harness; the contract that
+matters is JSON in, exit 0 allow, exit 2 block with the gate text on
+stderr so the model sees why.
+
+## Wire it into git or CI
+
+As a pre-commit style check over a staged action list, or a CI step
+that must pass before a deploy command runs:
+
+    python3 examples/hooks/enforce_gates.py \
+        --file examples/rules.capri deploy to production || exit 2
+
+Keep the rules file in the repo, validate it in CI, and review gate
+changes like code. A hook enforcing an unreviewed rules file is just
+a faster way to be wrong.
+===end===

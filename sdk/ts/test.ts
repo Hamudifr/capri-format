@@ -130,4 +130,27 @@ t("long chain no recursion", () => {
   assert.ok(validate(records, "2026-12-24").some((i) => i.code === "supersedes-cycle"));
   assert.ok(query(records, "email", { today: "2026-12-24", k: 3 }).length > 0);
 });
+t("single-char scope glob unicode cost parity", () => {
+  const { records } = parse("@1 f !x alpha x\n@2 f !email,-y email beta\n" +
+    "@3 f scope=repo/capri !email email gamma\n" +
+    "@4 f scope=repo/other !email email delta\n" +
+    "@5 f scope=repo/capri/sub !email email eps\n@6 f café \u{1F600}\n");
+  const ids = (q: string, scope?: string) =>
+    query(records, q, { today: "2026-12-24", scope }).map((r) => r.id).sort();
+  assert.deepEqual(ids("x"), ["1"]);
+  assert.deepEqual(ids("email y"), ["3", "4", "5"]);
+  assert.deepEqual(ids("email -y"), ["2", "3", "4", "5"]);
+  for (const [scope, want] of [["repo", ["2","3","4","5"]],
+      ["repo/*", ["2","3","4"]], ["repo/**", ["2","3","4","5"]],
+      ["repo/c?pri", ["2","3"]], ["repo/capri", ["2","3","5"]],
+      ["*", ["2"]], ["**", ["2","3","4","5"]]] as const)
+    assert.deepEqual(ids("email", scope), [...want], scope);
+  assert.deepEqual(ids("email", "a:b"), []);
+  const bad = parse("@1 f scope=repo/**b body text\n");
+  assert.ok(validate(bad.records, "2026-12-24").some((i) => i.code === "scope"));
+  // default cost = 24 + code points: "café 😀" is 6 -> 30, not UTF-16 units
+  assert.equal(records[5].cost, 30);
+  assert.equal(parseJsonl('{"id":"1","kind":"f","body":"café \\ud83d\\ude00"}\n')
+    .records[0].cost, 30);
+});
 console.log(`${n}/${n} TS tests passed`);

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""capri — search/validate/explain/diff/doctor/review/fmt/prune for .capri files.
+"""capri — search/validate/explain/diff/doctor/review/fmt/prune/add for .capri files.
 
 Stdlib only. Format observed in the local corpus (2026-12-24):
   #capri/3 generated-from <path> do-not-edit-md-canonical
@@ -54,6 +54,7 @@ class Record:
     path:str=""; line_no:int=0
     sid:str=""          # original capri/1 id (may be nonnumeric)
     exp:str=""          # capri/1 expiry, for search filtering
+    scope:str=""        # capri/1 scope= path glob; "" = global
     @property
     def uid(self): return self.sid or str(self.id)
     continuations:list=field(default_factory=list)
@@ -156,7 +157,8 @@ def parse(path, text=None):
             lines=doc.line_of.get(str(r["id"]),[0])
             doc.records.append(Record(rid,r["kind"],0,src_line,flags,r["body"],path,
                                       lines[0],
-                                      sid=str(r["id"]),exp=str(r.get("exp",""))))
+                                      sid=str(r["id"]),exp=str(r.get("exp","")),
+                                      scope=str(r.get("scope",""))))
         # duplicate ids: give later records their own line numbers
         seen={}
         for r in doc.records:
@@ -268,6 +270,19 @@ def validate(doc, strict=False):
             rid=(m.group(1) or m.group(2)) if m else None
             if rid and doc.line_of.get(rid): line=doc.line_of[rid][-1]
             add("error","capri1",line,e)
+        # Conflict candidates are warnings, never errors (same contract
+        # as the legacy possible-contradiction heuristic below and
+        # sdk.lint): doctor/validate must not be blind to capri/1
+        # conflicts just because the file is canonical.
+        try:
+            recs=sdk.parse(doc.raw.lstrip("\ufeff"))
+        except ValueError:
+            recs=[]
+        for c in sdk.contradictions(recs):
+            line=(doc.line_of.get(c["b"]) or [0])[-1]
+            add("warning","possible-contradiction",line,
+                f"@{c['a']}~@{c['b']}: {c['reason']} "
+                f"(overlap {c['overlap']}) — human check")
         return out
     if doc.version=="3":
         add("warning","deprecated-profile",1,"capri/3 deprecated: rename to .capri3 or migrate to capri/1")
@@ -376,8 +391,20 @@ class Index:
             parts[t]=round(v,4); s+=v
         return s,parts
     def search(self,query,k=10,kind=None,include_stale=True,stale_penalty=0.5,
-               include_failed=False,include_expired=False,today=None,**kw):
+               include_failed=False,include_expired=False,today=None,
+               scope=None,**kw):
         if k is None or k<=0: return []
+        if scope is not None:
+            # Same visibility rule as capri_sdk.query: unscoped records
+            # are global; a scoped record is visible only where its
+            # scope path glob overlaps the query scope.
+            sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+            import capri_sdk as _sdk
+            if not _sdk._valid_scope(scope):
+                raise ValueError(f"bad scope {scope!r}")
+            _overlap=_sdk._scope_overlap
+        else:
+            _overlap=None
         import datetime as _dt
         today=today or _dt.date.today().isoformat()
         qt=tokens(query); exact=set(re.findall(r"@([A-Za-z0-9_-]+)",query))
@@ -387,6 +414,8 @@ class Index:
             if kind and r.kind!=kind: continue
             if not include_failed and "failed" in r.flags: continue
             if not include_expired and r.exp and r.exp<today: continue
+            if _overlap is not None and r.scope and \
+                    not _overlap(r.scope,scope): continue
             s,parts=self.score(i,qt,**kw)
             if r.uid in exact: s+=10.0; parts["@id"]=10.0
             if s<=0: continue
@@ -412,14 +441,16 @@ def diff_docs(a,b):
             "removed":[{**asdict(A[i]),"uid":A[i].uid} for i in sorted(A.keys()-B.keys(),key=str)],
             "changed":[{"id":(i if A[i].sid and not A[i].sid.isdigit() else int(i)),
                         "before":A[i].text,"after":B[i].text,
-                        "kind":[A[i].kind,B[i].kind]}
+                        "kind":[A[i].kind,B[i].kind],
+                        "scope":[A[i].scope,B[i].scope]}
                        for i in sorted(A.keys()&B.keys(),key=str)
                        if A[i].text!=B[i].text or A[i].kind!=B[i].kind
-                       or A[i].flags!=B[i].flags
+                       or A[i].flags!=B[i].flags or A[i].scope!=B[i].scope
                        or A[i].continuations!=B[i].continuations],
             "unchanged":sum(1 for i in A.keys()&B.keys()
                             if A[i].text==B[i].text and A[i].kind==B[i].kind
                             and A[i].flags==B[i].flags
+                            and A[i].scope==B[i].scope
                             and A[i].continuations==B[i].continuations)}
 
 def _legacy_line(r,rid=None):
@@ -635,6 +666,89 @@ def migrate_text(text):
         out += "===verbatim===\n" + "\n".join(esc) + "\n===end===\n"
     return out
 
+# ---------------- safe add / retire ----------------
+def add_record(path,rid,kind,body,ev="unverified",exp="",src="",scope="",
+               supersedes="",triggers=(),dry_run=False):
+    """Append one capri/1 record, or refuse and leave the file untouched.
+
+    Retire is add with supersedes=<old id>: the SDK validator enforces
+    authorization (evidence strength, same kind for gates/rules, no
+    cross-scope), so there is no separate retire verb to keep in sync.
+    Refusals (ValueError, file byte-identical): legacy/mixed profile,
+    verbatim/compact files and header-default files (append position,
+    trigger inheritance and inherited defaults would silently change
+    the new record — run fmt first to materialize, or edit manually),
+    duplicate id, bad kind/ev/exp/src/scope/trigger, missing
+    supersedes target, and any candidate that introduces a validation
+    error the file did not already have. The write itself is
+    write_atomic. Returns (line, conflict_warnings)."""
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+    import capri_sdk as sdk
+    text=read_text(path)
+    if text.startswith("\ufeff"):
+        raise ValueError("BOM present; run fmt --write first")
+    if _mixed_profile(text) or not _is_capri1(text):
+        raise ValueError("not a plain capri/1 file; refusing to add "
+                         "(legacy files: migrate first)")
+    lines=text.splitlines()
+    if any(ln.strip() in ("===verbatim===","===end===") for ln in lines):
+        raise ValueError("verbatim/compact file; refusing to add "
+                         "(generated form — edit the source instead)")
+    if lines and lines[0].startswith("#capri/1") and len(lines[0].split())>1:
+        raise ValueError("header defaults present; run fmt --write to "
+                         "materialize them before adding")
+    body=" ".join(str(body).split())
+    if not body:
+        raise ValueError("empty body")
+    if not sdk.IDOK.match(str(rid)):
+        raise ValueError(f"bad id {rid!r}")
+    if kind not in KINDS1:
+        raise ValueError(f"bad kind {kind!r} (want one of {''.join(KINDS1)})")
+    if ev not in _EVIDENCE_FLAGS:
+        raise ValueError(f"bad ev {ev!r}")
+    if exp and not sdk._valid_date(exp):
+        raise ValueError(f"bad exp {exp!r} (want YYYY-MM-DD)")
+    if src and not sdk.SRC_RE.match(src):
+        raise ValueError(f"bad src {src!r}")
+    if scope and not sdk._valid_scope(scope):
+        raise ValueError(f"bad scope {scope!r}")
+    trig=[t for t in triggers if t]
+    for t in trig:
+        if not sdk._trigger_ok(t):
+            raise ValueError(f"bad trigger {t!r}")
+    recs=sdk.parse(text)
+    ids={r["id"] for r in recs}
+    if str(rid) in ids:
+        raise ValueError(f"duplicate id @{rid}")
+    sup=[s for s in str(supersedes).split(",") if s]
+    for s in sup:
+        if s not in ids:
+            raise ValueError(f"supersedes target @{s} not in file")
+    parts=[f"@{rid}",kind,f"ev={ev}"]
+    if exp: parts.append(f"exp={exp}")
+    if src: parts.append(f"src={src}")
+    if scope: parts.append(f"scope={scope}")
+    if sup: parts.append("supersedes="+",".join(sup))
+    # !- when triggerless: never inherit the previous record's triggers.
+    parts.append("!"+",".join(trig) if trig else "!-")
+    parts.append(sdk._escape_body(body))
+    line=" ".join(parts)
+    if len(line)>sdk.MAX_LINE:
+        raise ValueError("record exceeds MAX_LINE; split it")
+    candidate=(text.rstrip("\n")+"\n" if text.strip() else "#capri/1\n") \
+        +line+"\n"
+    before=collections.Counter(sdk.validate(text))
+    after=collections.Counter(sdk.validate(candidate))
+    new_errors=list((after-before).elements())
+    if new_errors:
+        raise ValueError("refusing to add: "+"; ".join(new_errors))
+    warnings=[f"conflict {c['a']}~{c['b']}: {c['reason']}"
+              for c in sdk.contradictions(sdk.parse(candidate))
+              if str(rid) in (c["a"],c["b"])]
+    if not dry_run:
+        write_atomic(path,candidate)
+    return line,warnings
+
 # ---------------- CLI ----------------
 # Exit codes: 0 ok / clean / hits / identical; 1 validation errors,
 # strict warnings, fmt/prune --check dirty, diff differs, search no hits;
@@ -690,6 +804,7 @@ def main(argv=None):
         p.add_argument("--no-stale",action="store_true"); p.add_argument("--json",action="store_true")
         p.add_argument("--include-failed",action="store_true")
         p.add_argument("--include-expired",action="store_true")
+        p.add_argument("--scope",help="scope path glob, e.g. repo/capri or repo/**")
     for name in ("validate","doctor","review"):
         p=sub.add_parser(name); p.add_argument("paths",nargs="+")
         p.add_argument("--json",action="store_true"); p.add_argument("--strict",action="store_true")
@@ -697,6 +812,16 @@ def main(argv=None):
     p.add_argument("a"); p.add_argument("b"); p.add_argument("--json",action="store_true")
     p=sub.add_parser("migrate",help="legacy capri/3 index -> canonical capri/1 (stdout)")
     p.add_argument("path")
+    p=sub.add_parser("add",help="append one capri/1 record atomically; "
+                     "retire with --supersedes <old-id> (refuses unsafe adds)")
+    p.add_argument("path"); p.add_argument("--id",required=True)
+    p.add_argument("--kind",required=True); p.add_argument("--ev",default="unverified")
+    p.add_argument("--exp",default=""); p.add_argument("--src",default="")
+    p.add_argument("--scope",default=""); p.add_argument("--supersedes",default="")
+    p.add_argument("--trigger",default="",help="comma-separated triggers")
+    p.add_argument("--dry-run",action="store_true")
+    p.add_argument("--json",action="store_true")
+    p.add_argument("body",nargs="+")
     for name in ("fmt","prune"):
         p=sub.add_parser(name,help="one or more files (pre-commit passes many); "
                                    "stdout only for a single file")
@@ -725,7 +850,8 @@ def _run(a):
         recs=[r for f in files for r in parse(f).records]
         hits=Index(recs).search(a.query,k=a.k,kind=a.kind,include_stale=not a.no_stale,
                                 include_failed=a.include_failed,
-                                include_expired=a.include_expired)
+                                include_expired=a.include_expired,
+                                scope=a.scope)
         if a.json: emit(hits,True)
         else:
             for h in hits:
@@ -786,6 +912,20 @@ def _run(a):
     if a.cmd=="migrate":
         if not os.path.isfile(a.path): raise _CliError(f"no such path: {a.path}")
         sys.stdout.write(migrate_text(read_text(a.path)))
+        return 0
+    if a.cmd=="add":
+        if not os.path.isfile(a.path): raise _CliError(f"no such path: {a.path}")
+        line,warnings=add_record(
+            a.path,a.id,a.kind," ".join(a.body),ev=a.ev,exp=a.exp,src=a.src,
+            scope=a.scope,supersedes=a.supersedes,
+            triggers=[t for t in a.trigger.split(",") if t],
+            dry_run=a.dry_run)
+        if a.json:
+            emit({"path":a.path,"line":line,"warnings":warnings,
+                  "written":not a.dry_run},True)
+        else:
+            print(("would add: " if a.dry_run else "added: ")+line)
+            for w in warnings: print(f"warning: {w}",file=sys.stderr)
         return 0
     if a.cmd in ("fmt","prune"):
         if len(a.paths)>1 and not (a.check or a.write):

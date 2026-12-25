@@ -1,4 +1,4 @@
-#capri/1 src=README.md eol=1 sha=badae8be55b9
+#capri/1 src=README.md eol=1 sha=a2ba301e65be
 @1 f !- ^0
 @2 f ^2
 @3 f ^4
@@ -8,332 +8,333 @@
 @7 f ^9
 @8 f ^11
 @9 f ^14
-@10 f !mcp,server,itself,run,clone ^23
-@11 f ^24
-@12 f ^25
-@13 f ^26
-@14 f ^27
-@15 f ^28
-@16 g ^29
-@17 f ^30
-@18 g ^33
-@19 f ^36
-@20 f ^39
-@21 f ^42
-@22 f ^43
-@23 f ^49
-@24 f ^52
-@25 f ^53
-@26 f ^59
-@27 f ^62
-@28 f ^63
-@29 g ^68
-@30 f ^71
+@10 f !mcp,server,itself,run,clone ^24
+@11 f ^25
+@12 f ^26
+@13 f ^27
+@14 f ^28
+@15 f ^29
+@16 f ^30
+@17 g ^31
+@18 f ^32
+@19 g ^35
+@20 f ^38
+@21 f ^41
+@22 f ^44
+@23 f ^45
+@24 f ^51
+@25 f ^54
+@26 f ^55
+@27 f ^61
+@28 f ^64
+@29 f ^65
+@30 g ^70
 @31 f ^73
 @32 f ^75
-@33 f ^76
-@34 f ^77
-@35 f ^78
+@33 f ^77
+@34 f ^78
+@35 f ^79
 @36 f ^80
-@37 f ^81
+@37 f ^82
 @38 f ^83
-@39 f ^84
-@40 f ^85
-@41 f ^86
-@42 f ^90
-@43 f ^91
-@44 f ^92
-@45 f ^93
-@46 f ^97
-@47 r ^98
-@48 f ^99
-@49 f ^100
-@50 f ^101
-@51 f ^102
-@52 g ^105
-@53 f ^106
-@54 g ^107
-@55 f ^110
-@56 f ^111
-@57 f ^112
-@58 f ^117
-@59 f ^120
-@60 f !selftest,pass ^127
-@61 f ^130
-@62 f ^133
-@63 f ^138
-@64 f ^141
-@65 f !examples,skill,capri,valid ^145
-@66 f ^146
-@67 f ^151
-@68 f ^154
-@69 f ^157
-@70 f ^158
-@71 f ^159
-@72 g ^160
-@73 f ^164
-@74 f ^165
-@75 f ^166
-@76 f ^167
-@77 f ^168
+@39 f ^85
+@40 f ^86
+@41 f ^87
+@42 f ^88
+@43 f ^92
+@44 f ^93
+@45 f ^94
+@46 f ^95
+@47 f ^99
+@48 r ^100
+@49 f ^101
+@50 f ^102
+@51 f ^103
+@52 f ^104
+@53 g ^107
+@54 f ^108
+@55 g ^109
+@56 f ^112
+@57 f ^113
+@58 f ^114
+@59 f ^119
+@60 f ^122
+@61 f !selftest,pass ^129
+@62 f ^132
+@63 f ^135
+@64 f ^140
+@65 f ^143
+@66 f !examples,skill,capri,valid ^147
+@67 f ^148
+@68 f ^153
+@69 f ^156
+@70 f ^159
+@71 f ^160
+@72 f ^161
+@73 g ^162
+@74 f ^166
+@75 f ^167
+@76 f ^168
+@77 f ^169
 @78 f ^170
 @79 f ^172
-@80 g !examples,skill,capri,valid,anatomy ^177
-@81 f ^178
-@82 f ^179
-@83 f ^180
-@84 f ^181
-@85 f ^182
-@86 f ^183
-@87 f !examples,skill,capri,valid,grammar ^189
-@88 f ^190
-@89 f ^191
-@90 f ^194
-@91 f ^195
-@92 f ^196
-@93 f ^197
+@80 f ^174
+@81 g !examples,skill,capri,valid,anatomy ^179
+@82 f ^180
+@83 f ^181
+@84 f ^182
+@85 f ^183
+@86 f ^184
+@87 f ^185
+@88 f !examples,skill,capri,valid,grammar ^191
+@89 f ^192
+@90 f ^193
+@91 f ^196
+@92 f ^197
+@93 f ^198
 @94 f ^199
 @95 f ^201
-@96 g ^202
-@97 g ^203
-@98 f ^204
-@99 f ^205
-@100 f ^206
-@101 f ^207
-@102 f ^208
-@103 g ^209
-@104 f ^210
-@105 f ^211
-@106 f ^212
-@107 f ^213
-@108 g ^214
+@96 f ^203
+@97 g ^204
+@98 g ^205
+@99 f ^206
+@100 f ^207
+@101 f ^208
+@102 f ^209
+@103 f ^210
+@104 g ^211
+@105 f ^212
+@106 f ^213
+@107 f ^214
+@108 f ^215
 @109 g ^216
-@110 f ^217
-@111 f ^218
-@112 f ^219
-@113 f ^220
-@114 f ^221
-@115 f ^222
-@116 f ^223
+@110 g ^218
+@111 f ^219
+@112 f ^220
+@113 f ^221
+@114 f ^222
+@115 f ^223
+@116 f ^224
 @117 f ^225
-@118 f ^226
+@118 f ^227
 @119 f ^228
 @120 f ^230
-@121 f ^231
-@122 f ^232
-@123 f ^233
-@124 f ^234
-@125 f ^235
-@126 f ^236
-@127 f ^237
+@121 f ^232
+@122 f ^233
+@123 f ^234
+@124 f ^235
+@125 f ^236
+@126 f ^237
+@127 f ^238
 @128 f ^239
-@129 f ^240
-@130 f ^241
+@129 f ^241
+@130 f ^242
 @131 f ^243
-@132 f !examples,skill,capri,valid,capabilities ^248
-@133 f ^250
-@134 f ^251
-@135 f ^252
-@136 f ^257
+@132 f ^245
+@133 f !examples,skill,capri,valid,capabilities ^250
+@134 f ^252
+@135 f ^253
+@136 f ^254
 @137 f ^259
-@138 f ^260
-@139 f ^261
-@140 f ^262
-@141 f ^267
+@138 f ^261
+@139 f ^262
+@140 f ^263
+@141 f ^264
 @142 f ^269
-@143 f ^270
-@144 f ^271
-@145 r ^276
-@146 g ^278
-@147 f ^279
-@148 f ^280
-@149 f ^285
+@143 f ^271
+@144 f ^272
+@145 f ^273
+@146 r ^278
+@147 g ^280
+@148 f ^281
+@149 f ^282
 @150 f ^287
-@151 f ^288
-@152 f ^289
-@153 f ^294
+@151 f ^289
+@152 f ^290
+@153 f ^291
 @154 f ^296
-@155 f ^297
-@156 f ^298
-@157 f ^303
+@155 f ^298
+@156 f ^299
+@157 f ^300
 @158 f ^305
-@159 f ^306
-@160 f ^307
-@161 f ^308
-@162 f ^312
-@163 f !examples,skill,capri,valid,sdk ^316
-@164 f ^317
+@159 f ^307
+@160 f ^308
+@161 f ^309
+@162 f ^310
+@163 f ^314
+@164 f !examples,skill,capri,valid,sdk ^318
 @165 f ^319
-@166 f ^322
-@167 f ^323
-@168 f ^324
-@169 f ^325
-@170 f ^328
-@171 f ^331
+@166 f ^321
+@167 f ^324
+@168 f ^325
+@169 f ^326
+@170 f ^327
+@171 f ^330
 @172 f ^333
-@173 f ^334
-@174 f ^335
-@175 g ^336
-@176 f ^337
-@177 f ^340
-@178 f !examples,skill,capri,valid,demos ^344
-@179 f ^345
-@180 f ^346
-@181 f ^347
-@182 f ^348
-@183 f ^349
-@184 g ^350
-@185 f ^351
-@186 f ^352
-@187 f ^353
-@188 f ^354
-@189 f ^355
-@190 f ^356
-@191 f ^357
-@192 f ^358
-@193 f !examples,skill,capri,valid,measured ^362
-@194 f ^363
-@195 f ^364
+@173 f ^335
+@174 f ^336
+@175 f ^337
+@176 g ^338
+@177 f ^339
+@178 f ^342
+@179 f !examples,skill,capri,valid,demos ^346
+@180 f ^347
+@181 f ^348
+@182 f ^349
+@183 f ^350
+@184 f ^351
+@185 g ^352
+@186 f ^353
+@187 f ^354
+@188 f ^355
+@189 f ^356
+@190 f ^357
+@191 f ^358
+@192 f ^359
+@193 f ^360
+@194 f !examples,skill,capri,valid,measured ^364
+@195 f ^365
 @196 f ^366
 @197 f ^368
 @198 f ^370
-@199 f ^371
-@200 f ^372
+@199 f ^372
+@200 f ^373
 @201 f ^374
-@202 f ^375
-@203 f ^376
-@204 f ^377
-@205 f ^378
+@202 f ^376
+@203 f ^377
+@204 f ^378
+@205 f ^379
 @206 f ^380
-@207 f ^381
-@208 f ^382
-@209 f ^383
-@210 f ^384
-@211 f ^385
-@212 f ^386
+@207 f ^382
+@208 f ^383
+@209 f ^384
+@210 f ^385
+@211 f ^386
+@212 f ^387
 @213 f ^388
-@214 f ^389
-@215 f ^390
-@216 f ^391
-@217 f ^392
+@214 f ^390
+@215 f ^391
+@216 f ^392
+@217 f ^393
 @218 f ^394
-@219 f ^395
-@220 f ^396
-@221 f ^397
-@222 f ^398
-@223 f ^399
-@224 f ^400
-@225 f ^401
-@226 r ^403
-@227 f ^404
-@228 f ^405
-@229 f !examples,skill,capri,valid,adoption ^409
-@230 f ^411
-@231 f ^412
-@232 f ^413
-@233 g ^414
-@234 f ^416
-@235 f ^417
-@236 g ^418
-@237 g ^419
-@238 f ^420
+@219 f ^396
+@220 f ^397
+@221 f ^398
+@222 f ^399
+@223 f ^400
+@224 f ^401
+@225 f ^402
+@226 f ^403
+@227 r ^405
+@228 f ^406
+@229 f ^407
+@230 f !examples,skill,capri,valid,adoption ^411
+@231 f ^413
+@232 f ^414
+@233 f ^415
+@234 g ^416
+@235 f ^418
+@236 f ^419
+@237 g ^420
+@238 g ^421
 @239 f ^422
-@240 f ^423
-@241 f ^424
-@242 f ^425
-@243 g ^426
-@244 f ^427
+@240 f ^424
+@241 f ^425
+@242 f ^426
+@243 f ^427
+@244 g ^428
 @245 f ^429
 @246 f ^431
-@247 f ^432
-@248 f ^433
-@249 f ^434
-@250 f ^435
-@251 f ^436
-@252 f ^437
-@253 r ^438
-@254 f ^439
-@255 f ^440
+@247 f ^433
+@248 f ^434
+@249 f ^435
+@250 f ^436
+@251 f ^437
+@252 f ^438
+@253 f ^439
+@254 r ^440
+@255 f ^441
 @256 f ^442
-@257 f !examples,skill,capri,valid,faq ^447
-@258 f ^449
-@259 f ^450
-@260 f ^455
-@261 r ^457
-@262 f ^458
-@263 f ^459
-@264 f ^464
+@257 f ^444
+@258 f !examples,skill,capri,valid,faq ^449
+@259 f ^451
+@260 f ^452
+@261 f ^457
+@262 r ^459
+@263 f ^460
+@264 f ^461
 @265 f ^466
-@266 f ^467
-@267 f ^472
+@266 f ^468
+@267 f ^469
 @268 f ^474
-@269 f ^475
-@270 f ^480
+@269 f ^476
+@270 f ^477
 @271 f ^482
-@272 f ^483
-@273 f ^488
+@272 f ^484
+@273 f ^485
 @274 f ^490
-@275 f ^494
-@276 f !examples,skill,capri,valid,honest ^498
-@277 g ^499
-@278 f ^500
-@279 f ^501
-@280 f ^502
-@281 f ^503
-@282 f ^504
-@283 f ^505
-@284 f ^506
-@285 f ^507
-@286 f ^508
-@287 f ^509
-@288 f ^510
-@289 f ^511
-@290 f ^512
-@291 g ^513
-@292 f ^514
-@293 f ^515
-@294 f ^516
-@295 f ^517
-@296 f ^518
-@297 f ^519
-@298 f ^520
-@299 f !examples,skill,capri,valid,repository ^524
-@300 f ^526
-@301 f ^527
-@302 f ^528
-@303 f ^529
-@304 f ^530
-@305 f ^531
-@306 f ^532
-@307 f ^533
-@308 f ^534
-@309 f ^535
-@310 f ^536
-@311 f ^537
-@312 f ^538
-@313 f ^539
-@314 f ^540
-@315 f ^541
-@316 f !examples,skill,capri,valid,license ^545
-@317 f !examples,skill,capri,valid,repository ^549
-@318 f ^550
-@319 g ^551
-@320 f ^552
-@321 f ^553
-@322 f ^554
-@323 f ^555
-@324 f ^556
-@325 f ^557
-@326 f !examples,skill,capri,valid,more ^560
-@327 f ^561
-@328 f ^562
-@329 f ^563
-@330 f ^564
-@331 f ^565
-@332 f ^566
-@333 f ^567
-@334 f ^568
-@335 f ^569
+@275 f ^492
+@276 f ^496
+@277 f !examples,skill,capri,valid,honest ^500
+@278 g ^501
+@279 f ^502
+@280 f ^503
+@281 f ^504
+@282 f ^505
+@283 f ^506
+@284 f ^507
+@285 f ^508
+@286 f ^509
+@287 f ^510
+@288 f ^511
+@289 f ^512
+@290 f ^513
+@291 f ^514
+@292 g ^515
+@293 f ^516
+@294 f ^517
+@295 f ^518
+@296 f ^519
+@297 f ^520
+@298 f ^521
+@299 f ^522
+@300 f !examples,skill,capri,valid,repository ^526
+@301 f ^528
+@302 f ^529
+@303 f ^530
+@304 f ^531
+@305 f ^532
+@306 f ^533
+@307 f ^534
+@308 f ^535
+@309 f ^536
+@310 f ^537
+@311 f ^538
+@312 f ^539
+@313 f ^540
+@314 f ^541
+@315 f ^542
+@316 f ^543
+@317 f !examples,skill,capri,valid,license ^547
+@318 f !examples,skill,capri,valid,repository ^551
+@319 f ^552
+@320 g ^553
+@321 f ^554
+@322 f ^555
+@323 f ^556
+@324 f ^557
+@325 f ^558
+@326 f ^559
+@327 f !examples,skill,capri,valid,more ^562
+@328 f ^563
+@329 f ^564
+@330 f ^565
+@331 f ^566
+@332 f ^567
+@333 f ^568
+@334 f ^569
+@335 f ^570
+@336 f ^571
 ===verbatim===
 <div align="center">
 
@@ -349,20 +350,22 @@ trigger-indexed records an agent can query in small slices.
 **Install (one command, no dependencies):**
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Hamudifr/capri-format/v0.1.2/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Hamudifr/capri-format/v0.1.2/install.sh | CAPRI_SHA256=<release-sha256> sh
 # pinned to the v0.1.2 tag (never mutable main). This installs only
-# capri_sdk.py + a `capri` wrapper; checksum is verified only if you
-# set CAPRI_SHA256=<hex> from a trusted source.
+# capri_sdk.py + a `capri` wrapper. CAPRI_SHA256 is mandatory: set it
+# to the release checksum from a trusted source, e.g.
+# curl -fsSL .../v0.1.2/install.sh | CAPRI_SHA256=<hex> sh
 # or: pip install git+https://github.com/Hamudifr/capri-format@v0.1.2
-# (pip installs capri_sdk + mcp_server modules and the `capri` script;
+# (pip installs capri_sdk + mcp_server + capri_extras modules and the `capri` script;
 #  the MCP server itself is run from a clone, below)
 ```
 
 **MCP quickstart** (from a clone; not installed by `install.sh`) —
-exactly three tools: `capri_query` (required `q`, plus workspace-scoped
+exactly four read-only tools: `capri_query` (required `q`, plus workspace-scoped
 `path` preferred or inline `text`; no match returns `abstain: true`,
 hits with no verified/reported record return `NO_VERIFIED_RULES`),
-`capri_validate` (`path` or `text` → `errors` list), and
+`capri_validate` (`path` or `text` → `errors` + `warnings` lists),
+`capri_get` (`path`/`text` + `id` → one record or `NOT_FOUND`), and
 `capri_propose` (`kind` + `body` → an `ev=unverified` proposal,
 `written: false`, never writes). Results return as MCP text content
 plus `structuredContent`:
@@ -898,11 +901,11 @@ this `README.md` is the single explanatory page.
 - `sdk/` Python runtime (17 tests declared) plus TypeScript (8), Go (7)
   and Rust (8) micro-SDKs; Go/Rust execution is CI-configured, not
   locally compile-verified
-- `mcp_server.py` 3-tool MCP server (query, validate, propose); `capri_extras.py` suggest/audit helpers
+- `mcp_server.py` 4-tool read-only MCP server (query, validate, get, propose); `capri_extras.py` suggest/audit helpers
 - `intelligence/` EXPERIMENTAL prototypes (sufficiency, regret, counterfactual, simulation, diagnostics, calibration) — not used by the SDK or MCP server, no production guarantee
 - `security/` EXPERIMENTAL prototypes (poisoning, revocation, permission-aware retrieval, federation, transfer) — not used by the SDK or MCP server, no production guarantee
 - `tooling/` CLI, benchmark, schemas, editor, LSP, merge driver, pre-commit and CI examples
-- `DISPOSITION.capri` every roadmap item: done, prototype, or exact blocker
+- `docs/DISPOSITION.capri` every roadmap item: done, prototype, or exact blocker
 - [CONTRIBUTING.capri](CONTRIBUTING.capri) — starter tasks, conformance fixtures
 - [CHANGELOG.capri](CHANGELOG.capri) — release notes
 ===end===

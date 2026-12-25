@@ -232,6 +232,69 @@ func TestLongChainNoRecursion(t *testing.T) {
 	}
 }
 
+func TestSingleCharScopeGlobUnicodeCost(t *testing.T) {
+	recs := Parse("@1 f !x alpha x\n@2 f !email,-y email beta\n" +
+		"@3 f scope=repo/capri !email email gamma\n" +
+		"@4 f scope=repo/other !email email delta\n" +
+		"@5 f scope=repo/capri/sub !email email eps\n" +
+		"@6 f café \U0001F600\n").Records
+	sortedIDs := func(q, scope string) []string {
+		var out []string
+		for _, h := range Query(recs, q, QueryOpts{Today: "2026-12-24", Scope: scope}) {
+			out = append(out, h.ID)
+		}
+		for i := 0; i < len(out); i++ {
+			for j := i + 1; j < len(out); j++ {
+				if out[j] < out[i] {
+					out[i], out[j] = out[j], out[i]
+				}
+			}
+		}
+		return out
+	}
+	eq := func(got, want []string, what string) {
+		if len(got) != len(want) {
+			t.Fatalf("%s: got %v want %v", what, got, want)
+		}
+		for i := range want {
+			if got[i] != want[i] {
+				t.Fatalf("%s: got %v want %v", what, got, want)
+			}
+		}
+	}
+	eq(sortedIDs("x", ""), []string{"1"}, "single-char")
+	eq(sortedIDs("email y", ""), []string{"3", "4", "5"}, "neg trigger")
+	eq(sortedIDs("email -y", ""), []string{"2", "3", "4", "5"}, "query neg")
+	for scope, want := range map[string][]string{
+		"repo": {"2", "3", "4", "5"}, "repo/*": {"2", "3", "4"},
+		"repo/**": {"2", "3", "4", "5"}, "repo/c?pri": {"2", "3"},
+		"repo/capri": {"2", "3", "5"}, "*": {"2"}, "**": {"2", "3", "4", "5"},
+	} {
+		eq(sortedIDs("email", scope), want, "scope "+scope)
+	}
+	if len(sortedIDs("email", "a:b")) != 0 {
+		t.Fatal("invalid scope query must return no hits")
+	}
+	bad := Parse("@1 f scope=repo/**b body text\n")
+	found := false
+	for _, i := range Validate(bad.Records, "2026-12-24") {
+		if i.Code == "scope" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("scope=repo/**b must be a validate error")
+	}
+	// default cost = 24 + code points: "café 😀" is 6 -> 30, not bytes
+	if recs[5].Cost != 30 {
+		t.Fatalf("unicode default cost = %d, want 30", recs[5].Cost)
+	}
+	jr, iss := ParseJSONL("{\"id\":\"1\",\"kind\":\"f\",\"body\":\"café \\ud83d\\ude00\"}\n")
+	if len(iss) != 0 || jr[0].Cost != 30 {
+		t.Fatalf("jsonl unicode cost %+v %v", jr, iss)
+	}
+}
+
 func itoa(n int) string {
 	if n == 0 {
 		return "0"

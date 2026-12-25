@@ -1,0 +1,123 @@
+#capri/1 src=docs/REAL-MODEL-EVAL-GATE.capri eol=1 sha=56b053a5c0fc
+@1 g !real,model,eval,gate,stop ^2
+@2 g ^3
+@3 g ^4
+@4 g ^5
+@5 g ^6
+@6 g ^7
+@7 g ^11
+@8 g ^12
+@9 g ^13
+@10 g ^14
+@11 g ^15
+@12 g ^16
+@13 g ^17
+@14 g ^18
+@15 g ^19
+@16 g ^20
+@17 g ^21
+@18 g ^22
+@19 g ^23
+@20 g ^24
+@21 g ^25
+@22 g ^26
+@23 g ^27
+@24 g ^28
+@25 g ^29
+@26 g ^30
+@27 g ^34
+@28 g ^35
+@29 g ^36
+@30 g ^37
+@31 g ^38
+@32 g ^39
+@33 g ^40
+@34 g ^41
+@35 g ^42
+@36 g ^43
+@37 g ^44
+@38 g ^45
+@39 g ^46
+@40 g ^47
+@41 g ^48
+@42 g ^49
+@43 f ^53
+@44 f ^54
+@45 f ^55
+@46 f ^56
+@47 g ^57
+@48 f ^58
+@49 g ^62
+@50 g ^63
+@51 g ^64
+@52 g ^65
+@53 g ^66
+===verbatim===
+# Real-model eval gate and stop rules
+
+Current evidence is synthetic: author-built tasks, a simulated
+salience agent, and a metadata-markdown arm that ties capri_slice
+35/40 with stale violations 0/10 each. That proves the expiry,
+supersession, and slicing mechanisms work. It does not prove a real
+model does better work with .capri, and no claim may say it does
+until this gate passes. See benchmarks/evals/README.capri.
+
+## Claim gate (all required before any superiority claim)
+
+- Real models: at least two model families, named with versions and
+  dates, run through their normal interfaces. A simulated agent is
+  not a model result.
+- Held-out tasks: written or frozen before tuning, not the tasks the
+  format or triggers were tuned on. Author-built tasks must be
+  labelled as such and cannot be the only set.
+- Fair arms: at minimum full markdown, metadata-markdown with the
+  same ev/exp/supersedes information and filtering, and capri_slice,
+  at the same retrieval budget. Beating plain markdown while tying
+  metadata-markdown is a mechanism result, not a format win, and
+  must be reported as a tie.
+- Primary metric pre-registered: changed outcome (task pass, stale
+  violation) first; tokens and latency are secondary and never
+  headline a tie as a win.
+- Statistics: exact McNemar with both discordant counts and
+  unrounded p, plus a cluster bootstrap by domain, as the current
+  harness does. Report denominators with every number.
+- Power before running: state the smallest effect worth claiming and
+  the discordant-pair count needed to detect it; a run too small to
+  detect that effect is a pilot and must be labelled one.
+
+## Stop rules
+
+- Futility stop: the planned sample is reached and the confidence
+  interval for the primary metric includes zero. Stop, publish the
+  tie or null with denominators, and do not rerun variants until one
+  crosses significance. Optional stopping without an alpha-spending
+  plan invalidates the p-value.
+- Harm stop: stale violations or false abstentions are worse than
+  the metadata-markdown arm at any interim check. Stop and fix the
+  mechanism; do not average the harm away with token savings.
+- Diminishing-returns stop: two consecutive evals change no decision
+  (no claim, no design change, no adoption change). Freeze eval work
+  and spend the effort on adoption or correctness instead.
+- Budget stop: a pre-set cap on model spend and wall time per eval.
+  Hitting the cap ends the run; partial results are reported as
+  partial, never rounded up to a conclusion.
+- Contamination stop: held-out tasks leak into tuning, prompts, or
+  examples. The set is burned; rebuild it before claiming anything.
+
+## What may be said at each stage
+
+- Synthetic only (today): mechanisms verified on labelled tasks;
+  real-model accuracy and changed outcome unproven.
+- One model family, held-out, fair arms: a single-model result,
+  named as such, no general claim.
+- Gate passed: the exact claim the pre-registered metric supports,
+  with models, dates, denominators, and the tie arms shown.
+
+## Anti-patterns this gate exists to block
+
+- Headlining token savings from a tied accuracy result.
+- Comparing against a markdown arm denied the metadata .capri gets.
+- Rerunning until noise produces a win, then stopping.
+- Calling author-built synthetic tasks "real-world" because the
+  numbers look good.
+===end===

@@ -1,0 +1,7 @@
+#capri/1
+# CI prep, local only. Lane E 2026-12-25.
+@1 f ev=reported src=examples/ci-prep/capri-lint.yml exp=2027-06-30 !ci,prep,lint capri-lint.yml in this folder is preparation only, not an active GitHub workflow; activation means copying it to .github/workflows/ and pushing, which is a maintainer decision
+@2 f ev=verified src=examples/ci-prep/check_md_expiry.py !markdown,lint,expiry Markdown expiry lint exists because HTML-comment exp= metadata is enforced by no converter; check_md_expiry.py flags invalid or past exp= dates so stale prose fails CI instead of going quiet
+@3 f ev=reported src=.github/workflows/ci.yml exp=2027-06-30 !ci,benchmark,speed ci.yml already runs benchmarks/bench.py untimed; the prep step times it with a generous 120s ceiling only, because GitHub runner variance is unmeasured and a tight threshold would flake; tighten only after several real runs give a baseline
+@4 f ev=reported src=benchmarks/bench.py exp=2027-06-30 !benchmark,local Local reference 2026-12-25: bench.py about 7.1s wall on this machine, query(index) median 7.28 ms per query over 5000 records; machine-dependent, not a CI guarantee
+@5 g ev=verified src=examples/ci-prep/capri-lint.yml !ci,pins Keep action pins as full commit SHAs copied from ci.yml; never replace them with mutable tags and never guess a SHA

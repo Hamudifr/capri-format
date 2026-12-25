@@ -1,0 +1,84 @@
+#capri/1 src=docs/SOURCE-DRIFT.capri eol=1 sha=a070fde11243
+@1 f !source,drift,check ^2
+@2 f ^3
+@3 f ^4
+@4 f ^5
+@5 f ^6
+@6 f !source,drift,check,statuses ^10
+@7 f ^11
+@8 f ^12
+@9 f ^13
+@10 f ^14
+@11 f ^15
+@12 f ^16
+@13 f ^17
+@14 f ^18
+@15 f ^19
+@16 f ^20
+@17 f ^21
+@18 g ^22
+@19 f !source,drift,check,use ^26
+@20 f ^27
+@21 f ^28
+@22 f ^30
+@23 f ^31
+@24 f ^32
+@25 f ^34
+@26 f ^35
+@27 f ^36
+@28 f ^37
+@29 f ^38
+@30 f !source,drift,check,honest,limit ^42
+@31 f ^43
+@32 f ^44
+@33 f ^45
+@34 f ^46
+===verbatim===
+# Source drift check
+
+A .capri file generated from a source document can go stale two ways:
+the verbatim block is edited after pinning, or the source file
+changes and the copy does not. The header sha= pin already catches
+the first through validate; tooling/drift_check.py catches both and
+names the unpinned cases instead of letting them pass silently.
+
+## Statuses
+
+- ok: the pin matches the verbatim block and, when src= is a local
+  file, the source file too.
+- drift: pin mismatch against verbatim or source. Exit 1. Regenerate
+  the .capri from the source; do not just update the pin.
+- unpinned: verbatim block with no header sha=. Warning, or exit 1
+  under --strict. Fix with --pin.
+- unverifiable: a pin exists but there is no verbatim block and src=
+  is not a local file (URL, message id). Warning, or exit 1 under
+  --strict.
+- Record-level src= pointers have no per-record hash in capri/1; the
+  tool counts them as record-src unpinned and does not invent a
+  format field. Pin at file level with a verbatim block if a record
+  set must be drift-checked.
+
+## Use
+
+    python3 tooling/drift_check.py examples/source-drift/pinned.capri
+    python3 tooling/drift_check.py --scan . --strict
+    python3 tooling/drift_check.py --pin path/to/file.capri
+
+--pin writes the verbatim hash into the header. It refuses when a
+local src= file differs from the verbatim block, because pinning
+then would bless drift instead of reporting it.
+
+Worked example: examples/source-drift/source.md is the source and
+examples/source-drift/pinned.capri is its pinned copy. Edit either
+one and drift_check.py reports drift; edit both identically and it
+still reports drift until the pin is regenerated, which is the
+point: the pin records what was reviewed.
+
+## Honest limit
+
+sha is 12 hex characters, 48 bits. That detects accidents and casual
+edits, not a determined adversary who can recompute the hash. It is
+an integrity check, not a signature; see docs/THREAT-MODEL.capri.
+tooling/check_docs.py remains the byte-exact guard for the
+README/LICENSE pairs.
+===end===

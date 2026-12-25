@@ -1,0 +1,15 @@
+# Dependabot: propose updates, never auto-merge. Action pins are full
+# SHAs (see ci.yml header); a bump PR changes the pinned code and is
+# reviewed like any other dependency change.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5

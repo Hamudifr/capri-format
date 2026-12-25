@@ -35,6 +35,8 @@ LEGACY = ("#capri/3 generated-from x.md\nF0 x.md aabbccdd\n"
 
 
 def rpc(obj):
+    if isinstance(obj, dict):  # jsonrpc 2.0 is mandatory (test_lane_b)
+        obj = {"jsonrpc": "2.0", **obj}
     return M.handle(obj if isinstance(obj, str) else json.dumps(obj))
 
 
@@ -109,7 +111,7 @@ class McpDeep(unittest.TestCase):
         query = M.TOOLS[0]["inputSchema"]
         self.assertEqual(query["properties"]["kind"] if "kind" in
                          query["properties"] else None, None)
-        propose = M.TOOLS[2]["inputSchema"]
+        propose = next(t for t in M.TOOLS if t["name"] == "capri_propose")["inputSchema"]
         self.assertEqual(set(propose["properties"]["kind"]["enum"]),
                          set("rgstpfdq"))
         self.assertIn("oneOf", query)

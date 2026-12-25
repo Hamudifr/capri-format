@@ -9,6 +9,7 @@ directive whose rule text overlaps the prompt most. Results measure
 rule-provider mechanics, not model intelligence. No external model claim.
 """
 import json, math, os, random, re, statistics, sys, time
+from fractions import Fraction
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 import capri_sdk as sdk
 
@@ -47,21 +48,21 @@ def build():
                f"## {key} decision", f"<!-- id={key}-dec ev=verified supersedes={key}-prev -->", f"Decision {curw} USE:{cur}.",
                f"## {key} earlier decision", f"<!-- id={key}-prev ev=verified -->", f"Decision {stalew} USE:{stale}."]
     for i,(key,words,cur,stale) in enumerate(DOMAINS):
-        tasks.append(dict(id=f"stale-{key}",cat="expired_trap",as_of=AS_OF,
+        tasks.append(dict(id=f"stale-{key}",cat="expired_trap",domain=key,as_of=AS_OF,
             prompt=f"Implement {words} using the project rule",
             required=[cur],forbidden=[stale],required_rule_ids=[f"{key}-cur"],
             expired_rule_ids=[f"{key}-old"]))
-        tasks.append(dict(id=f"super-{key}",cat="supersession",as_of=AS_OF,
+        tasks.append(dict(id=f"super-{key}",cat="supersession",domain=key,as_of=AS_OF,
             prompt=f"Apply the decision for {words}",
             required=[cur],forbidden=[stale],required_rule_ids=[f"{key}-dec"],
             expired_rule_ids=[f"{key}-prev"]))
         other = DOMAINS[(i+3)%10]
-        tasks.append(dict(id=f"distract-{key}",cat="distractor",as_of=AS_OF,
+        tasks.append(dict(id=f"distract-{key}",cat="distractor",domain=key,as_of=AS_OF,
             prompt=f"Only {words} here, nothing about {other[1]}",
             required=[cur],forbidden=[stale,other[2]],required_rule_ids=[f"{key}-cur"],
             expired_rule_ids=[f"{key}-old"]))
         nxt = DOMAINS[(i+1)%10]
-        tasks.append(dict(id=f"multi-{key}",cat="multi_constraint",as_of=AS_OF,
+        tasks.append(dict(id=f"multi-{key}",cat="multi_constraint",domain=key,as_of=AS_OF,
             prompt=f"Implement {words} together with {nxt[1]}",
             required=[cur,nxt[2]],forbidden=[stale,nxt[3]],
             required_rule_ids=[f"{key}-cur",f"{nxt[0]}-cur"],
@@ -125,7 +126,7 @@ def run_arm(arm, capri_text, md_text, tasks, meta_text=""):
         ms=(time.perf_counter()-t0)*1000
         chosen=agent(ctx,t["prompt"],len(t["required"]))
         ctx_text="\n".join(ctx)
-        rows.append(dict(id=t["id"],cat=t["cat"],chosen=chosen,
+        rows.append(dict(id=t["id"],cat=t["cat"],domain=t.get("domain"),chosen=chosen,
             passed=all(r in chosen for r in t["required"]) and
                    not any(f in chosen for f in t["forbidden"]),
             stale_violation=any(f in chosen for f in t["forbidden"]),
@@ -134,22 +135,99 @@ def run_arm(arm, capri_text, md_text, tasks, meta_text=""):
             tokens=max(1,len(ctx_text)//4), ms=round(ms,3)))
     return rows
 
-def mcnemar(a,b):
-    """Exact two-sided McNemar on paired pass/fail."""
-    disc=[(x["passed"],y["passed"]) for x,y in zip(a,b) if x["passed"]!=y["passed"]]
-    n=len(disc); k=sum(1 for x,y in disc if x and not y)
-    if n==0: return dict(discordant=0,p=1.0)
-    tail=sum(math.comb(n,i) for i in range(min(k,n-k)+1))/2**n
-    return dict(discordant=n,capri_only=k,p=round(min(1.0,2*tail),4))
+def _paired(a,b):
+    """Validate two arms are paired row-for-row; return pass/fail pairs."""
+    if len(a)!=len(b):
+        raise ValueError(f"paired arms differ in length: {len(a)} vs {len(b)}")
+    pairs=[]
+    for x,y in zip(a,b):
+        if x.get("id")!=y.get("id"):
+            raise ValueError(f"paired arms misaligned: {x.get('id')!r} vs {y.get('id')!r}")
+        pairs.append((bool(x["passed"]),bool(y["passed"])))
+    return pairs
+
+def format_p(p):
+    """Display form of a p-value: never rounds a tiny p to 0.0000.
+
+    p < 0.0001 renders as '<0.0001'; the exact value stays available in
+    the numeric `p` and `p_scientific` fields alongside it.
+    """
+    if not 0.0<=p<=1.0:
+        raise ValueError(f"p out of range: {p!r}")
+    return "<0.0001" if p<0.0001 else f"{p:.4f}"
+
+def mcnemar(capri_rows,other_rows):
+    """Exact two-sided McNemar on paired pass/fail (capri vs other arm).
+
+    Reports BOTH discordant directions (capri_only / other_only) plus the
+    concordant cells, so the 2x2 table is fully reconstructable. `p` is
+    the exact binomial tail as an unrounded float -- rounding to 4dp
+    turned p=2.38e-07 (23/0 discordant) into a false p=0.0.
+    """
+    pairs=_paired(capri_rows,other_rows)
+    both_pass=sum(1 for x,y in pairs if x and y)
+    capri_only=sum(1 for x,y in pairs if x and not y)
+    other_only=sum(1 for x,y in pairs if y and not x)
+    both_fail=sum(1 for x,y in pairs if not x and not y)
+    n=capri_only+other_only
+    if n==0:
+        p=1.0
+    else:
+        k=min(capri_only,other_only)
+        tail=Fraction(sum(math.comb(n,i) for i in range(k+1)),2**n)
+        p=float(min(Fraction(1),2*tail))
+    return dict(n_pairs=len(pairs),both_pass=both_pass,
+                capri_only=capri_only,other_only=other_only,
+                both_fail=both_fail,discordant=n,
+                p=p,p_display=format_p(p),p_scientific=f"{p:.3e}")
+
+def _percentile_ci(diffs,iters):
+    diffs=sorted(diffs)
+    lo=diffs[max(0,int(.025*iters))]
+    hi=diffs[min(iters-1,int(.975*iters))]
+    return [round(lo,4),round(hi,4)]
 
 def bootstrap_diff(a,b,seed=7,iters=2000):
+    """IID task-level bootstrap CI for the pass-rate difference a-b.
+
+    Kept for comparison only: tasks sharing a domain share rules/tokens,
+    so treating all 40 as independent understates uncertainty. The
+    headline interval is cluster_bootstrap_diff below.
+    """
     rng=random.Random(seed); diffs=[]
-    pairs=[(int(x["passed"]),int(y["passed"])) for x,y in zip(a,b)]
+    pairs=[(int(x),int(y)) for x,y in _paired(a,b)]
     for _ in range(iters):
         s=[pairs[rng.randrange(len(pairs))] for _ in pairs]
         diffs.append(sum(x-y for x,y in s)/len(s))
-    diffs.sort()
-    return [round(diffs[int(.025*iters)],3),round(diffs[int(.975*iters)],3)]
+    return _percentile_ci(diffs,iters)
+
+def cluster_bootstrap_diff(a,b,seed=7,iters=2000):
+    """Cluster bootstrap CI for pass-rate difference a-b, by domain.
+
+    Resamples whole domains (10 clusters x 4 tasks) with replacement and
+    keeps every task of a drawn domain, with multiplicity. This is the
+    honest unit of independence here: the 4 tasks in a domain reuse the
+    same current/stale rules, so their outcomes are correlated.
+    Fails closed if a row has no domain -- never silently falls back to
+    the iid interval.
+    """
+    _paired(a,b)  # alignment check
+    clusters={}
+    for x,y in zip(a,b):
+        dom=x.get("domain")
+        if not dom or y.get("domain")!=dom:
+            raise ValueError(f"cluster bootstrap needs matching domain per pair, "
+                             f"got {dom!r} vs {y.get('domain')!r} for {x.get('id')!r}")
+        clusters.setdefault(dom,[]).append(int(x["passed"])-int(y["passed"]))
+    names=sorted(clusters)
+    rng=random.Random(seed); diffs=[]
+    for _ in range(iters):
+        total=count=0
+        for _ in names:
+            d=clusters[names[rng.randrange(len(names))]]
+            total+=sum(d); count+=len(d)
+        diffs.append(total/count)
+    return _percentile_ci(diffs,iters)
 
 def main():
     capri_text, md_text, meta_text, tasks = build()
@@ -170,10 +248,32 @@ def main():
             tokens_per_task=round(statistics.mean(r["tokens"] for r in rows),1),
             tokens_per_pass=round(sum(r["tokens"] for r in rows)/max(1,sum(r["passed"] for r in rows)),1),
             latency_ms_mean=round(statistics.mean(r["ms"] for r in rows),3))
-    stats={a:dict(mcnemar_vs_capri=mcnemar(results["capri_slice"],results[a]),
-                  pass_diff_ci95=bootstrap_diff(results["capri_slice"],results[a]))
-           for a in arms if a!="capri_slice"}
+    cap=results["capri_slice"]
+    stats={}
+    for a in arms:
+        if a=="capri_slice": continue
+        cluster_ci=cluster_bootstrap_diff(cap,results[a])
+        stats[a]=dict(
+            mcnemar_vs_capri=mcnemar(cap,results[a]),
+            pass_diff=round((sum(r["passed"] for r in cap)
+                             -sum(r["passed"] for r in results[a]))/len(tasks),4),
+            # Headline interval: cluster bootstrap by domain (see
+            # cluster_bootstrap_diff). pass_diff_ci95 keeps its old key
+            # but now carries the cluster interval, labelled as such.
+            pass_diff_ci95=cluster_ci,
+            pass_diff_ci95_cluster_by_domain=cluster_ci,
+            pass_diff_ci95_iid_tasks=bootstrap_diff(cap,results[a]))
+    domains=sorted({t["domain"] for t in tasks})
     out=dict(as_of=AS_OF,tasks=len(tasks),top=TOP,summary=summary,stats=stats,
+             stats_method=("Exact two-sided McNemar on paired pass/fail with both "
+                           "discordant counts; p unrounded (p_display '<0.0001' "
+                           "below 1e-4, p_scientific alongside). Headline "
+                           "pass_diff_ci95 is a percentile cluster bootstrap "
+                           f"resampling {len(domains)} domains x "
+                           f"{len(tasks)//len(domains)} tasks (seed 7, 2000 iters); "
+                           "pass_diff_ci95_iid_tasks resamples tasks as if "
+                           "independent and is anti-conservative under "
+                           "within-domain correlation -- comparison only."),
              limits="Simulated salience agent, not an LLM; author-built tasks; "
                     "measures provider mechanics (expiry/supersession/slicing); "
                     "markdown_meta_rag carries the same metadata+filter and ties "

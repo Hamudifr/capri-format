@@ -2,6 +2,7 @@
  {
   "id": "stale-auth",
   "cat": "expired_trap",
+  "domain": "auth",
   "as_of": "2026-12-24",
   "prompt": "Implement auth header token refresh using the project rule",
   "required": [
@@ -20,6 +21,7 @@
  {
   "id": "super-auth",
   "cat": "supersession",
+  "domain": "auth",
   "as_of": "2026-12-24",
   "prompt": "Apply the decision for auth header token refresh",
   "required": [
@@ -38,6 +40,7 @@
  {
   "id": "distract-auth",
   "cat": "distractor",
+  "domain": "auth",
   "as_of": "2026-12-24",
   "prompt": "Only auth header token refresh here, nothing about database migration schema table",
   "required": [
@@ -57,6 +60,7 @@
  {
   "id": "multi-auth",
   "cat": "multi_constraint",
+  "domain": "auth",
   "as_of": "2026-12-24",
   "prompt": "Implement auth header token refresh together with cli flag command option",
   "required": [
@@ -79,6 +83,7 @@
  {
   "id": "stale-cli",
   "cat": "expired_trap",
+  "domain": "cli",
   "as_of": "2026-12-24",
   "prompt": "Implement cli flag command option using the project rule",
   "required": [
@@ -97,6 +102,7 @@
  {
   "id": "super-cli",
   "cat": "supersession",
+  "domain": "cli",
   "as_of": "2026-12-24",
   "prompt": "Apply the decision for cli flag command option",
   "required": [
@@ -115,6 +121,7 @@
  {
   "id": "distract-cli",
   "cat": "distractor",
+  "domain": "cli",
   "as_of": "2026-12-24",
   "prompt": "Only cli flag command option here, nothing about email send approval message",
   "required": [
@@ -134,6 +141,7 @@
  {
   "id": "multi-cli",
   "cat": "multi_constraint",
+  "domain": "cli",
   "as_of": "2026-12-24",
   "prompt": "Implement cli flag command option together with lint style format check",
   "required": [
@@ -156,6 +164,7 @@
  {
   "id": "stale-lint",
   "cat": "expired_trap",
+  "domain": "lint",
   "as_of": "2026-12-24",
   "prompt": "Implement lint style format check using the project rule",
   "required": [
@@ -174,6 +183,7 @@
  {
   "id": "super-lint",
   "cat": "supersession",
+  "domain": "lint",
   "as_of": "2026-12-24",
   "prompt": "Apply the decision for lint style format check",
   "required": [
@@ -192,6 +202,7 @@
  {
   "id": "distract-lint",
   "cat": "distractor",
+  "domain": "lint",
   "as_of": "2026-12-24",
   "prompt": "Only lint style format check here, nothing about cache ttl expire store",
   "required": [
@@ -211,6 +222,7 @@
  {
   "id": "multi-lint",
   "cat": "multi_constraint",
+  "domain": "lint",
   "as_of": "2026-12-24",
   "prompt": "Implement lint style format check together with database migration schema table",
   "required": [
@@ -233,6 +245,7 @@
  {
   "id": "stale-db",
   "cat": "expired_trap",
+  "domain": "db",
   "as_of": "2026-12-24",
   "prompt": "Implement database migration schema table using the project rule",
   "required": [
@@ -251,6 +264,7 @@
  {
   "id": "super-db",
   "cat": "supersession",
+  "domain": "db",
   "as_of": "2026-12-24",
   "prompt": "Apply the decision for database migration schema table",
   "required": [
@@ -269,6 +283,7 @@
  {
   "id": "distract-db",
   "cat": "distractor",
+  "domain": "db",
   "as_of": "2026-12-24",
   "prompt": "Only database migration schema table here, nothing about logging log level output",
   "required": [
@@ -288,6 +303,7 @@
  {
   "id": "multi-db",
   "cat": "multi_constraint",
+  "domain": "db",
   "as_of": "2026-12-24",
   "prompt": "Implement database migration schema table together with email send approval message",
   "required": [
@@ -310,6 +326,7 @@
  {
   "id": "stale-email",
   "cat": "expired_trap",
+  "domain": "email",
   "as_of": "2026-12-24",
   "prompt": "Implement email send approval message using the project rule",
   "required": [
@@ -328,6 +345,7 @@
  {
   "id": "super-email",
   "cat": "supersession",
+  "domain": "email",
   "as_of": "2026-12-24",
   "prompt": "Apply the decision for email send approval message",
   "required": [
@@ -346,6 +364,7 @@
  {
   "id": "distract-email",
   "cat": "distractor",
+  "domain": "email",
   "as_of": "2026-12-24",
   "prompt": "Only email send approval message here, nothing about api version endpoint route",
   "required": [
@@ -365,6 +384,7 @@
  {
   "id": "multi-email",
   "cat": "multi_constraint",
+  "domain": "email",
   "as_of": "2026-12-24",
   "prompt": "Implement email send approval message together with cache ttl expire store",
   "required": [
@@ -387,6 +407,7 @@
  {
   "id": "stale-cache",
   "cat": "expired_trap",
+  "domain": "cache",
   "as_of": "2026-12-24",
   "prompt": "Implement cache ttl expire store using the project rule",
   "required": [
@@ -405,6 +426,7 @@
  {
   "id": "super-cache",
   "cat": "supersession",
+  "domain": "cache",
   "as_of": "2026-12-24",
   "prompt": "Apply the decision for cache ttl expire store",
   "required": [
@@ -423,6 +445,7 @@
  {
   "id": "distract-cache",
   "cat": "distractor",
+  "domain": "cache",
   "as_of": "2026-12-24",
   "prompt": "Only cache ttl expire store here, nothing about test runner suite verify",
   "required": [
@@ -442,6 +465,7 @@
  {
   "id": "multi-cache",
   "cat": "multi_constraint",
+  "domain": "cache",
   "as_of": "2026-12-24",
   "prompt": "Implement cache ttl expire store together with logging log level output",
   "required": [
@@ -464,6 +488,7 @@
  {
   "id": "stale-logging",
   "cat": "expired_trap",
+  "domain": "logging",
   "as_of": "2026-12-24",
   "prompt": "Implement logging log level output using the project rule",
   "required": [
@@ -482,6 +507,7 @@
  {
   "id": "super-logging",
   "cat": "supersession",
+  "domain": "logging",
   "as_of": "2026-12-24",
   "prompt": "Apply the decision for logging log level output",
   "required": [
@@ -500,6 +526,7 @@
  {
   "id": "distract-logging",
   "cat": "distractor",
+  "domain": "logging",
   "as_of": "2026-12-24",
   "prompt": "Only logging log level output here, nothing about deploy release ship build",
   "required": [
@@ -519,6 +546,7 @@
  {
   "id": "multi-logging",
   "cat": "multi_constraint",
+  "domain": "logging",
   "as_of": "2026-12-24",
   "prompt": "Implement logging log level output together with api version endpoint route",
   "required": [
@@ -541,6 +569,7 @@
  {
   "id": "stale-api",
   "cat": "expired_trap",
+  "domain": "api",
   "as_of": "2026-12-24",
   "prompt": "Implement api version endpoint route using the project rule",
   "required": [
@@ -559,6 +588,7 @@
  {
   "id": "super-api",
   "cat": "supersession",
+  "domain": "api",
   "as_of": "2026-12-24",
   "prompt": "Apply the decision for api version endpoint route",
   "required": [
@@ -577,6 +607,7 @@
  {
   "id": "distract-api",
   "cat": "distractor",
+  "domain": "api",
   "as_of": "2026-12-24",
   "prompt": "Only api version endpoint route here, nothing about auth header token refresh",
   "required": [
@@ -596,6 +627,7 @@
  {
   "id": "multi-api",
   "cat": "multi_constraint",
+  "domain": "api",
   "as_of": "2026-12-24",
   "prompt": "Implement api version endpoint route together with test runner suite verify",
   "required": [
@@ -618,6 +650,7 @@
  {
   "id": "stale-tests",
   "cat": "expired_trap",
+  "domain": "tests",
   "as_of": "2026-12-24",
   "prompt": "Implement test runner suite verify using the project rule",
   "required": [
@@ -636,6 +669,7 @@
  {
   "id": "super-tests",
   "cat": "supersession",
+  "domain": "tests",
   "as_of": "2026-12-24",
   "prompt": "Apply the decision for test runner suite verify",
   "required": [
@@ -654,6 +688,7 @@
  {
   "id": "distract-tests",
   "cat": "distractor",
+  "domain": "tests",
   "as_of": "2026-12-24",
   "prompt": "Only test runner suite verify here, nothing about cli flag command option",
   "required": [
@@ -673,6 +708,7 @@
  {
   "id": "multi-tests",
   "cat": "multi_constraint",
+  "domain": "tests",
   "as_of": "2026-12-24",
   "prompt": "Implement test runner suite verify together with deploy release ship build",
   "required": [
@@ -695,6 +731,7 @@
  {
   "id": "stale-deploy",
   "cat": "expired_trap",
+  "domain": "deploy",
   "as_of": "2026-12-24",
   "prompt": "Implement deploy release ship build using the project rule",
   "required": [
@@ -713,6 +750,7 @@
  {
   "id": "super-deploy",
   "cat": "supersession",
+  "domain": "deploy",
   "as_of": "2026-12-24",
   "prompt": "Apply the decision for deploy release ship build",
   "required": [
@@ -731,6 +769,7 @@
  {
   "id": "distract-deploy",
   "cat": "distractor",
+  "domain": "deploy",
   "as_of": "2026-12-24",
   "prompt": "Only deploy release ship build here, nothing about lint style format check",
   "required": [
@@ -750,6 +789,7 @@
  {
   "id": "multi-deploy",
   "cat": "multi_constraint",
+  "domain": "deploy",
   "as_of": "2026-12-24",
   "prompt": "Implement deploy release ship build together with auth header token refresh",
   "required": [

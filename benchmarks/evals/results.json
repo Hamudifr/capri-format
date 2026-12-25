@@ -17,7 +17,7 @@
    "false_abstention": "15/40",
    "tokens_per_task": 72.4,
    "tokens_per_pass": 241.4,
-   "latency_ms_mean": 2.157
+   "latency_ms_mean": 7.71
   },
   "markdown_meta_rag": {
    "pass_at_1": "35/40",
@@ -25,7 +25,7 @@
    "false_abstention": "0/40",
    "tokens_per_task": 64.8,
    "tokens_per_pass": 74.0,
-   "latency_ms_mean": 1.213
+   "latency_ms_mean": 4.534
   },
   "capri_slice": {
    "pass_at_1": "35/40",
@@ -33,7 +33,7 @@
    "false_abstention": "0/40",
    "tokens_per_task": 46.2,
    "tokens_per_pass": 52.8,
-   "latency_ms_mean": 0.483
+   "latency_ms_mean": 2.22
   },
   "capri_slice_no_expiry": {
    "pass_at_1": "14/40",
@@ -41,53 +41,115 @@
    "false_abstention": "14/40",
    "tokens_per_task": 54.4,
    "tokens_per_pass": 155.3,
-   "latency_ms_mean": 0.464
+   "latency_ms_mean": 2.111
   }
  },
  "stats": {
   "markdown_full": {
    "mcnemar_vs_capri": {
-    "discordant": 23,
+    "n_pairs": 40,
+    "both_pass": 12,
     "capri_only": 23,
-    "p": 0.0
+    "other_only": 0,
+    "both_fail": 5,
+    "discordant": 23,
+    "p": 2.384185791015625e-07,
+    "p_display": "<0.0001",
+    "p_scientific": "2.384e-07"
    },
+   "pass_diff": 0.575,
    "pass_diff_ci95": [
+    0.45,
+    0.7
+   ],
+   "pass_diff_ci95_cluster_by_domain": [
+    0.45,
+    0.7
+   ],
+   "pass_diff_ci95_iid_tasks": [
     0.425,
     0.725
    ]
   },
   "markdown_rag": {
    "mcnemar_vs_capri": {
-    "discordant": 23,
+    "n_pairs": 40,
+    "both_pass": 12,
     "capri_only": 23,
-    "p": 0.0
+    "other_only": 0,
+    "both_fail": 5,
+    "discordant": 23,
+    "p": 2.384185791015625e-07,
+    "p_display": "<0.0001",
+    "p_scientific": "2.384e-07"
    },
+   "pass_diff": 0.575,
    "pass_diff_ci95": [
+    0.45,
+    0.7
+   ],
+   "pass_diff_ci95_cluster_by_domain": [
+    0.45,
+    0.7
+   ],
+   "pass_diff_ci95_iid_tasks": [
     0.425,
     0.725
    ]
   },
   "markdown_meta_rag": {
    "mcnemar_vs_capri": {
+    "n_pairs": 40,
+    "both_pass": 35,
+    "capri_only": 0,
+    "other_only": 0,
+    "both_fail": 5,
     "discordant": 0,
-    "p": 1.0
+    "p": 1.0,
+    "p_display": "1.0000",
+    "p_scientific": "1.000e+00"
    },
+   "pass_diff": 0.0,
    "pass_diff_ci95": [
+    0.0,
+    0.0
+   ],
+   "pass_diff_ci95_cluster_by_domain": [
+    0.0,
+    0.0
+   ],
+   "pass_diff_ci95_iid_tasks": [
     0.0,
     0.0
    ]
   },
   "capri_slice_no_expiry": {
    "mcnemar_vs_capri": {
-    "discordant": 21,
+    "n_pairs": 40,
+    "both_pass": 14,
     "capri_only": 21,
-    "p": 0.0
+    "other_only": 0,
+    "both_fail": 5,
+    "discordant": 21,
+    "p": 9.5367431640625e-07,
+    "p_display": "<0.0001",
+    "p_scientific": "9.537e-07"
    },
+   "pass_diff": 0.525,
    "pass_diff_ci95": [
+    0.375,
+    0.675
+   ],
+   "pass_diff_ci95_cluster_by_domain": [
+    0.375,
+    0.675
+   ],
+   "pass_diff_ci95_iid_tasks": [
     0.375,
     0.675
    ]
   }
  },
+ "stats_method": "Exact two-sided McNemar on paired pass/fail with both discordant counts; p unrounded (p_display '<0.0001' below 1e-4, p_scientific alongside). Headline pass_diff_ci95 is a percentile cluster bootstrap resampling 10 domains x 4 tasks (seed 7, 2000 iters); pass_diff_ci95_iid_tasks resamples tasks as if independent and is anti-conservative under within-domain correlation -- comparison only.",
  "limits": "Simulated salience agent, not an LLM; author-built tasks; measures provider mechanics (expiry/supersession/slicing); markdown_meta_rag carries the same metadata+filter and ties capri, so the win is the mechanism, not the format alone; not model accuracy or real-world outcome."
 }

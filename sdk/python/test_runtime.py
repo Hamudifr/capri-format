@@ -214,5 +214,34 @@ class Pass5Regressions(unittest.TestCase):
         self.assertTrue(any(x["code"]=="supersedes-cycle" for x in c.validate()["errors"]))
         self.assertTrue(c.retrieve("email",k=3))
 
+class LaneCParity(unittest.TestCase):
+    TEXT = ("@1 f !x alpha x\n@2 f !email,-y email beta\n"
+            "@3 f scope=repo/capri !email email gamma\n"
+            "@4 f scope=repo/other !email email delta\n"
+            "@5 f scope=repo/capri/sub !email email eps\n"
+            "@6 f café \U0001f600\n")
+    def ids(self, c, q, **kw):
+        return sorted(r["id"] for r in c.retrieve(q, **kw))
+    def test_single_char_scope_glob_unicode_cost(self):
+        c = Capri.from_text(self.TEXT)
+        self.assertEqual(self.ids(c, "x"), ["1"])               # term+trigger
+        self.assertEqual(self.ids(c, "email y"), ["3", "4", "5"])  # neg !-y
+        self.assertEqual(self.ids(c, "email -y"), ["2", "3", "4", "5"])
+        for scope, want in [("repo", ["2","3","4","5"]),
+                            ("repo/*", ["2","3","4"]),
+                            ("repo/**", ["2","3","4","5"]),
+                            ("repo/c?pri", ["2","3"]),
+                            ("repo/capri", ["2","3","5"]),
+                            ("*", ["2"]), ("**", ["2","3","4","5"])]:
+            self.assertEqual(self.ids(c, "email", scope=scope), want, scope)
+        with self.assertRaises(ValueError):
+            c.retrieve("email", scope="a:b")
+        bad = Capri.from_text("@1 f scope=repo/**b body text\n")
+        self.assertIn("scope", {i["code"] for i in bad.validate()["errors"]})
+        # default cost = 24 + code points: "café 😀" is 6 -> 30, not bytes
+        self.assertEqual(c.by_id["6"].cost, 30)
+        recs, iss = parse_jsonl('{"id":"1","kind":"f","body":"café \\ud83d\\ude00"}\n')
+        self.assertEqual((iss, recs[0].cost), ([], 30))
+
 if __name__ == "__main__":
     unittest.main()

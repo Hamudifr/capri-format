@@ -1,0 +1,103 @@
+#capri/1 src=docs/THREAT-MODEL.capri eol=1 sha=be98cec22284
+@1 f !threat,model ^2
+@2 f ^3
+@3 f ^4
+@4 g ^5
+@5 f !threat,model,assets ^9
+@6 f ^10
+@7 f ^11
+@8 f ^12
+@9 f !threat,model,actors,trust,boundaries ^16
+@10 g ^17
+@11 f ^18
+@12 g ^19
+@13 f ^20
+@14 f ^21
+@15 g ^22
+@16 g ^23
+@17 f ^24
+@18 f ^25
+@19 f ^26
+@20 f !threat,model,threats,current,controls ^30
+@21 g ^32
+@22 g ^33
+@23 g ^34
+@24 f ^35
+@25 f ^36
+@26 g ^37
+@27 g ^38
+@28 f ^39
+@29 f ^40
+@30 r ^41
+@31 f ^42
+@32 r ^43
+@33 f !threat,model,non,goals ^47
+@34 f ^48
+@35 f ^49
+@36 f ^50
+@37 g ^51
+@38 f ^52
+@39 r !threat,model,reporting ^56
+@40 f ^57
+@41 f ^58
+===verbatim===
+# Threat model
+
+Scope: the capri/1 format, the Python SDK and MCP server in this repo,
+converters, the installer, and the local tooling examples. Out of
+scope: any host agent, model, or deployment that consumes records;
+their sandboxing and approval systems are separate controls.
+
+## Assets
+
+- Integrity of rules and gates an agent will act on.
+- Confidentiality of record bodies, verbatim blocks, and query text.
+- Availability of parsing and query under hostile input size.
+- Honesty of evidence, expiry, and supersession labels.
+
+## Actors and trust boundaries
+
+- Author: trusted to write records. Evidence labels are author
+  assertions, never proof; any writer can label anything verified.
+- Converter input (markdown, JSON, YAML, JSONL): untrusted. Conversion
+  must not let input inject records or metadata; converted records
+  default to ev=unverified.
+- MCP client: semi-trusted. It may query, validate, get, and propose;
+  it must not read outside CAPRI_MCP_ROOT or write anything.
+- Query caller: may be probing. Retrieval must not leak records the
+  caller may not see; the format itself has no access control, so
+  permission filtering is the consumer's job, before ranking/counting.
+- Installer user: trusts a pinned tag plus a mandatory SHA-256.
+
+## Threats and current controls
+
+| Threat | Control today | Residual risk |
+|---|---|---|
+| Record/metadata injection via body text | Metadata is leading-tokens only; converters sanitise ids, bodies, triggers; backslash escape for metadata-like body tokens | A trusted author can still write a malicious gate; records are instruction-like by design, so only load rules from authors you trust |
+| Evidence inflation (unverified dressed as verified) | Converters default ev=unverified; strict validate requires src for verified/reported; labels never upgrade silently | No signing in capri/1: ev=verified proves nothing about who wrote it. Enforce provenance outside the format |
+| Supersession hijack (a new record silently replacing a gate) | Superseded records are hidden by default only through authorised supersedes links; cycles are validation errors | Anyone with write access can author a superseding record; review diffs of rule files like code |
+| Source drift (source changed, .capri copy stale) | Header sha= pins the verbatim block; tooling/check_docs.py guards README/LICENSE; tooling/drift_check.py checks local src= files and unpinned verbatim | sha is 12 hex chars (48 bits): accident and casual-edit detection, not a signature. A determined editor can recompute it |
+| Expiry/review evasion | Expired and failed records are excluded from query by default; validate flags them | The clock is the host clock; a wrong system date makes expiry wrong. exp is a date, not a timestamp |
+| Path traversal / SSRF through src= pointers | src is a provenance pointer, not fetched by the SDK; MCP paths must stay under CAPRI_MCP_ROOT | A consumer that dereferences src URLs or paths must do its own allowlisting |
+| Secret leakage in verbatim blocks and logs | Verbatim is byte-exact by design, so treat .capri files like their sources; the rule-use log stores ids only, never query text or bodies | Nothing stops an author pasting a secret into a record; scan rule files with a secret scanner in CI if they are shared |
+| Prompt injection through record bodies | Gates surface first and abstention is explicit (NO_VERIFIED_RULES) | A poisoned record is still text a model reads. Retrieval is not sanitisation; provenance and author trust are the control |
+| Denial of service via oversize or pathological input | MAX_TEXT, MAX_LINE, MAX_RECORDS, MAX_TOP and pair-candidate caps raise instead of grinding | Caps are per-call; a caller looping queries can still burn CPU. Rate-limit at the host |
+| Negative-trigger suppression abuse | Negative triggers only suppress the record that declares them | An author can hide their own rule from matching queries; review trigger diffs |
+| Supply chain (installer, CI actions) | Installer requires a pinned tag and CAPRI_SHA256; CI actions are pinned to full commit SHAs where verifiable, token is read-only | Two CI actions remain unpinned until their SHAs can be verified; see the CI header comment |
+| Rule-use log privacy | Opt-in, local only, day granularity, HMAC file tag, 0600, prune command; see docs/RULE-USE-LOG.capri | Record ids plus days still reveal activity rhythm to anyone who reads the log; it is a pruning counter, not an audit trail |
+
+## Non-goals
+
+- Authentication, authorization, encryption, and signing are not in
+  capri/1 and are not promised. The security/ prototypes explore
+  attestation, revocation, and permission-aware retrieval; they are
+  experimental and not used by the SDK or MCP server.
+- The format cannot make a model follow a gate. Enforcement belongs
+  in code in front of the tool call; see docs/GATES-HOOK.capri.
+
+## Reporting
+
+Treat a rule file like code: review changes, pin sources with
+tooling/drift_check.py, and validate in CI. A claim that a record is
+verified is only as strong as the review that let it in.
+===end===

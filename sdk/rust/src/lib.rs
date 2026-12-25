@@ -4,6 +4,9 @@
 //! feasible: strict header (tab ok, first/once, eol/sha), compact trigger
 //! inheritance, negative triggers + query negation, escaped body tokens,
 //! byte-exact verbatim, `#include` listing (resolution is the caller's job).
+//! Single-char terms/triggers match (stopwords excepted); scope is a glob
+//! (`*`/`?` within a segment, `**` across segments, concrete scope = prefix);
+//! default cost = 24 + body length in Unicode code points (not bytes).
 
 use std::collections::{HashMap, HashSet};
 
@@ -73,6 +76,143 @@ pub fn budget_tier(name: &str) -> Option<usize> {
         "tiny" => 500, "small" => 2000, "medium" => 8000, "large" => 32000,
         _ => return None,
     })
+}
+
+/// Default cost: 24 + body length in Unicode code points (not UTF-8 bytes,
+/// not UTF-16 units, not grapheme clusters): "café \u{1F600}" = 6 -> 30.
+/// `chars()` yields scalar values, i.e. code points for valid UTF-8.
+fn default_cost(body: &str) -> i64 {
+    body.chars().count() as i64 + 24
+}
+
+/// Scope glob shape (core parity): `/`-joined segments of alphanumeric/
+/// `_`/`.`/`-`/`*`/`?`; `**` only as a whole segment; no empty/`.`/`..`
+/// segment; <=200 code points, <=32 segments.
+fn valid_scope(s: &str) -> bool {
+    if s.is_empty() || s.chars().count() > 200 {
+        return false;
+    }
+    let segs: Vec<&str> = s.split('/').collect();
+    segs.len() <= 32 && segs.iter().all(|seg| {
+        !seg.is_empty() && *seg != "." && *seg != ".."
+            && (!seg.contains("**") || *seg == "**")
+            && seg.chars().all(|c| c.is_alphanumeric() || "_.*?-".contains(c))
+    })
+}
+
+fn seg_match(pat: &str, seg: &str) -> bool {
+    let p: Vec<char> = pat.chars().collect();
+    let v: Vec<char> = seg.chars().collect(); // code points: ? = one
+    let mut dp = vec![false; v.len() + 1];
+    dp[0] = true;
+    for pc in p {
+        let mut ndp = vec![false; v.len() + 1];
+        ndp[0] = dp[0] && pc == '*';
+        for (j, sc) in v.iter().enumerate() {
+            ndp[j + 1] = if pc == '*' {
+                dp[j + 1] || ndp[j]
+            } else {
+                dp[j] && (pc == '?' || pc == *sc)
+            };
+        }
+        dp = ndp;
+    }
+    dp[v.len()]
+}
+
+fn seg_overlap(pat: &str, other: &str) -> bool {
+    let p: Vec<char> = pat.chars().collect();
+    let q: Vec<char> = other.chars().collect();
+    let mut dp = vec![false; q.len() + 1];
+    dp[0] = true;
+    for j in 0..q.len() {
+        dp[j + 1] = dp[j] && q[j] == '*';
+    }
+    for (i, pc) in p.iter().enumerate() {
+        let mut ndp = vec![false; q.len() + 1];
+        ndp[0] = p[..=i].iter().all(|c| *c == '*');
+        for (j, qc) in q.iter().enumerate() {
+            ndp[j + 1] = if *pc == '*' || *qc == '*' {
+                dp[j + 1] || ndp[j]
+            } else {
+                dp[j] && (*pc == '?' || *qc == '?' || pc == qc)
+            };
+        }
+        dp = ndp;
+    }
+    dp[q.len()]
+}
+
+fn scope_overlap(a: &str, b: &str) -> bool {
+    if !valid_scope(a) || !valid_scope(b) {
+        return a == b;
+    }
+    let p: Vec<&str> = a.split('/').collect();
+    let q: Vec<&str> = b.split('/').collect();
+    let mut dp = vec![false; q.len() + 1];
+    dp[0] = true;
+    for j in 0..q.len() {
+        dp[j + 1] = dp[j] && q[j] == "**";
+    }
+    for (i, ps) in p.iter().enumerate() {
+        let mut ndp = vec![false; q.len() + 1];
+        ndp[0] = p[..=i].iter().all(|seg| *seg == "**");
+        for (j, qs) in q.iter().enumerate() {
+            ndp[j + 1] = if *ps == "**" || *qs == "**" {
+                dp[j + 1] || ndp[j]
+            } else {
+                dp[j] && seg_overlap(ps, qs)
+            };
+        }
+        dp = ndp;
+    }
+    dp[q.len()]
+}
+
+/// Every concrete scope matching `other` also matches `pat`. A concrete
+/// pat also covers descendants (legacy prefix); a glob covers exactly
+/// what it matches (`repo/*` does not cover `repo/capri/sub`).
+fn scope_covers(pat: &str, other: &str) -> bool {
+    if pat == "global" {
+        return true;
+    }
+    if !valid_scope(pat) || !valid_scope(other) {
+        return pat == other;
+    }
+    let mut p: Vec<&str> = pat.split('/').collect();
+    if !pat.contains('*') && !pat.contains('?') {
+        p.push("**");
+    }
+    let q: Vec<&str> = other.split('/').collect();
+    let mut dp = vec![false; p.len() + 1];
+    dp[p.len()] = true;
+    for i in (0..p.len()).rev() {
+        dp[i] = dp[i + 1] && p[i] == "**";
+    }
+    for j in (0..q.len()).rev() {
+        let mut ndp = vec![false; p.len() + 1];
+        for i in (0..p.len()).rev() {
+            ndp[i] = if p[i] == "**" {
+                dp[i] || ndp[i + 1]
+            } else if q[j] == "**" {
+                false
+            } else {
+                let seg_ok = if !q[j].contains('*') && !q[j].contains('?') {
+                    seg_match(p[i], q[j])
+                } else {
+                    p[i] == "*" || p[i] == q[j]
+                };
+                seg_ok && dp[i + 1]
+            };
+        }
+        dp = ndp;
+    }
+    dp[0]
+}
+
+fn scope_visible(query_scope: &str, record_scope: &str) -> bool {
+    record_scope == "global" || scope_overlap(record_scope, query_scope)
+        || scope_covers(query_scope, record_scope)
 }
 
 const MAX_TEXT: usize = 10_000_000;
@@ -542,7 +682,7 @@ pub fn parse(text: &str) -> Parsed {
         }
         let explicit_cost = explicit.contains_key("cost") || defaults.contains_key("cost");
         if !explicit_cost {
-            r.cost = r.body.len() as i64 + 24;
+            r.cost = default_cost(&r.body);
         }
         if out.records.len() >= MAX_RECORDS {
             if !limit_reported {
@@ -582,7 +722,7 @@ pub fn parse(text: &str) -> Parsed {
                                 .trim_start_matches(['-', '*', ' '])
                                 .trim().to_string();
                             if !cost_explicit[i] {
-                                r.cost = r.body.len() as i64 + 24;
+                                r.cost = default_cost(&r.body);
                             }
                         }
                     }
@@ -984,7 +1124,7 @@ fn parse_json_record(line: &str) -> Result<Record, String> {
         .collect();
     r.neg.extend(neg_from_trig);
     if !cost_present {
-        r.cost = r.body.len() as i64 + 24;
+        r.cost = default_cost(&r.body);
     }
     Ok(r)
 }
@@ -1144,8 +1284,7 @@ pub fn validate(records: &[Record], today: &str) -> Vec<Issue> {
         } else if r.body.trim().is_empty() {
             add("error", "body", "empty body".into(), &mut issues);
         }
-        if r.scope.is_empty()
-            || !r.scope.chars().all(|c| c.is_alphanumeric() || "_./*-".contains(c)) {
+        if !valid_scope(&r.scope) {
             add("error", "scope", format!("bad scope {}", r.scope), &mut issues);
         }
         if let Some(exp) = &r.exp {
@@ -1264,14 +1403,14 @@ fn tokens(s: &str) -> Vec<String> {
         "at","by","from","der","die","das","und","oder","ist","im","am","ein","eine",
         "mit","für","von","zu","den","dem","des"];
     s.to_lowercase().split(|c: char| !c.is_alphanumeric())
-        .filter(|t| t.chars().count() >= 2 && !STOP.contains(t))
+        .filter(|t| !t.is_empty() && !STOP.contains(t))
         .map(str::to_string).collect()
 }
 
 fn trigger_parts(list: &[String]) -> HashSet<String> {
     list.iter()
         .flat_map(|t| t.to_lowercase().split('-')
-            .filter(|p| p.chars().count() >= 2)
+            .filter(|p| !p.is_empty())
             .map(str::to_string).collect::<Vec<_>>())
         .collect()
 }
@@ -1293,6 +1432,9 @@ pub fn query(records: &[Record], q: &str, opts: &QueryOpts) -> Vec<Hit> {
     let scope: Option<String> = opts.scope.as_ref()
         .map(|s| s.trim_end_matches('/').to_string())
         .filter(|s| !s.is_empty());
+    if scope.as_deref().is_some_and(|s| !valid_scope(s)) {
+        return Vec::new();
+    }
     // Query negation: -term excludes records mentioning term.
     let lower_q = q.to_lowercase();
     let mut negq: HashSet<String> = HashSet::new();
@@ -1334,11 +1476,14 @@ pub fn query(records: &[Record], q: &str, opts: &QueryOpts) -> Vec<Hit> {
                 if evidence_weight(&r.ev).unwrap_or(0.0)
                     < evidence_weight(&tgt.ev).unwrap_or(0.4) { continue; }
                 if (tgt.kind == "g" || tgt.kind == "r") && r.kind != tgt.kind { continue; }
-                if r.scope != "global" && tgt.scope != "global" && tgt.scope != r.scope {
+                if r.scope != "global" && tgt.scope != "global"
+                    && !scope_covers(&r.scope, &tgt.scope) {
                     continue;
                 }
                 if r.scope != "global" && tgt.scope == "global"
-                    && scope.as_deref() != Some(r.scope.as_str()) { continue; }
+                    && !scope.as_deref().is_some_and(|s| scope_covers(&r.scope, s)) {
+                    continue;
+                }
                 superseded.insert(t.as_str());
             }
         }
@@ -1371,9 +1516,7 @@ pub fn query(records: &[Record], q: &str, opts: &QueryOpts) -> Vec<Hit> {
             continue;
         }
         if let Some(scope) = &scope {
-            let prefix = format!("{scope}/");
-            if !(r.scope == *scope || r.scope.starts_with(&prefix)
-                 || r.scope == "global") {
+            if !scope_visible(scope, &r.scope) {
                 continue;
             }
         }
@@ -1642,5 +1785,42 @@ mod tests {
             .any(|i| i.code == "supersedes-cycle"));
         assert!(!query(&recs, "email",
             &QueryOpts { k: 3, ..opts() }).is_empty());
+    }
+
+    #[test]
+    fn single_char_scope_glob_unicode_cost() {
+        let recs = parse("@1 f !x alpha x\n@2 f !email,-y email beta\n\
+            @3 f scope=repo/capri !email email gamma\n\
+            @4 f scope=repo/other !email email delta\n\
+            @5 f scope=repo/capri/sub !email email eps\n\
+            @6 f café \u{1f600}\n").records;
+        let ids = |q: &str, scope: Option<&str>| {
+            let mut v: Vec<String> = query(&recs, q, &QueryOpts {
+                scope: scope.map(str::to_string), ..opts() })
+                .iter().map(|h| h.record.id.clone()).collect();
+            v.sort();
+            v
+        };
+        assert_eq!(ids("x", None), vec!["1"]);
+        assert_eq!(ids("email y", None), vec!["3", "4", "5"]);
+        assert_eq!(ids("email -y", None), vec!["2", "3", "4", "5"]);
+        for (scope, want) in [("repo", vec!["2", "3", "4", "5"]),
+                ("repo/*", vec!["2", "3", "4"]),
+                ("repo/**", vec!["2", "3", "4", "5"]),
+                ("repo/c?pri", vec!["2", "3"]),
+                ("repo/capri", vec!["2", "3", "5"]),
+                ("*", vec!["2"]), ("**", vec!["2", "3", "4", "5"])] {
+            assert_eq!(ids("email", Some(scope)), want, "scope {scope}");
+        }
+        assert!(ids("email", Some("a:b")).is_empty());
+        let bad = parse("@1 f scope=repo/**b body text\n");
+        assert!(validate(&bad.records, "2026-12-24").iter()
+            .any(|i| i.code == "scope"));
+        // default cost = 24 + code points: "café 😀" is 6 -> 30, not bytes
+        assert_eq!(recs[5].cost, 30);
+        let (jr, iss) = parse_jsonl(
+            "{\"id\":\"1\",\"kind\":\"f\",\"body\":\"café \\ud83d\\ude00\"}\n");
+        assert!(iss.is_empty(), "{iss:?}");
+        assert_eq!(jr[0].cost, 30);
     }
 }

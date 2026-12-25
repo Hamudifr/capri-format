@@ -62,7 +62,7 @@ class McpStdioTest(unittest.TestCase):
 
         r = self.rpc("tools/list")
         self.assertEqual([t["name"] for t in r["result"]["tools"]],
-                         ["capri_query", "capri_validate", "capri_propose"])
+                         ["capri_query", "capri_validate", "capri_get", "capri_propose"])
 
         r = self.call("capri_query", {"path": "examples/rules.capri", "q": "email"})
         self.assertIn("hits", r["result"])

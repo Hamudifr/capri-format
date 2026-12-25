@@ -14,4 +14,4 @@ keywords = ["ai-agents", "mcp", "knowledge-management", "bm25", "memory"]
 capri = "capri_sdk:main"
 
 [tool.setuptools]
-py-modules = ["capri_sdk", "mcp_server"]
+py-modules = ["capri_sdk", "mcp_server", "capri_extras"]

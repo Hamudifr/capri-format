@@ -158,6 +158,7 @@ def _escape_body(body):
 def _parse(text):
     _check_text(text,"capri text")
     if len(text)>MAX_TEXT: raise ValueError(f"input too large: {len(text)} chars > {MAX_TEXT}")
+    if text.startswith("\ufeff"): text=text[1:]  # one UTF-8 BOM, e.g. Windows editors
     recs=[]; verb=None; verb_done=None; compact=False; dsrc=None; eol=0; hsha=None; trig=[]; neg=[]; errs=[]
     header_seen=False; header_defaults={}
     for raw_ln in text.split("\n"):  # split("\n") only: CRLF stays byte-exact in verbatim
@@ -611,11 +612,11 @@ def _rank(recs,q,top=None,budget=None,trigger_boost=1.0,confidence_weight=True,
         # tie parity with Index path: gates, score, then original order
         out.sort(key=lambda x:(x[1]["rec"]["kind"]!="g" if gates_first else False,
                                -x[1]["score"],x[0]))
-        out=_reserve_nongate([x for _,x in out],top,lambda x:x['rec']['kind']) if gates_first else [x for _,x in out]
-        if budget is None: return out[:top]
+        out,limit=_reserve_nongate([x for _,x in out],top,lambda x:x['rec']['kind']) if gates_first else ([x for _,x in out],top)
+        if budget is None: return out[:limit]
         picked=[]; used=0
         for x in out:
-            if len(picked)>=top: break
+            if len(picked)>=limit: break
             if used+len(x["rec"]["body"])<=budget:
                 picked.append(x); used+=len(x["rec"]["body"])
         return picked
@@ -657,10 +658,11 @@ def _rank(recs,q,top=None,budget=None,trigger_boost=1.0,confidence_weight=True,
         score=(bm.get(i,0.0)+tg.get(i,0.0))*mult
         if score>0: out.append((score,i))
     out.sort(key=lambda x:(idx.recs[x[1]]["kind"]!="g" if gates_first else False,-x[0],x[1]))
-    if gates_first: out=_reserve_nongate(out,top,lambda x:idx.recs[x[1]]['kind'])
+    limit=top
+    if gates_first: out,limit=_reserve_nongate(out,top,lambda x:idx.recs[x[1]]['kind'])
     picked=[]; used=0
     for score,i in out:
-        if len(picked)>=top: break
+        if len(picked)>=limit: break
         r=idx.recs[i]
         if budget is not None:
             if used+len(r["body"])>budget: continue
@@ -681,11 +683,14 @@ def _rank(recs,q,top=None,budget=None,trigger_boost=1.0,confidence_weight=True,
                        "coverage":len({source[t] for t in covered})/qn,"terms":terms})
     return picked
 def _reserve_nongate(out,top,kind_of):
-    if top<2: return out
+    """(ordered, limit): when gates fill top-k, the best non-gate is
+    returned as one extra result beyond top-k (limit=top+1), never by
+    evicting a gate from the top-k slots."""
+    if top<2: return out,top
     gates=[x for x in out if kind_of(x)=='g']; rest=[x for x in out if kind_of(x)!='g']
     if len(gates)>=top and rest:
-        return gates[:top-1]+[rest[0]]+gates[top-1:]+rest[1:]
-    return out
+        return gates[:top]+[rest[0]]+gates[top:]+rest[1:],top+1
+    return out,top
 def query(recs,q,top=None,**kw): return [x["rec"] for x in _rank(recs,q,top,**kw)]
 def explain(recs,q,top=None,**kw):
     """Ranked hits with score breakdown: bm25 + trigger, confidence, coverage."""
@@ -794,41 +799,72 @@ def duplicates(recs,threshold=0.9):
     recs=_materialize(recs)
     return [[recs[i]["id"] for i in g] for g in _dup_groups(recs,threshold)]
 def dedupe(recs,threshold=0.9,today=None):
-    """One keeper per duplicate group, original order. Keeper ranking
-    never lets a failed/expired/superseded record or a plain fact evict
-    a live gate/rule twin, whatever explicit conf= claims. Index-based:
-    duplicate ids cannot make the keeper drop itself."""
+    """Merge only identical text with the same kind and scope, original
+    order. Near-duplicates never merge: a changed number (retry 3 vs 5),
+    a reversed direction (prod->staging vs staging->prod), a negation or
+    exception flip, a different kind, or the same gate in a different
+    scope all survive -- use duplicates() to review near-duplicates.
+    `threshold` is validated for compatibility but no longer merges
+    anything by similarity. Keeper ranking within an identical group
+    never lets a failed/expired/superseded record evict a live twin,
+    whatever explicit conf= claims. Index-based: duplicate ids cannot
+    make the keeper drop itself."""
+    _check_threshold(threshold)
     recs=_materialize(recs); today=_today_str(today)
     sup=_superseded_ids(recs,today)
-    kind_rank={"g":3,"r":2}
     def rank(i):
         r=recs[i]
         expired="exp" in r and (not _valid_date(r["exp"]) or r["exp"]<today)
         return (r.get("ev")!="failed",not expired,r["id"] not in sup,
-                kind_rank.get(r["kind"],1),EV_RANK.get(r.get("ev"),2),
+                EV_RANK.get(r.get("ev"),2),
                 r.get("trust")!="external",confidence(r),-i)
-    drop=set(); negw={"never","not","no","without","none"}
-    for g in _dup_groups(recs,threshold):
-        parts={}
-        for i in g:
-            neg=bool(set(re.findall(r'[^\W_]+',recs[i]["body"].lower(),re.UNICODE))&negw)
-            parts.setdefault(neg,[]).append(i)
-        for part in parts.values():
-            keep=max(part,key=rank)
-            drop.update(i for i in part if i!=keep)
+    groups={}
+    for i,r in enumerate(recs):
+        scope=r.get("scope")
+        key=(r["body"],r["kind"],scope if isinstance(scope,str) and scope else None)
+        groups.setdefault(key,[]).append(i)
+    drop=set()
+    for g in groups.values():
+        if len(g)>1:
+            keep=max(g,key=rank)
+            drop.update(i for i in g if i!=keep)
     return [r for i,r in enumerate(recs) if i not in drop]
-NEGWORDS={"never","not","no","without","none"}
+# Negators incl. permission bans, contractions (apostrophes stripped
+# before tokenising: can't->cant) and common DE/ES/FR/PT/IT/NL forms.
+NEGWORDS={"never","not","no","without","none","cannot","cant","mustnt",
+          "dont","wont","isnt","arent","doesnt","didnt","shouldnt","wouldnt",
+          "couldnt","havent","hasnt","hadnt","aint","forbidden","prohibited",
+          "banned","disallowed",
+          "nicht","nie","niemals","kein","keine","keinen","keinem","keiner",
+          "ohne","verboten","untersagt",
+          "nunca","jamas","jamás","sin","prohibido","prohibida","tampoco",
+          "jamais","pas","sans","interdit","interdite","non","aucun","aucune",
+          "nao","não","sem","mai","senza","vietato","vietata","nessuno",
+          "nooit","niet","geen","zonder","verboden","nimmer"}
+EXCWORDS={"unless","except","exception","excluding","ausser","außer",
+          "sauf","excepto","salvo","eccetto","tenzij","behalve"}
+def _polarity(body):
+    """(negator-count bucket 0/1/2+, has-exception). Bucket, not parity:
+    double negation (not never), negative concord (no...nunca) and a
+    scoped ban (never...without approval) all differ from a single
+    negator and from none, so all are review candidates; an added
+    unless/except clause likewise changes the claim's scope."""
+    words=re.findall(r'[^\W_]+',body.lower().replace("'","").replace("’",""),
+                     re.UNICODE)
+    return (min(sum(w in NEGWORDS for w in words),2),
+            any(w in EXCWORDS for w in words))
 def contradictions(recs,threshold=0.6):
     """Candidate contradictions: similar bodies with opposing evidence or a
-    negation flip. Heuristic candidates for review, not proof; capped at
-    1000 and candidate-guarded (partial results on huge near-dupe corpora
-    instead of a quadratic hang)."""
+    negation/exception flip (never vs always, must vs must not, allowed
+    vs forbidden, an added unless/except, double negation, common
+    multilingual negators). Heuristic candidates for review, not proof;
+    capped at 1000 and candidate-guarded (partial results on huge
+    near-dupe corpora instead of a quadratic hang)."""
     recs=_materialize(recs); _check_threshold(threshold)
-    neg=[bool(set(re.findall(r'[^\W_]+',r["body"].lower(),re.UNICODE))&NEGWORDS)
-         for r in recs]
+    pol=[_polarity(r["body"]) for r in recs]
     evs={r.get("ev") for r in recs}
     if not (("failed" in evs and evs&{"verified","reported"})
-            or (any(neg) and not all(neg))):
+            or len(set(pol))>1):
         return []  # no opposing pair exists; skip the similarity join
     reps,sets,pairs=_similar(recs,threshold,partial=True)
     def reasons(a,b):
@@ -836,14 +872,15 @@ def contradictions(recs,threshold=0.6):
         evs={recs[a].get("ev"),recs[b].get("ev")}
         if "failed" in evs and evs&{"verified","reported"}:
             out.append("opposing evidence")
-        if neg[a]!=neg[b]: out.append("negation flip")
+        if pol[a][0]!=pol[b][0]: out.append("negation flip")
+        if pol[a][1]!=pol[b][1]: out.append("exception flip")
         return out
     out=[]
     def emit(idxs_a,idxs_b,j,same=False):
         # Bucket precheck: skip pair products with no possible reason.
         def cats(idxs):
             return {(recs[i].get("ev")=="failed",
-                     recs[i].get("ev") in ("verified","reported"),neg[i])
+                     recs[i].get("ev") in ("verified","reported"),pol[i])
                     for i in idxs}
         ca,cb=cats(idxs_a),cats(idxs_b)
         possible=any((x[0] and y[1]) or (y[0] and x[1]) or x[2]!=y[2]

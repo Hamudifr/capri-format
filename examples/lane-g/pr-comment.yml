@@ -1,0 +1,59 @@
+# PREP ONLY — not in .github/workflows/, not activated. Maintainer
+# copies it in deliberately. Sticky PR comment with capri lint/stats
+# for changed .capri files.
+#
+# Security shape (do not weaken):
+# - pull_request, NOT pull_request_target: PR-head code never runs
+#   with a write token. Fork PRs get a read-only token, so the
+#   comment step simply cannot post there — that is acceptable.
+# - permissions scoped to this job: contents read + pull-requests
+#   write, nothing else.
+# - No third-party comment action; gh CLI with the job token.
+# - Action SHAs copied exactly from ci.yml (verified pins there).
+name: capri-pr-comment
+"on": [pull_request]
+permissions:
+  contents: read
+  pull-requests: write
+jobs:
+  comment:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        with:
+          python-version: "3.12"
+      - name: lint changed capri files and build comment body
+        run: |
+          git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
+          files=$(git diff --name-only "origin/${{ github.base_ref }}...HEAD" -- '*.capri' || true)
+          {
+            echo "<!-- capri-lane-g -->"
+            echo "### capri lint"
+            if [ -z "$files" ]; then
+              echo "No .capri files changed."
+            else
+              echo '```'
+              # shellcheck disable=SC2086
+              python3 tooling/capri_lane_g.py lint $files || true
+              # shellcheck disable=SC2086
+              python3 tooling/capri_lane_g.py stats $files || true
+              echo '```'
+            fi
+          } > "$RUNNER_TEMP/comment.md"
+      - name: upsert sticky comment
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          id=$(gh api "repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments" \
+            --jq '[.[] | select(.body | startswith("<!-- capri-lane-g -->"))][0].id // empty')
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/${{ github.repository }}/issues/comments/$id" \
+              -F body=@"$RUNNER_TEMP/comment.md" >/dev/null
+          else
+            gh api -X POST "repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments" \
+              -F body=@"$RUNNER_TEMP/comment.md" >/dev/null
+          fi

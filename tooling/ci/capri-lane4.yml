@@ -1,7 +1,11 @@
-# GitHub Actions workflow for tooling eval/tooling.
-# BLOCKER: this file lives in tooling/ci/ only. It does NOT run until
-# copied to <repo>/.github/workflows/capri-lane4.yml and pushed.
-# Paths below assume the current repo layout (tooling/ at repo root).
+# SUPERSEDED 2026-12-25: lane4's unique checks (tooling benchmark smoke,
+# tooling fixture validation) are merged into .github/workflows/ci.yml;
+# its other steps were already covered there (tooling/tests, MCP
+# tooling/stdio tests via tests/ discovery, mcp_server --selftest).
+# Do NOT copy this file into .github/workflows/ -- it would duplicate
+# ci.yml. Kept only as the lane4 record. NOTE: ci.yml itself still
+# needs pushing via the web UI (the GitHub App gets 403 on workflow
+# files); until then none of this runs on GitHub.
 name: capri-tooling
 on:
   push: {paths: ["tooling/**", "mcp_server.py", "tests/test_deep_mcp_tooling.py", ".github/workflows/capri-lane4.yml"]}

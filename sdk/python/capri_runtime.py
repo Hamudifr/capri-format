@@ -11,6 +11,9 @@ query negation (-term), escaped leading body tokens, byte-exact verbatim
 (\\===end=== escape, unterminated/multiple blocks are errors), duplicate
 meta is an error (first wins), meta-like unknown fields stay in the body.
 SDK extensions: #include, #defaults, budget tiers, cost/scope/tier fields.
+Single-char terms/triggers match (stopwords excepted); scope is a glob
+(`*`/`?` within a segment, `**` across segments, concrete scope = prefix);
+default cost = 24 + body length in Unicode code points (not bytes).
 """
 from __future__ import annotations
 import hashlib, json, math, re, time
@@ -29,7 +32,7 @@ MAX_RECORDS, MAX_INCLUDE_DEPTH = 100_000, 8
 TRUST_TIERS = {"system", "repo", "user", "external"}
 _SECRET = re.compile(r"(AKIA[0-9A-Z]{16}|-----BEGIN|ghp_[A-Za-z0-9]{20,}|"
                      r"(?i:api[_-]?key|secret|password|token)\s*[:=]\s*\S+)")
-_TOKEN = re.compile(r"[^\W_]{2,}", re.UNICODE)
+_TOKEN = re.compile(r"[^\W_]+", re.UNICODE)  # single-char terms match too
 _STOP = set("the a an and or of to in is are for on with without when what how this that it be as at by from der die das und oder ist im am ein eine mit für von zu den dem des".split())
 _META_LIKE = {"confidence","expires","expiry","evidence","source","trigger","triggers","priority","prio","author","namespace","supersede","authority","status","sensitivity","hash","lang","valid_until","until"}
 _FIELDS = {"ev", "exp", "src", "conf", "trust", "scope", "supersedes", "sup", "tier", "cost", "rev", "review"}
@@ -41,7 +44,7 @@ _TRIG = re.compile(r"^!([\w\-äöüß,]+|-)$", re.UNICODE)
 _REF = re.compile(r"^\^(\d+)$")
 _FLOAT = re.compile(r"^-?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$")
 _INT = re.compile(r"^-?\d+$")
-_SCOPE = re.compile(r"[\w./*-]+", re.UNICODE)
+_SCOPE_SEG = re.compile(r"[\w.*?-]+", re.UNICODE)
 _ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 _HEADER_FIELDS = {"src", "ev", "exp", "conf", "trust", "scope", "tier", "cost", "rev"}
 
@@ -58,6 +61,114 @@ def _valid_date(s) -> bool:
 
 def _tokens(s: str) -> list[str]:
     return [t for t in _TOKEN.findall(s.lower()) if t not in _STOP]
+
+
+def _default_cost(body: str) -> int:
+    """Default cost: 24 + body length in Unicode code points.
+
+    Code points, not UTF-8 bytes, not UTF-16 code units, not grapheme
+    clusters: "café \U0001f600" is 6 code points -> cost 30 in every SDK.
+    Python len(str) already counts code points; TS/Go/Rust count explicitly.
+    """
+    return len(body) + 24
+
+
+def _valid_scope(s) -> bool:
+    """Scope glob shape (core parity): `/`-joined segments of word chars,
+    `.`, `-`, `*`, `?`; `**` only as a whole segment; no empty/`.`/`..`
+    segment; <=200 code points, <=32 segments."""
+    if not isinstance(s, str) or not s or len(s) > 200:
+        return False
+    segs = s.split("/")
+    if len(segs) > 32:
+        return False
+    return all(seg and seg not in (".", "..")
+               and ("**" not in seg or seg == "**")
+               and _SCOPE_SEG.fullmatch(seg) for seg in segs)
+
+
+def _seg_match(pat: str, seg: str) -> bool:
+    """`*` = any run, `?` = one code point, within one segment. DP, O(n*m)."""
+    dp = [True] + [False] * len(seg)
+    for pc in pat:
+        ndp = [dp[0] and pc == "*"]
+        for j, sc in enumerate(seg, 1):
+            ndp.append(dp[j] if pc == "*" else
+                       dp[j - 1] and (pc == "?" or pc == sc))
+            if pc == "*":
+                ndp[j] = ndp[j] or ndp[j - 1]
+        dp = ndp
+    return dp[-1]
+
+
+def _seg_overlap(p: str, q: str) -> bool:
+    """Do two segment globs share a string? DP over code points."""
+    dp = [True] + [all(c == "*" for c in q[:j]) for j in range(1, len(q) + 1)]
+    for i, pc in enumerate(p, 1):
+        ndp = [all(c == "*" for c in p[:i])] + [False] * len(q)
+        for j, qc in enumerate(q, 1):
+            ndp[j] = (dp[j] or ndp[j - 1]) if pc == "*" or qc == "*" else \
+                dp[j - 1] and (pc == "?" or qc == "?" or pc == qc)
+        dp = ndp
+    return dp[-1]
+
+
+def _scope_overlap(a: str, b: str) -> bool:
+    """True if some concrete scope matches both globs `a` and `b`."""
+    if not (_valid_scope(a) and _valid_scope(b)):
+        return a == b
+    p, q = a.split("/"), b.split("/")
+    dp = [all(s == "**" for s in q[:j]) for j in range(len(q) + 1)]
+    for i, ps in enumerate(p, 1):
+        ndp = [all(s == "**" for s in p[:i])] + [False] * len(q)
+        for j, qs in enumerate(q, 1):
+            if ps == "**" or qs == "**":
+                ndp[j] = dp[j] or ndp[j - 1]
+            else:
+                ndp[j] = dp[j - 1] and _seg_overlap(ps, qs)
+        dp = ndp
+    return dp[-1]
+
+
+def _scope_covers(pat: str, other: str) -> bool:
+    """True if every concrete scope matching `other` also matches `pat`.
+
+    A concrete `pat` also covers its descendants (legacy prefix rule:
+    scope `repo` covers `repo/capri`); a glob `pat` covers exactly what
+    it matches (`repo/*` does not cover `repo/capri/sub`, `repo/**` does).
+    """
+    if pat == "global":
+        return True
+    if not (_valid_scope(pat) and _valid_scope(other)):
+        return pat == other
+    p = pat.split("/")
+    if "*" not in pat and "?" not in pat:
+        p = p + ["**"]
+    q = other.split("/")
+    # dp over (p index, q index) from the end; ** in q needs ** in p
+    dp = [all(s == "**" for s in p[i:]) for i in range(len(p) + 1)]
+    for j in range(len(q) - 1, -1, -1):
+        ndp = [False] * (len(p) + 1)
+        for i in range(len(p) - 1, -1, -1):
+            if p[i] == "**":
+                ndp[i] = dp[i] or ndp[i + 1]  # ** eats one segment, or none
+            elif q[j] == "**":
+                ndp[i] = False
+            else:
+                seg_ok = _seg_match(p[i], q[j]) if ("*" not in q[j]
+                          and "?" not in q[j]) else p[i] in ("*", q[j])
+                ndp[i] = seg_ok and dp[i + 1]
+        dp = ndp
+    return dp[0]
+
+
+def _scope_visible(query_scope: str, record_scope: str) -> bool:
+    """Record visible under a query scope: `global` always; else the
+    record scope overlaps the query glob, or the query covers it
+    (concrete query = prefix, so `repo` sees `repo/capri`)."""
+    return (record_scope == "global"
+            or _scope_overlap(record_scope, query_scope)
+            or _scope_covers(query_scope, record_scope))
 
 
 def _strict_float(s: str):
@@ -108,7 +219,7 @@ class Record:
     scope: str = "global"
     supersedes: list[str] = field(default_factory=list)
     tier: str = "warm"
-    cost: int = 0            # est. chars; explicit 0/negative preserved
+    cost: int = 0            # est. code points; explicit 0/negative kept
     triggers: list[str] = field(default_factory=list)
     neg: list[str] = field(default_factory=list)
     trust_tier: str | None = None
@@ -191,7 +302,7 @@ class Record:
         r = cls(**known)
         # explicit cost (incl. 0/negative) preserved; missing gets estimate
         if "cost" not in known:
-            r.cost = len(r.body) + 24
+            r.cost = _default_cost(r.body)
         r.supersedes = list(r.supersedes or [])
         trig, neg = _split_triggers(list(r.triggers or []))
         r.triggers = trig
@@ -426,7 +537,7 @@ def parse_text(text: str, source: str = "<text>", defaults: dict | None = None):
             rec.triggers, rec.neg = list(prev_trig), list(prev_neg)
         explicit_cost = "cost" in explicit or "cost" in defaults
         if not explicit_cost:
-            rec.cost = len(body) + 24
+            rec.cost = _default_cost(body)
         if len(records) >= MAX_RECORDS:
             if not limit_reported:
                 limit_reported = True
@@ -448,7 +559,7 @@ def parse_text(text: str, source: str = "<text>", defaults: dict | None = None):
             if m and len(m.group(1)) <= 9 and int(m.group(1)) < len(vlines):
                 rec.body = vlines[int(m.group(1))].strip().lstrip("-* ").strip()
                 if not was_explicit:
-                    rec.cost = len(rec.body) + 24
+                    rec.cost = _default_cost(rec.body)
     return records, verbatim, issues, includes
 
 
@@ -611,7 +722,7 @@ def validate_records(records: list[Record], today: date | None = None) -> list[d
             issues.append(_issue("error", "ref", f"bad ref {r.body}", r.id, r.line))
         elif not (r.body or "").strip():
             issues.append(_issue("error", "body", "empty body", r.id, r.line))
-        if not r.scope or not _SCOPE.fullmatch(r.scope):
+        if not _valid_scope(r.scope):
             issues.append(_issue("error", "scope", f"bad scope {r.scope!r}", r.id, r.line))
         if r.exp:
             if not _valid_date(r.exp):
@@ -665,9 +776,11 @@ def _authorized_superseded(records, today, scope=None):
                 continue
             if tgt.kind in ("g", "r") and r.kind != tgt.kind:
                 continue
-            if r.scope != "global" and tgt.scope not in ("global", r.scope):
+            if r.scope != "global" and tgt.scope != "global" \
+                    and not _scope_covers(r.scope, tgt.scope):
                 continue
-            if r.scope != "global" and tgt.scope == "global" and scope != r.scope:
+            if r.scope != "global" and tgt.scope == "global" \
+                    and not (scope and _scope_covers(r.scope, scope)):
                 continue
             out.add(t)
     return out
@@ -782,12 +895,15 @@ class Capri:
         if scope is not None and not isinstance(scope, str):
             raise ValueError("scope must be a string")
         scope = scope.rstrip("/") or None if scope else None
+        if scope is not None and not _valid_scope(scope):
+            raise ValueError(f"bad scope {scope!r} (glob: */? per segment, "
+                             "** across segments)")
         if today is not None and not isinstance(today, date):
             raise ValueError("today must be a date")
         today = today or date.today()
         if k == 0 or budget == 0:
             return []
-        negq = {w for w in re.findall(r"(?:^|\s)-([^\W_]{2,})", query.lower(),
+        negq = {w for w in re.findall(r"(?:^|\s)-([^\W_]+)", query.lower(),
                                       re.UNICODE) if w not in _STOP}
         q = list(dict.fromkeys(t for t in _tokens(query) if t not in negq))
         if not q:
@@ -800,9 +916,9 @@ class Capri:
         for r in self.records:
             counts = Counter(_tokens(r.body))
             trig_parts = {p for t in r.triggers
-                          for p in t.lower().split("-") if len(p) >= 2}
+                          for p in t.lower().split("-") if p}
             neg_parts = {p for t in r.neg
-                         for p in t.lower().split("-") if len(p) >= 2}
+                         for p in t.lower().split("-") if p}
             docs.append((counts, trig_parts, neg_parts))
             for t in set(counts) | trig_parts:
                 df[t] += 1
@@ -811,9 +927,7 @@ class Capri:
         for idx, r in enumerate(self.records):
             if TIERS.get(r.tier, 1) > TIERS[max_tier]:
                 continue
-            if scope and not (r.scope == scope
-                              or (r.scope or "").startswith(scope + "/")
-                              or r.scope == "global"):
+            if scope and not _scope_visible(scope, r.scope or ""):
                 continue
             if r.id in superseded:
                 continue

@@ -11,6 +11,14 @@ methods never crash the server; unrecoverable framing errors
 response and a clean exit, since the stream cannot be resynchronised.
 All positions/ranges are UTF-16 code units, per LSP. Hover markdown
 escapes record text so a record can never inject markup/links.
+
+Open documents are bounded (count, per-document, and aggregate, in
+Unicode code points): a didOpen/didChange that would exceed a bound is
+rejected -- the last good text (if any) is kept, never evicted -- and a
+single `limit` error diagnostic is published for that URI. Bounds:
+MAX_OPEN_DOCS documents, MAX_DOC_CHARS per document (the SDK MAX_TEXT),
+MAX_TOTAL_DOC_CHARS across all open documents (URIs included).
+Tests: python3 -m unittest test_capri_lsp (in this directory).
 """
 import json
 import math
@@ -22,6 +30,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import capri as C
 
 MAX_MESSAGE = 10_000_000
+MAX_OPEN_DOCS = 256
+MAX_DOC_CHARS = 10_000_000        # per document, code points (= SDK MAX_TEXT)
+MAX_TOTAL_DOC_CHARS = 20_000_000  # aggregate open docs, URIs included
+MAX_URI_CHARS = 8192
 PARSE_ERROR = -32700
 INVALID_REQUEST = -32600
 METHOD_NOT_FOUND = -32601
@@ -152,7 +164,25 @@ class Server:
         send({"jsonrpc": "2.0", "id": mid,
               "error": {"code": code, "message": message}})
 
-    def diagnostics(self, uri):
+    def _total_chars(self, exclude=None):
+        return sum(len(u) + len(t) for u, t in self.docs.items()
+                   if u != exclude)
+
+    def _bound_error(self, uri, text):
+        """None if storing `text` for `uri` stays within bounds, else why."""
+        if len(text) > MAX_DOC_CHARS:
+            return (f"document too large: {len(text)} chars "
+                    f"> {MAX_DOC_CHARS} per-document limit; not stored")
+        if uri not in self.docs and len(self.docs) >= MAX_OPEN_DOCS:
+            return (f"too many open documents: {MAX_OPEN_DOCS} limit; "
+                    f"close one first; not stored")
+        total = self._total_chars(exclude=uri) + len(uri) + len(text)
+        if total > MAX_TOTAL_DOC_CHARS:
+            return (f"open documents too large in aggregate: {total} chars "
+                    f"> {MAX_TOTAL_DOC_CHARS} limit; not stored")
+        return None
+
+    def diagnostics(self, uri, extra_error=None):
         text = self.docs.get(uri, "")
         doc = C.parse(uri, text)
         lines = text.splitlines()
@@ -169,6 +199,11 @@ class Server:
                   "code": i["code"], "source": "capri",
                   "message": i["message"]}
                  for i in C.validate(doc)]
+        if extra_error:
+            diags.append({"range": {"start": {"line": 0, "character": 0},
+                                    "end": {"line": 0, "character": 0}},
+                          "severity": 1, "code": "limit", "source": "capri",
+                          "message": extra_error})
         params = {"uri": uri, "diagnostics": diags}
         if self.versions.get(uri) is not None:
             params["version"] = self.versions[uri]
@@ -182,8 +217,9 @@ class Server:
         if not isinstance(td, dict):
             raise ValueError("textDocument must be an object")
         uri = td.get("uri")
-        if not isinstance(uri, str) or not uri:
-            raise ValueError("textDocument.uri must be a non-empty string")
+        if not isinstance(uri, str) or not uri or len(uri) > MAX_URI_CHARS:
+            raise ValueError("textDocument.uri must be a non-empty string "
+                             f"of at most {MAX_URI_CHARS} chars")
         return uri, td
 
     @staticmethod
@@ -227,7 +263,11 @@ class Server:
             a, b = offset(start), offset(end)
             if b < a:
                 raise ValueError("range end before start")
+            if len(new) - (b - a) + len(ch["text"]) > MAX_DOC_CHARS:
+                raise ValueError("change exceeds per-document limit")
             new = new[:a] + ch["text"] + new[b:]
+        if len(new) > MAX_DOC_CHARS:
+            raise ValueError("change exceeds per-document limit")
         return new
 
     # -- main dispatch --------------------------------------------------
@@ -305,6 +345,10 @@ class Server:
             uri, td = self._doc_params(p)
             if not isinstance(td.get("text"), str):
                 raise ValueError("textDocument.text must be a string")
+            err = self._bound_error(uri, td["text"])
+            if err:  # reject; keep any last good text for this URI
+                self.diagnostics(uri, extra_error=err)
+                return
             self.docs[uri] = td["text"]
             self.versions[uri] = td.get("version") if _is_int(td.get("version")) else None
             self.diagnostics(uri)
@@ -313,10 +357,18 @@ class Server:
             if uri not in self.docs:
                 return  # change for unopened doc: ignore, don't invent it
             try:
-                self.docs[uri] = self._apply_changes(
+                new_text = self._apply_changes(
                     self.docs[uri], p.get("contentChanges"))
-            except ValueError:
+            except ValueError as e:
+                if "per-document limit" in str(e):
+                    self.diagnostics(uri, extra_error=str(e) +
+                                     "; change not stored")
                 return  # keep last good text; notification can't error
+            err = self._bound_error(uri, new_text)
+            if err:  # aggregate bound: keep last good text, say why
+                self.diagnostics(uri, extra_error=err)
+                return
+            self.docs[uri] = new_text
             if _is_int(td.get("version")):
                 self.versions[uri] = td["version"]
             self.diagnostics(uri)

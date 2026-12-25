@@ -155,6 +155,69 @@ def main() -> int:
     else:
         print(f"ok edge conformance {sum(_edge_checks)}/{len(_edge_checks)} python+ts actual; go/rust same assertions in CI")
 
+    # Lane C parity (conformance.json edge_cases): single-char terms/
+    # triggers, scope glob */?/**, unicode default cost (code points).
+    # Executed here for python+ts; go/rust assert the same in their suites.
+    _parity_text = ("@1 f !x alpha x\n@2 f !email,-y email beta\n"
+                    "@3 f scope=repo/capri !email email gamma\n"
+                    "@4 f scope=repo/other !email email delta\n"
+                    "@5 f scope=repo/capri/sub !email email eps\n"
+                    "@6 f café \U0001f600\n")
+    _ec = expected["edge_cases"]
+    _pc = _Capri.from_text(_parity_text)
+    _pids = lambda q, **kw: sorted(r["id"] for r in _pc.retrieve(q, **kw))
+    _parity_checks = [
+        _pids("x") == _ec["single_char_query_ids"],
+        _pids("email y") == _ec["neg_single_char_trigger_ids"],
+        _pids("email -y") == _ec["query_negation_single_char_ids"],
+        all(_pids("email", scope=sc) == want
+            for sc, want in _ec["scope_glob_ids"].items()),
+        _pc.by_id["6"].cost == _ec["unicode_default_cost"],
+        _pj('{"id":"1","kind":"f","body":"café \\ud83d\\ude00"}\n')[0][0].cost
+            == _ec["unicode_default_cost_jsonl"],
+    ]
+    try:
+        _pc.retrieve("email", scope="a:b")
+        _parity_checks.append(False)
+    except ValueError:
+        _parity_checks.append(_ec["scope_invalid_query_empty_or_raise"])
+    _bad_scope = _Capri.from_text("@1 f scope=repo/**b body text\n")
+    _parity_checks.append(
+        ("scope" in {i["code"] for i in _bad_scope.validate()["errors"]})
+        == _ec["scope_doublestar_segment_error"])
+    _ts_parity = _sp.run(["node", "--input-type=module", "-e",
+        "import * as m from './ts/capri.ts';"
+        f"const p=m.parse({_json.dumps(_parity_text)});"
+        "const ids=(q,scope)=>m.query(p.records,q,"
+        "{today:'2026-12-24',scope}).map(r=>r.id).sort();"
+        "console.log(JSON.stringify([ids('x'),ids('email y'),"
+        "ids('email -y'),"
+        + ",".join(f"ids('email',{_json.dumps(sc)})"
+                   for sc in _ec["scope_glob_ids"])
+        + ",ids('email','a:b'),p.records[5].cost,"
+        "m.parseJsonl('{\"id\":\"1\",\"kind\":\"f\","
+        "\"body\":\"café \\\\ud83d\\\\ude00\"}\\n').records[0].cost,"
+        "m.validate(m.parse('@1 f scope=repo/**b body text\\n').records,"
+        "'2026-12-24').some(i=>i.code==='scope')]))"],
+        cwd=ROOT, capture_output=True, text=True)
+    try:
+        _ts_pvals = _json.loads(_ts_parity.stdout.strip().splitlines()[-1])
+    except Exception:
+        _ts_pvals = None
+    _parity_checks.append(_ts_pvals == [
+        _ec["single_char_query_ids"], _ec["neg_single_char_trigger_ids"],
+        _ec["query_negation_single_char_ids"],
+        *[_ec["scope_glob_ids"][sc] for sc in _ec["scope_glob_ids"]],
+        [], _ec["unicode_default_cost"], _ec["unicode_default_cost_jsonl"],
+        _ec["scope_doublestar_segment_error"]])
+    if not all(_parity_checks):
+        FAIL.append(f"parity conformance mismatch checks={_parity_checks} "
+                    f"ts={_ts_pvals} err={_ts_parity.stderr[:800]}")
+    else:
+        print(f"ok parity conformance {sum(_parity_checks)}/{len(_parity_checks)} "
+              "python+ts actual (single-char/scope-glob/unicode-cost); "
+              "go/rust same assertions in CI")
+
     go_tests = len(re.findall(r"^func Test\w+", (ROOT / "go/capri_test.go").read_text(), re.M))
     rust_tests = rust.count("#[test]")
     print(f"go tests declared: {go_tests}; rust tests declared: {rust_tests}")

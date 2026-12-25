@@ -12,20 +12,22 @@ trigger-indexed records an agent can query in small slices.
 **Install (one command, no dependencies):**
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Hamudifr/capri-format/v0.1.2/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/Hamudifr/capri-format/v0.1.2/install.sh | CAPRI_SHA256=<release-sha256> sh
 # pinned to the v0.1.2 tag (never mutable main). This installs only
-# capri_sdk.py + a `capri` wrapper; checksum is verified only if you
-# set CAPRI_SHA256=<hex> from a trusted source.
+# capri_sdk.py + a `capri` wrapper. CAPRI_SHA256 is mandatory: set it
+# to the release checksum from a trusted source, e.g.
+# curl -fsSL .../v0.1.2/install.sh | CAPRI_SHA256=<hex> sh
 # or: pip install git+https://github.com/Hamudifr/capri-format@v0.1.2
-# (pip installs capri_sdk + mcp_server modules and the `capri` script;
+# (pip installs capri_sdk + mcp_server + capri_extras modules and the `capri` script;
 #  the MCP server itself is run from a clone, below)
 ```
 
 **MCP quickstart** (from a clone; not installed by `install.sh`) —
-exactly three tools: `capri_query` (required `q`, plus workspace-scoped
+exactly four read-only tools: `capri_query` (required `q`, plus workspace-scoped
 `path` preferred or inline `text`; no match returns `abstain: true`,
 hits with no verified/reported record return `NO_VERIFIED_RULES`),
-`capri_validate` (`path` or `text` → `errors` list), and
+`capri_validate` (`path` or `text` → `errors` + `warnings` lists),
+`capri_get` (`path`/`text` + `id` → one record or `NOT_FOUND`), and
 `capri_propose` (`kind` + `body` → an `ev=unverified` proposal,
 `written: false`, never writes). Results return as MCP text content
 plus `structuredContent`:
@@ -561,10 +563,10 @@ this `README.md` is the single explanatory page.
 - `sdk/` Python runtime (17 tests declared) plus TypeScript (8), Go (7)
   and Rust (8) micro-SDKs; Go/Rust execution is CI-configured, not
   locally compile-verified
-- `mcp_server.py` 3-tool MCP server (query, validate, propose); `capri_extras.py` suggest/audit helpers
+- `mcp_server.py` 4-tool read-only MCP server (query, validate, get, propose); `capri_extras.py` suggest/audit helpers
 - `intelligence/` EXPERIMENTAL prototypes (sufficiency, regret, counterfactual, simulation, diagnostics, calibration) — not used by the SDK or MCP server, no production guarantee
 - `security/` EXPERIMENTAL prototypes (poisoning, revocation, permission-aware retrieval, federation, transfer) — not used by the SDK or MCP server, no production guarantee
 - `tooling/` CLI, benchmark, schemas, editor, LSP, merge driver, pre-commit and CI examples
-- `DISPOSITION.capri` every roadmap item: done, prototype, or exact blocker
+- `docs/DISPOSITION.capri` every roadmap item: done, prototype, or exact blocker
 - [CONTRIBUTING.capri](CONTRIBUTING.capri) — starter tasks, conformance fixtures
 - [CHANGELOG.capri](CHANGELOG.capri) — release notes

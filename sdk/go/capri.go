@@ -5,6 +5,9 @@
 // header (tab ok, first/once, eol/sha), compact trigger inheritance,
 // negative triggers + query negation, escaped body tokens, byte-exact
 // verbatim, #include listing (resolution is the caller's job in Go).
+// Single-char terms/triggers match (stopwords excepted); scope is a glob
+// (`*`/`?` within a segment, `**` across segments, concrete scope = prefix);
+// default cost = 24 + body length in Unicode code points (not bytes).
 package capri
 
 import (
@@ -18,6 +21,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 type Record struct {
@@ -78,10 +82,10 @@ var (
 	floatRe     = regexp.MustCompile(`^-?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$`)
 	intRe       = regexp.MustCompile(`^-?\d+$`)
 	secretRe    = regexp.MustCompile(`(?i)(AKIA[0-9A-Z]{16}|-----BEGIN|ghp_[A-Za-z0-9]{20,}|(api[_-]?key|secret|password|token)\s*[:=]\s*\S+)`)
-	tokenRe     = regexp.MustCompile(`[\p{L}\p{N}]{2,}`)
-	negQueryRe  = regexp.MustCompile(`(?:^|\s)-([\p{L}\p{N}]{2,})`)
+	tokenRe     = regexp.MustCompile(`[\p{L}\p{N}]+`)
+	negQueryRe  = regexp.MustCompile(`(?:^|\s)-([\p{L}\p{N}]+)`)
 	idRe        = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*$`)
-	scopeRe     = regexp.MustCompile(`^[\p{L}\p{N}_.*\/-]+$`)
+	scopeSegRe  = regexp.MustCompile(`^[\p{L}\p{N}_.*?-]+$`)
 	dateRe      = regexp.MustCompile(`^(\d{4})-(\d{2})-(\d{2})$`)
 	shaRe       = regexp.MustCompile(`^[0-9a-f]{12}$`)
 	verbEscRe   = regexp.MustCompile(`^\\+===end===\r?$`)
@@ -96,6 +100,153 @@ func tokens(s string) []string {
 		}
 	}
 	return out
+}
+
+// defaultCost: 24 + body length in Unicode code points (not UTF-8 bytes,
+// not UTF-16 units, not grapheme clusters): "café \U0001F600" = 6 -> 30.
+func defaultCost(body string) int {
+	return utf8.RuneCountInString(body) + 24
+}
+
+// validScope: scope glob shape (core parity): `/`-joined segments of
+// letters/numbers/`_`/`.`/`-`/`*`/`?`; `**` only as a whole segment; no
+// empty/`.`/`..` segment; <=200 code points, <=32 segments.
+func validScope(s string) bool {
+	if s == "" || utf8.RuneCountInString(s) > 200 {
+		return false
+	}
+	segs := strings.Split(s, "/")
+	if len(segs) > 32 {
+		return false
+	}
+	for _, seg := range segs {
+		if seg == "" || seg == "." || seg == ".." ||
+			(strings.Contains(seg, "**") && seg != "**") ||
+			!scopeSegRe.MatchString(seg) {
+			return false
+		}
+	}
+	return true
+}
+
+func segMatch(pat, seg string) bool {
+	p, v := []rune(pat), []rune(seg) // code points: ? = one code point
+	dp := make([]bool, len(v)+1)
+	dp[0] = true
+	for _, pc := range p {
+		ndp := make([]bool, len(v)+1)
+		ndp[0] = dp[0] && pc == '*'
+		for j, sc := range v {
+			if pc == '*' {
+				ndp[j+1] = dp[j+1] || ndp[j]
+			} else {
+				ndp[j+1] = dp[j] && (pc == '?' || pc == sc)
+			}
+		}
+		dp = ndp
+	}
+	return dp[len(v)]
+}
+
+func segOverlap(pat, other string) bool {
+	p, q := []rune(pat), []rune(other)
+	dp := make([]bool, len(q)+1)
+	dp[0] = true
+	for j := range q {
+		dp[j+1] = dp[j] && q[j] == '*'
+	}
+	for i, pc := range p {
+		ndp := make([]bool, len(q)+1)
+		ndp[0] = true
+		for _, c := range p[:i+1] {
+			ndp[0] = ndp[0] && c == '*'
+		}
+		for j, qc := range q {
+			if pc == '*' || qc == '*' {
+				ndp[j+1] = dp[j+1] || ndp[j]
+			} else {
+				ndp[j+1] = dp[j] && (pc == '?' || qc == '?' || pc == qc)
+			}
+		}
+		dp = ndp
+	}
+	return dp[len(q)]
+}
+
+func scopeOverlap(a, b string) bool {
+	if !validScope(a) || !validScope(b) {
+		return a == b
+	}
+	p, q := strings.Split(a, "/"), strings.Split(b, "/")
+	dp := make([]bool, len(q)+1)
+	dp[0] = true
+	for j := range q {
+		dp[j+1] = dp[j] && q[j] == "**"
+	}
+	for i, ps := range p {
+		ndp := make([]bool, len(q)+1)
+		ndp[0] = true
+		for _, seg := range p[:i+1] {
+			ndp[0] = ndp[0] && seg == "**"
+		}
+		for j, qs := range q {
+			if ps == "**" || qs == "**" {
+				ndp[j+1] = dp[j+1] || ndp[j]
+			} else {
+				ndp[j+1] = dp[j] && segOverlap(ps, qs)
+			}
+		}
+		dp = ndp
+	}
+	return dp[len(q)]
+}
+
+// scopeCovers: every concrete scope matching other also matches pat. A
+// concrete pat also covers descendants (legacy prefix); a glob covers
+// exactly what it matches (`repo/*` does not cover `repo/capri/sub`).
+func scopeCovers(pat, other string) bool {
+	if pat == "global" {
+		return true
+	}
+	if !validScope(pat) || !validScope(other) {
+		return pat == other
+	}
+	p := strings.Split(pat, "/")
+	if !strings.ContainsAny(pat, "*?") {
+		p = append(p, "**")
+	}
+	q := strings.Split(other, "/")
+	dp := make([]bool, len(p)+1)
+	dp[len(p)] = true
+	for i := len(p) - 1; i >= 0; i-- {
+		dp[i] = dp[i+1] && p[i] == "**"
+	}
+	for j := len(q) - 1; j >= 0; j-- {
+		ndp := make([]bool, len(p)+1)
+		for i := len(p) - 1; i >= 0; i-- {
+			switch {
+			case p[i] == "**":
+				ndp[i] = dp[i] || ndp[i+1]
+			case q[j] == "**":
+				ndp[i] = false
+			default:
+				segOK := false
+				if !strings.ContainsAny(q[j], "*?") {
+					segOK = segMatch(p[i], q[j])
+				} else {
+					segOK = p[i] == "*" || p[i] == q[j]
+				}
+				ndp[i] = segOK && dp[i+1]
+			}
+		}
+		dp = ndp
+	}
+	return dp[0]
+}
+
+func scopeVisible(queryScope, recordScope string) bool {
+	return recordScope == "global" || scopeOverlap(recordScope, queryScope) ||
+		scopeCovers(queryScope, recordScope)
 }
 
 func validDate(s string) bool {
@@ -469,7 +620,7 @@ func Parse(text string) Parsed {
 			_, costInDefaults := defaults["cost"]
 			explicitCost := costInExplicit || costInDefaults
 			if !explicitCost {
-				r.Cost = len(body) + 24
+				r.Cost = defaultCost(body)
 			}
 			if len(out.Records) >= maxRecords {
 				if !limitReported {
@@ -508,7 +659,7 @@ func Parse(text string) Parsed {
 			if n, err := strconv.Atoi(m[1]); err == nil && n < len(vlines) {
 				out.Records[i].Body = strings.TrimSpace(strings.TrimLeft(strings.TrimSpace(vlines[n]), "-* "))
 				if !costExplicit[i] {
-					out.Records[i].Cost = len(out.Records[i].Body) + 24
+					out.Records[i].Cost = defaultCost(out.Records[i].Body)
 				}
 			}
 		}
@@ -761,7 +912,7 @@ func ParseJSONL(text string) ([]Record, []Issue) {
 			continue
 		}
 		if !costPresent {
-			r.Cost = len(r.Body) + 24
+			r.Cost = defaultCost(r.Body)
 		}
 		if len(records) >= maxRecords {
 			issues = append(issues, Issue{"error", "limit", "too many records", "", ln})
@@ -930,7 +1081,7 @@ func Validate(records []Record, today string) []Issue {
 		} else if strings.TrimSpace(r.Body) == "" {
 			add("error", "body", "empty body")
 		}
-		if !scopeRe.MatchString(r.Scope) {
+		if !validScope(r.Scope) {
 			add("error", "scope", "bad scope "+r.Scope)
 		}
 		if r.Exp != "" {
@@ -1076,6 +1227,9 @@ func Query(records []Record, q string, opts QueryOpts) []Hit {
 		return nil
 	}
 	scope := strings.TrimRight(opts.Scope, "/")
+	if scope != "" && !validScope(scope) {
+		return nil
+	}
 	if k == 0 || budget == 0 {
 		return nil
 	}
@@ -1128,10 +1282,12 @@ func Query(records []Record, q string, opts QueryOpts) []Hit {
 				if (tgt.Kind == "g" || tgt.Kind == "r") && r.Kind != tgt.Kind {
 					continue
 				}
-				if r.Scope != "global" && tgt.Scope != "global" && tgt.Scope != r.Scope {
+				if r.Scope != "global" && tgt.Scope != "global" &&
+					!scopeCovers(r.Scope, tgt.Scope) {
 					continue
 				}
-				if r.Scope != "global" && tgt.Scope == "global" && scope != r.Scope {
+				if r.Scope != "global" && tgt.Scope == "global" &&
+					!(scope != "" && scopeCovers(r.Scope, scope)) {
 					continue
 				}
 				superseded[t] = true
@@ -1149,7 +1305,7 @@ func Query(records []Record, q string, opts QueryOpts) []Hit {
 		out := map[string]bool{}
 		for _, t := range list {
 			for _, p := range strings.Split(strings.ToLower(t), "-") {
-				if len([]rune(p)) >= 2 {
+				if p != "" {
 					out[p] = true
 				}
 			}
@@ -1189,8 +1345,7 @@ func Query(records []Record, q string, opts QueryOpts) []Hit {
 		if tierRank > maxTier {
 			continue
 		}
-		if scope != "" && r.Scope != scope &&
-			!strings.HasPrefix(r.Scope, scope+"/") && r.Scope != "global" {
+		if scope != "" && !scopeVisible(scope, r.Scope) {
 			continue
 		}
 		if superseded[r.ID] {

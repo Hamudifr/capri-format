@@ -1,0 +1,11 @@
+#capri/1 src=source.md eol=1 sha=67b3df15baff
+@1 f !deploy,checklist ^2
+@2 g ^3
+@3 f ^4
+===verbatim===
+# Deploy checklist
+
+- Run the full test suite before tagging a release.
+- Never deploy on a Friday without a rollback plan.
+- Announce the release only after the tag is pushed.
+===end===

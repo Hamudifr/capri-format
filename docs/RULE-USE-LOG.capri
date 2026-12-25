@@ -1,0 +1,95 @@
+#capri/1 src=docs/RULE-USE-LOG.capri eol=1 sha=197edacfb883
+@1 g !local,rule,use,log,design ^2
+@2 r ^3
+@3 r ^4
+@4 f ^8
+@5 f ^9
+@6 g ^10
+@7 f ^11
+@8 f ^12
+@9 f ^13
+@10 f ^14
+@11 f ^15
+@12 f ^16
+@13 f ^17
+@14 f ^18
+@15 f ^19
+@16 f ^20
+@17 f ^24
+@18 g ^25
+@19 r ^26
+@20 f ^27
+@21 f ^28
+@22 f ^29
+@23 g ^33
+@24 f ^35
+@25 r ^36
+@26 f ^38
+@27 f ^40
+@28 r ^41
+@29 f ^42
+@30 r ^43
+@31 f ^45
+@32 f ^46
+@33 f ^47
+@34 g ^51
+@35 f ^52
+@36 f ^53
+@37 f ^54
+===verbatim===
+# Local rule-use log: design
+
+Question it answers: which rules actually surface, and which never do
+and are candidates for pruning or re-triggering? It answers nothing
+else. Implementation: tooling/rule_use_log.py (stdlib only).
+
+## Privacy rules (the design, not options)
+
+- Off by default. No log path, no writes. Opt in per run with --log
+  or CAPRI_RULE_LOG. There is no network path in the code at all.
+- Never logged: query text, record bodies, src pointers, user
+  identity, hostname, timestamps finer than a day, or file paths.
+- Logged per query: format version, day, an HMAC tag of the .capri
+  file path, outcome (hits, abstain, no_verified), and the ids,
+  kinds, and evidence labels of surfaced records.
+- The HMAC key is a random 32-byte local file next to the log
+  (<log>.key, mode 0600). Without the key, a tag does not reveal the
+  path; deleting the key permanently orphans old tags. The log file
+  itself is created mode 0600 and symlinked log/key paths are refused.
+- Retention is explicit: prune --days 90 drops older lines. Nothing
+  auto-deletes, nothing auto-uploads, and aggregate works offline.
+
+## What it can and cannot prove
+
+- Can: count surfaced ids, show last-surfaced day, list records in a
+  file that never surfaced, and show abstention rate over time.
+- Cannot: prove a rule was followed, prove who ran a query, or serve
+  as a compliance audit trail. A local writer can forge lines; ids
+  alone carry no authority. Do not present it as evidence of
+  compliance to anyone.
+
+## Use
+
+Record (query on stdin, never argv, so it stays out of ps output):
+
+    echo "send email" | python3 tooling/rule_use_log.py record \
+        --log ~/.capri/rule-use.jsonl --file examples/rules.capri
+
+Aggregate and prune:
+
+    python3 tooling/rule_use_log.py aggregate \
+        --log ~/.capri/rule-use.jsonl --file examples/rules.capri
+    python3 tooling/rule_use_log.py prune \
+        --log ~/.capri/rule-use.jsonl --days 90
+
+Library use: log_hits(path_or_none, capri_path, hits) is a no-op when
+the path is None, so callers can wire it unconditionally and let the
+owner's configuration decide.
+
+## Failure behaviour
+
+A torn last line (crash mid-append) is skipped by readers, never a
+crash. A symlinked log or key file is refused with an error. If the
+log cannot be written, record fails loudly instead of pretending the
+query was counted.
+===end===

@@ -3,6 +3,9 @@
 // Semantics mirror ../python and the core SDK where feasible: strict header
 // (tab ok, first/once, eol/sha), compact trigger inheritance, negative
 // triggers + query negation, escaped body tokens, byte-exact verbatim.
+// Single-char terms/triggers match (stopwords excepted); scope is a glob
+// (`*`/`?` within a segment, `**` across segments, concrete scope = prefix);
+// default cost = 24 + body length in Unicode code points (not UTF-16 units).
 export type Tier = "hot" | "warm" | "cold";
 export interface CapriRecord {
   id: string; kind: string; body: string; ev: string; exp?: string; src?: string;
@@ -44,7 +47,92 @@ export function validDate(s: string): boolean {
   return d <= [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][mo - 1];
 }
 const tokens = (s: string): string[] =>
-  (s.toLowerCase().match(/[\p{L}\p{N}]{2,}/gu) ?? []).filter((w) => !STOP.has(w));
+  (s.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => !STOP.has(w));
+// Default cost: 24 + body length in Unicode code points (not UTF-16 code
+// units, not bytes, not grapheme clusters): "café \u{1F600}" = 6 -> 30.
+const codePoints = (s: string): number => [...s].length;
+const defaultCost = (body: string): number => codePoints(body) + 24;
+// Scope glob (core parity): `/`-joined segments of letters/numbers/`_`/`.`/
+// `-`/`*`/`?`; `**` only as a whole segment; no empty/`.`/`..` segment;
+// <=200 code points, <=32 segments.
+function validScope(s: string): boolean {
+  if (!s || codePoints(s) > 200) return false;
+  const segs = s.split("/");
+  return segs.length <= 32 && segs.every((seg) => seg && seg !== "." &&
+    seg !== ".." && (!seg.includes("**") || seg === "**") &&
+    /^[\p{L}\p{N}_.*?-]+$/u.test(seg));
+}
+function segMatch(pat: string, seg: string): boolean {
+  const p = [...pat], v = [...seg];  // code points: ? = one code point
+  let dp = [true, ...v.map(() => false)];
+  for (const pc of p) {
+    const ndp = [dp[0] && pc === "*"];
+    v.forEach((sc, j) => {
+      ndp.push(pc === "*" ? dp[j + 1] || ndp[j]
+                          : dp[j] && (pc === "?" || pc === sc));
+    });
+    dp = ndp;
+  }
+  return dp[v.length];
+}
+function segOverlap(pat: string, other: string): boolean {
+  const p = [...pat], q = [...other];
+  let dp = q.map((_, j) => q.slice(0, j + 1).every((c) => c === "*"));
+  dp.unshift(true);
+  p.forEach((pc, i) => {
+    const ndp = [p.slice(0, i + 1).every((c) => c === "*")];
+    q.forEach((qc, j) => {
+      ndp.push(pc === "*" || qc === "*" ? dp[j + 1] || ndp[j]
+        : dp[j] && (pc === "?" || qc === "?" || pc === qc));
+    });
+    dp = ndp;
+  });
+  return dp[q.length];
+}
+function scopeOverlap(a: string, b: string): boolean {
+  if (!validScope(a) || !validScope(b)) return a === b;
+  const p = a.split("/"), q = b.split("/");
+  let dp = q.map((_, j) => q.slice(0, j + 1).every((s) => s === "**"));
+  dp.unshift(true);
+  p.forEach((ps, i) => {
+    const ndp = [p.slice(0, i + 1).every((s) => s === "**")];
+    q.forEach((qs, j) => {
+      ndp.push(ps === "**" || qs === "**" ? dp[j + 1] || ndp[j]
+                                          : dp[j] && segOverlap(ps, qs));
+    });
+    dp = ndp;
+  });
+  return dp[q.length];
+}
+function scopeCovers(pat: string, other: string): boolean {
+  // Every concrete scope matching `other` also matches `pat`. A concrete
+  // pat also covers descendants (legacy prefix); a glob covers exactly
+  // what it matches (`repo/*` !cover `repo/capri/sub`, `repo/**` does).
+  if (pat === "global") return true;
+  if (!validScope(pat) || !validScope(other)) return pat === other;
+  const p = pat.split("/");
+  if (!pat.includes("*") && !pat.includes("?")) p.push("**");
+  const q = other.split("/");
+  let dp = p.map((_, i) => p.slice(i).every((s) => s === "**"));
+  dp.push(true);
+  for (let j = q.length - 1; j >= 0; j--) {
+    const ndp = new Array<boolean>(p.length + 1).fill(false);
+    for (let i = p.length - 1; i >= 0; i--) {
+      if (p[i] === "**") ndp[i] = dp[i] || ndp[i + 1];
+      else if (q[j] === "**") ndp[i] = false;
+      else {
+        const segOk = !q[j].includes("*") && !q[j].includes("?")
+          ? segMatch(p[i], q[j]) : p[i] === "*" || p[i] === q[j];
+        ndp[i] = segOk && dp[i + 1];
+      }
+    }
+    dp = ndp;
+  }
+  return dp[0];
+}
+const scopeVisible = (queryScope: string, recordScope: string): boolean =>
+  recordScope === "global" || scopeOverlap(recordScope, queryScope) ||
+  scopeCovers(queryScope, recordScope);
 const issue = (level: Issue["level"], code: string, message: string,
                id: string | undefined, line: number): Issue => ({ level, code, message, id, line });
 
@@ -282,7 +370,7 @@ export function parse(text: string): { records: CapriRecord[]; verbatim: string[
     if (trigSeen) { r.triggers = trig; r.neg = neg; prevTrig = [...trig]; prevNeg = [...neg]; }
     else if (compact) { r.triggers = [...prevTrig]; r.neg = [...prevNeg]; }
     const explicitCost = "cost" in explicit || "cost" in defaults;
-    if (!explicitCost) r.cost = body.length + 24;
+    if (!explicitCost) r.cost = defaultCost(body);
     if (records.length >= MAX_RECORDS) {
       if (!limitReported) {
         limitReported = true;
@@ -303,7 +391,7 @@ export function parse(text: string): { records: CapriRecord[]; verbatim: string[
       const m = REF_RE.exec(r.body);
       if (m && m[1].length <= 9 && +m[1] < vlines.length) {
         r.body = vlines[+m[1]].trim().replace(/^[-* ]+/, "").trim();
-        if (!costExplicit[i]) r.cost = r.body.length + 24;
+        if (!costExplicit[i]) r.cost = defaultCost(r.body);
       }
     });
   }
@@ -387,7 +475,7 @@ export function parseJsonl(text: string): { records: CapriRecord[]; issues: Issu
         scope: (d.scope as string) ?? "global",
         supersedes: supersedes ?? [],
         tier: (TIER_ALIAS[d.tier as string] ?? d.tier ?? "warm") as Tier,
-        cost: "cost" in d ? (d.cost as number) : body.length + 24,
+        cost: "cost" in d ? (d.cost as number) : defaultCost(body),
         triggers: trig,
         neg: [...(negIn ?? []).map((x) => x.startsWith("-") && x.length > 1 ? x.slice(1) : x),
               ...negFromTrig],
@@ -492,7 +580,7 @@ export function validate(records: CapriRecord[],
       issues.push(issue("error", "cost", "cost must be > 0", r.id, r.line));
     if (REF_RE.test(r.body)) issues.push(issue("error", "ref", `bad ref ${r.body}`, r.id, r.line));
     else if (!r.body.trim()) issues.push(issue("error", "body", "empty body", r.id, r.line));
-    if (!/^[\p{L}\p{N}_.*\/-]+$/u.test(r.scope))
+    if (!validScope(r.scope))
       issues.push(issue("error", "scope", `bad scope ${r.scope}`, r.id, r.line));
     if (r.exp) {
       if (!validDate(r.exp)) issues.push(issue("error", "exp", `bad exp ${r.exp}`, r.id, r.line));
@@ -558,8 +646,9 @@ export function query(records: CapriRecord[], q: string, opts: QueryOpts = {}):
   const today = opts.today ?? new Date().toISOString().slice(0, 10);
   if (!validDate(today)) return [];
   const scope = opts.scope ? opts.scope.replace(/\/+$/, "") || undefined : undefined;
+  if (scope !== undefined && !validScope(scope)) return [];
   if (k === 0 || budget === 0) return [];
-  const negq = new Set([...q.toLowerCase().matchAll(/(?:^|\s)-([\p{L}\p{N}]{2,})/gu)]
+  const negq = new Set([...q.toLowerCase().matchAll(/(?:^|\s)-([\p{L}\p{N}]+)/gu)]
     .map((m) => m[1]).filter((w) => !STOP.has(w)));
   const qt = [...new Set(tokens(q).filter((t) => !negq.has(t)))];
   if (!qt.length) return [];
@@ -578,8 +667,10 @@ export function query(records: CapriRecord[], q: string, opts: QueryOpts = {}):
         if (cyclic.has(r.id) && cyclic.has(t)) continue;
         if ((EVIDENCE[r.ev] ?? 0) < (EVIDENCE[tgt.ev] ?? 0.4)) continue;
         if ((tgt.kind === "g" || tgt.kind === "r") && r.kind !== tgt.kind) continue;
-        if (r.scope !== "global" && tgt.scope !== "global" && tgt.scope !== r.scope) continue;
-        if (r.scope !== "global" && tgt.scope === "global" && scope !== r.scope) continue;
+        if (r.scope !== "global" && tgt.scope !== "global" &&
+            !scopeCovers(r.scope, tgt.scope)) continue;
+        if (r.scope !== "global" && tgt.scope === "global" &&
+            !(scope && scopeCovers(r.scope, scope))) continue;
         superseded.add(t);
       }
     }
@@ -589,9 +680,9 @@ export function query(records: CapriRecord[], q: string, opts: QueryOpts = {}):
     const counts = new Map<string, number>();
     for (const t of tokens(r.body)) counts.set(t, (counts.get(t) ?? 0) + 1);
     const trigParts = new Set(r.triggers.flatMap(
-      (t) => t.toLowerCase().split("-").filter((p) => p.length >= 2)));
+      (t) => t.toLowerCase().split("-").filter((p) => p)));
     const negParts = new Set((r.neg ?? []).flatMap(
-      (t) => t.toLowerCase().split("-").filter((p) => p.length >= 2)));
+      (t) => t.toLowerCase().split("-").filter((p) => p)));
     for (const t of new Set([...counts.keys(), ...trigParts]))
       df.set(t, (df.get(t) ?? 0) + 1);
     return { counts, trigParts, negParts };
@@ -600,8 +691,7 @@ export function query(records: CapriRecord[], q: string, opts: QueryOpts = {}):
   const scored: Array<{ score: number; idx: number; r: CapriRecord }> = [];
   records.forEach((r, idx) => {
     if ((TIERS[r.tier] ?? 1) > maxTier) return;
-    if (scope && !(r.scope === scope || r.scope.startsWith(scope + "/") || r.scope === "global"))
-      return;
+    if (scope && !scopeVisible(scope, r.scope)) return;
     if (superseded.has(r.id)) return;
     if (r.ev === "failed" && !opts.includeFailed) return;
     if (!opts.includeExpired && r.exp && (!validDate(r.exp) || r.exp < today)) return;
