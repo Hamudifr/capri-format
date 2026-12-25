@@ -20,4 +20,11 @@ class T(unittest.TestCase):
   r=m.call("capri_query",{"text":"@1 f ev=unverified alpha beta\n","q":"alpha"})
   self.assertTrue(r["no_verified_rules"]); self.assertEqual(r["hits"],[])
   self.assertEqual(len(r["unverified_hits"]),1)
+ def test_conf_capped_by_evidence(self):
+  for ev,cap in s.EV_CONF.items():
+   r=s.parse(f"#capri/1\n@1 f ev={ev} conf=0.99 !hello hello world\n")[0]
+   self.assertEqual(s.confidence(r),min(0.99,cap))
+  r=s.parse("#capri/1\n@1 f ev=verified conf=0.1 !hello hello world\n")[0]
+  self.assertEqual(s.confidence(r),0.1)
 if __name__=="__main__": unittest.main()
+

@@ -458,9 +458,12 @@ def _superseded_ids(recs,today=None,scope=None):
             if _can_supersede(r,tgt): out.add(t)
     return out
 def confidence(r):
+    # conf is an author assertion capped by evidence: unverified conf=0.99
+    # must never outrank verified (evidence inflation guard, P0/P1 verify).
+    cap=EV_CONF.get(r.get("ev"),EV_CONF["unverified"])
     c=r.get("conf")
-    if isinstance(c,(int,float)) and not isinstance(c,bool) and 0<=c<=1: return float(c)
-    return EV_CONF.get(r.get("ev"),EV_CONF["unverified"])
+    if isinstance(c,(int,float)) and not isinstance(c,bool) and 0<=c<=1: return min(float(c),cap)
+    return cap
 def provenance(r):
     return {"id":r["id"],"src":r.get("src"),"ev":r.get("ev"),"exp":r.get("exp"),
             "confidence":confidence(r)}
