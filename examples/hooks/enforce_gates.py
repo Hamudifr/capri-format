@@ -54,7 +54,7 @@ def surfacing_gates(recs, action):
     """All gate records covering `action`: query hits union trigger hits."""
     words = set(re.findall(r"[^\W_]+", action.lower(), re.UNICODE))
     gates = {}
-    for hit in sdk.query(recs, action, top=25):
+    for hit in sdk.query(recs, action, top=25, concepts=False, evidence_tier=False, min_score_frac=0):
         if hit.get("kind") == "g":
             gates[str(hit["id"])] = hit
     for rec in recs:
@@ -63,7 +63,7 @@ def surfacing_gates(recs, action):
         if words & {t.lower() for t in rec.get("triggers", [])}:
             # Re-check expiry/supersession through query semantics: a
             # gate query() would exclude must not block via triggers.
-            if rec in sdk.query(recs, " ".join(rec.get("triggers", [])), top=25):
+            if rec in sdk.query(recs, " ".join(rec.get("triggers", [])), top=25, concepts=False, evidence_tier=False, min_score_frac=0):
                 gates[str(rec["id"])] = rec
     return [gates[k] for k in sorted(gates, key=lambda x: (len(x), x))]
 
@@ -75,7 +75,7 @@ def decide(recs, action, approved=()):
     blocking = [g for g in gates
                 if g.get("ev") in BLOCKING_EV and str(g["id"]) not in approved]
     warnings = [g for g in gates if g.get("ev") not in BLOCKING_EV]
-    hits = sdk.query(recs, action, top=10)
+    hits = sdk.query(recs, action, top=10, concepts=False, evidence_tier=False, min_score_frac=0)
     any_verified = any(h.get("ev") in BLOCKING_EV for h in hits) or bool(gates)
     return bool(blocking), blocking, warnings, any_verified
 

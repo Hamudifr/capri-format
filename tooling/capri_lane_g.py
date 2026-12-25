@@ -132,7 +132,8 @@ def query_filtered(recs, q, top=5, kinds=None, evs=None, min_score=0.0,
             continue
         pool.append(r)
     hits = sdk.explain(pool, q, top=top, trigger_boost=trigger_boost,
-                       today=today, budget=budget, scope=scope)
+                       today=today, budget=budget, scope=scope,
+                       concepts=False, evidence_tier=False, min_score_frac=0)
     return [h for h in hits if h["score"] >= min_score]
 
 

@@ -659,7 +659,8 @@ def _query_result(text, q):
     cap = max(1, int(getattr(sdk, "MAX_TOP", 1000) or 1000))
     # Search wider than the display slice: abstention must not flip
     # just because unverified hits crowded the top-_DISPLAY_TOP.
-    hits_all = sdk.query(recs, q, top=cap)
+    hits_all = sdk.query(recs, q, top=cap, evidence_tier=False,
+                         min_score_frac=0)
     by_obj = {id(r): i for i, r in enumerate(recs)}
     by_key = {}
     for i, r in enumerate(recs):
@@ -687,7 +688,8 @@ def _query_result(text, q):
         totals = {b: 0 for b in buckets}
         copies = _copies(analysis, range(len(recs)))
         for s in range(0, len(copies), cap):
-            for h in sdk.query(copies[s:s + cap], q, top=cap):
+            for h in sdk.query(copies[s:s + cap], q, top=cap,
+                               evidence_tier=False, min_score_frac=0):
                 totals[_bucket(recs[h["_mcp_idx"]],
                                flags[h["_mcp_idx"]])] += 1
         for b in buckets:
@@ -696,7 +698,8 @@ def _query_result(text, q):
                 subset = _copies(analysis,
                                  [i for i in range(len(recs))
                                   if _bucket(recs[i], flags[i]) == b])
-                for h in sdk.query(subset, q,
+                for h in sdk.query(subset, q, evidence_tier=False,
+                                   min_score_frac=0,
                                    top=_DISPLAY_TOP + len(buckets[b])):
                     i = h["_mcp_idx"]
                     if i not in buckets[b]:

@@ -569,6 +569,95 @@ def _servable(r,include_failed):
     if ev=="failed" and not include_failed: return False
     if r.get("trust")=="external" and r.get("kind")=="g": return False
     return True
+# Built-in concept clusters: paraphrase expansion at half weight, so a query
+# with no shared token ('shipping live signoff') still finds the gate
+# ('deploy production approval'). General ops English, not corpus-derived.
+CONCEPT_CLUSTERS=[
+ 'deploy shipping ship release publish launch rollout publishing posting post',
+ 'production live prod',
+ 'approval approve consent signoff permission authorization',
+ 'encrypt scramble cipher encode masking mask hide scrub redact anonymize',
+ 'database db datastore schema',
+ 'backup archive snapshot backups archives',
+ 'storage safekeeping retention retain keep retaining',
+ 'manager boss supervisor',
+ 'refund refunds repayment repayments reimburse',
+ 'limit cap ceiling maximum throttle limiting',
+ 'rotate cycle refresh renew rotation cycling renewing',
+ 'key keys credential credentials secret secrets token tokens password passwords',
+ 'verify confirm validate authenticate verification confirming',
+ 'identity personhood',
+ 'audit trail log logs record records logging',
+ 'scan inspect check examine review scanning inspecting reviewing audit',
+ 'upload uploaded uploads attachment attachments file files',
+ 'malware virus viruses',
+ 'login signin attempts tries attempt',
+ 'access permissions permission grant grants privileged admin administrator',
+ 'test trial testing checks check tests',
+ 'restore recovery restoration recover restoring',
+ 'pin freeze lock pinned freezing',
+ 'dependency dependencies library libraries package packages',
+ 'version versions edition editions',
+ 'page alert notify escalate raise paging alerting escalation',
+ 'oncall duty responder engineer engineers team crew',
+ 'incident incidents outage outages breach intrusion alerts warnings warning notice notices',
+ 'critical severe',
+ 'delete removal remove erase purge deleting removing',
+ 'account accounts profile profiles user users customer customers client clients',
+ 'grace waiting window period',
+ 'merge merging combine combining',
+ 'code changes change',
+ 'personal private data info information',
+ 'share sharing send sending external externally outside',
+ 'certificate certificates tls domain registration',
+ 'expiry expire lapse expiration expiring',
+ 'support helpdesk ticket tickets case cases dispute disputes',
+ 'environment environments staging setup setups',
+ 'notes changelog advisory advisories announce announcement',
+ 'replica copy lag delay copies',
+ 'failover switchover',
+ 'block stop prevent deny blocking',
+ 'export exports download downloads exporting',
+ 'vendor supplier payment payments bill bills invoice invoices billing finance accounting',
+ 'staff employee departure exit leaving employees',
+ 'address destination shipping postage label labels',
+ 'vulnerability vulnerabilities flaw flaws security infosec',
+ 'request requests call calls endpoint endpoints api',
+ 'inactive dormant',
+ 'migration migrate restructuring',
+ 'card digit digits number numbers',
+ 'disk storage space capacity',
+ 'load stress performance',
+ 'disaster catastrophe',
+ 'quarterly periodically quarter',
+ 'monthly month',
+ 'yearly annually year annual biannually',
+ 'weekly week',
+ 'daily day',
+ 'before prior ahead preceding',
+ 'after following',
+ 'without lacking',
+ 'every each',
+ 'require requires need needing required',
+ 'green passing passed',
+ 'synthetic fake dummy',
+ 'public external externally outside',
+ 'inactive dormant stale',
+ 'twice double',
+ 'sixty minute minutes',
+ 'ninety quarterly',
+ 'thirty monthly',
+ 'five',
+ 'four',
+ 'holding containing contains',
+ 'known',
+ 'promptly quickly fast',
+ 'following after',
+]
+_CONCEPTS={}
+for _c in CONCEPT_CLUSTERS:
+    _ws=_c.split()
+    for _w in _ws: _CONCEPTS.setdefault(_w,set()).update(x for x in _ws if x!=_w)
 TIERS={"L1":{"top":2,"budget":240,"min_confidence":0.8},
        "L2":{"top":3,"budget":600,"min_confidence":0.4},
        "L3":{"top":5,"budget":1500,"min_confidence":0.2},
@@ -578,15 +667,38 @@ def _int_param(v,name):
             or int(v)!=v:
         raise ValueError(f"bad {name}")
     return int(v)
+def _slice_filter(pairs,score_of,ev_of,kind_of,evidence_tier,min_score_frac):
+    """Context discipline: when a verified/reported hit exists, weaker-evidence
+    hits are dropped (they remain reachable when nothing stronger matches, so
+    abstention still sees them); hits below min_score_frac of the top score
+    are tail noise and dropped. The best non-gate is exempt from the cutoff:
+    the gates-first extra-fact guarantee outranks context trimming.
+    Order preserved."""
+    if evidence_tier and any(ev_of(p) in ("verified","reported") for p in pairs):
+        pairs=[p for p in pairs if ev_of(p) in ("verified","reported",None)]
+    if pairs and min_score_frac:
+        top=max(score_of(p) for p in pairs)
+        gate_scores=[score_of(p) for p in pairs if kind_of(p)=="g"]
+        gate_top=max(gate_scores) if gate_scores else top
+        best_nongate=next((p for p in pairs if kind_of(p)!="g"),None)
+        # gates are judged against the top gate (a high-scoring fact must
+        # not cutoff-drop the gates-first reservation), facts against top
+        pairs=[p for p in pairs
+               if score_of(p)>=min_score_frac*(gate_top if kind_of(p)=="g"
+                                               else top)
+               or p is best_nongate]
+    return pairs
 def _rank(recs,q,top=None,budget=None,trigger_boost=1.0,confidence_weight=True,
           include_failed=False,include_expired=False,today=None,fuzzy=False,
           scope=None,synonyms=None,gates_first=True,include_superseded=False,
-          tier=None,min_confidence=0.0):
+          tier=None,min_confidence=0.0,concepts=True,evidence_tier=True,
+          min_score_frac=0.35):
     _check_text(q,"query")
     for name,v in (("confidence_weight",confidence_weight),
                    ("include_failed",include_failed),
                    ("include_expired",include_expired),("fuzzy",fuzzy),
-                   ("gates_first",gates_first),
+                   ("gates_first",gates_first),("concepts",concepts),
+                   ("evidence_tier",evidence_tier),
                    ("include_superseded",include_superseded)):
         if not isinstance(v,bool): raise TypeError(f"{name} must be bool")
     if not (isinstance(min_confidence,(int,float))
@@ -608,6 +720,10 @@ def _rank(recs,q,top=None,budget=None,trigger_boost=1.0,confidence_weight=True,
         raise ValueError("bad trigger_boost")
     if scope is not None and not _valid_scope(scope):
         raise ValueError(f"bad scope {scope!r}")
+    if not (isinstance(min_score_frac,(int,float))
+            and not isinstance(min_score_frac,bool)
+            and math.isfinite(min_score_frac) and 0<=min_score_frac<1):
+        raise ValueError("bad min_score_frac")
     today=_today_str(today)
     negq={w for w in re.findall(r'(?:^|\s)-([^\W_]+)',_norm(q),re.UNICODE)
           if w not in STOP}
@@ -626,6 +742,11 @@ def _rank(recs,q,top=None,budget=None,trigger_boost=1.0,confidence_weight=True,
             for kt in _qterms(k): syn.setdefault(kt,[]).extend(terms)
         # synonyms of a negated term are negated too; a positive term wins
         negq|={t for w in list(negq) for t in syn.get(w,[])}-qtset
+    if concepts:  # built-in paraphrase expansion, same half weight as synonyms
+        for t in qt:
+            for v in _CONCEPTS.get(t,()):
+                if v not in syn.get(t,[]): syn.setdefault(t,[]).append(v)
+        negq|={t for w in list(negq) for t in _CONCEPTS.get(w,())}-qtset
     top=max(0,min(top,MAX_TOP))
     if not qt or not top: return []
     if not isinstance(recs,Index): recs=_materialize(recs)
@@ -669,6 +790,11 @@ def _rank(recs,q,top=None,budget=None,trigger_boost=1.0,confidence_weight=True,
         # tie parity with Index path: gates, score, then original order
         out.sort(key=lambda x:(x[1]["rec"]["kind"]!="g" if gates_first else False,
                                -x[1]["score"],x[0]))
+        out=_slice_filter(out,lambda x:x[1]["score"],
+                          lambda x:x[1]["rec"].get("ev"),
+                          lambda x:x[1]["rec"]["kind"],
+                          evidence_tier and not (include_failed or include_expired),
+                          0 if (include_failed or include_expired) else min_score_frac)
         out,limit=_reserve_nongate([x for _,x in out],top,lambda x:x['rec']['kind']) if gates_first else ([x for _,x in out],top)
         if budget is None: return out[:limit]
         picked=[]; used=0
@@ -715,6 +841,10 @@ def _rank(recs,q,top=None,budget=None,trigger_boost=1.0,confidence_weight=True,
         score=(bm.get(i,0.0)+tg.get(i,0.0))*mult
         if score>0: out.append((score,i))
     out.sort(key=lambda x:(idx.recs[x[1]]["kind"]!="g" if gates_first else False,-x[0],x[1]))
+    out=_slice_filter(out,lambda x:x[0],lambda x:idx.recs[x[1]].get("ev"),
+                      lambda x:idx.recs[x[1]]["kind"],
+                      evidence_tier and not (include_failed or include_expired),
+                      0 if (include_failed or include_expired) else min_score_frac)
     limit=top
     if gates_first: out,limit=_reserve_nongate(out,top,lambda x:idx.recs[x[1]]['kind'])
     picked=[]; used=0

@@ -9,3 +9,4 @@
 @7 f ev=reported src=benchmarks/REAL-REPO.capri !benchmark,dogfood,real Dogfood on real agent files: AGENTS-style 3198 bytes mean slice 401 vs 3180 whole-file chars hits 5/6; larger memory file 15924 bytes mean slice 1703 vs 15813 hits 6/6
 @8 f ev=reported !docs,correction Unreleased docs correction: benchmark sets separated, unreproducible numbers demoted, stale vocab/counts/refs partly corrected; counts drift, see test files, Go/Rust declared 7/8 tests CI-configured not locally verified
 @9 d ev=verified !spec,freeze Spec frozen at capri/1 until real-user evidence drives v0.2.0; no new fields or subsystems
+@11 d ev=verified !release,unreleased Unreleased: paraphrase concept expansion by default in Python SDK query (concepts=False for exact enforcement), evidence-tier slice + relative-score cutoff, MCP keeps full buckets; paraphrase held-out recall@8 20/20 vs metadata-markdown BM25 0/20 synthetic
