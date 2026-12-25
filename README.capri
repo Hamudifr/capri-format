@@ -1,86 +1,93 @@
-#capri/1 src=README.md eol=1 sha=268602b0367f
+#capri/1 src=README.md eol=1 sha=e3dc3b7fdfd3
 @1 f !- ^0
 @2 f ^2
 @3 f ^4
-@4 f ^5
-@5 f ^6
+@4 f ^6
+@5 f ^7
 @6 f ^8
-@7 f ^9
-@8 f ^10
+@7 f ^10
+@8 f ^11
 @9 f ^12
-@10 f ^13
-@11 f ^14
+@10 f ^14
+@11 f ^15
 @12 f ^16
-@13 r !idea,three,lines ^26
-@14 f ^27
-@15 f ^28
-@16 f ^29
-@17 g ^30
-@18 f ^31
-@19 f !idea,three,lines,try ^35
-@20 f ^45
-@21 g ^46
-@22 g ^48
-@23 f ^50
-@24 f !idea,three,lines,anatomy ^54
-@25 f ^56
-@26 g ^58
-@27 g ^59
-@28 f ^60
-@29 f ^61
+@13 f ^18
+@14 r !idea,three,lines ^28
+@15 f ^29
+@16 f ^30
+@17 f ^31
+@18 g ^32
+@19 f ^33
+@20 g ^35
+@21 f ^36
+@22 f ^37
+@23 f ^38
+@24 f !idea,three,lines,try ^42
+@25 f ^52
+@26 g ^53
+@27 g ^55
+@28 f ^57
+@29 f !idea,three,lines,anatomy ^61
 @30 f ^63
-@31 g ^64
-@32 f ^65
-@33 f ^66
-@34 f ^67
-@35 f !idea,three,lines,agents,mcp ^71
-@36 f ^72
-@37 g ^73
-@38 f ^74
-@39 f ^80
-@40 f ^81
-@41 f ^82
-@42 f ^83
-@43 f ^85
-@44 f ^86
-@45 f ^93
-@46 f ^94
-@47 f ^96
-@48 f !idea,three,lines,install ^104
-@49 f ^105
-@50 f ^106
-@51 f ^108
-@52 f ^109
-@53 g ^115
-@54 f ^116
-@55 f ^117
-@56 f ^119
-@57 f !idea,three,lines,we,know ^123
-@58 f ^124
-@59 f ^125
-@60 f ^126
-@61 f ^127
-@62 f ^128
-@63 g ^129
-@64 g ^130
-@65 f ^131
-@66 f ^132
-@67 f ^134
-@68 f ^135
-@69 f ^136
-@70 f ^137
-@71 f ^138
-@72 f !idea,three,lines,explore ^142
-@73 f ^143
-@74 f ^144
-@75 f ^145
-@76 f ^147
-@77 f ^148
-@78 f ^149
-@79 f ^150
+@31 g ^65
+@32 g ^66
+@33 f ^67
+@34 f ^68
+@35 f ^70
+@36 g ^71
+@37 f ^72
+@38 f ^73
+@39 f ^74
+@40 f !idea,three,lines,agents,mcp ^78
+@41 f ^79
+@42 g ^80
+@43 f ^81
+@44 f ^87
+@45 f ^88
+@46 f ^89
+@47 f ^90
+@48 f ^92
+@49 f ^93
+@50 f ^100
+@51 f ^101
+@52 f ^103
+@53 f !idea,three,lines,install ^111
+@54 f ^112
+@55 f ^113
+@56 f ^115
+@57 f ^116
+@58 g ^122
+@59 f ^123
+@60 f ^124
+@61 f ^126
+@62 f !idea,three,lines,we,know ^130
+@63 f ^131
+@64 f ^132
+@65 f ^133
+@66 f ^134
+@67 f ^135
+@68 g ^136
+@69 g ^137
+@70 f ^138
+@71 f ^139
+@72 f ^141
+@73 f ^142
+@74 f ^143
+@75 f ^144
+@76 f ^145
+@77 f !idea,three,lines,explore ^149
+@78 f ^150
+@79 f ^151
 @80 f ^152
+@81 f ^154
+@82 f ^155
+@83 f ^156
+@84 f ^157
+@85 f ^159
 ===verbatim===
 <div align="center">
+
+<h1>.capri</h1>
 
 <img src="assets/hero.svg" alt=".capri — knowledge, in slices an AI can use" width="100%">
 
@@ -112,6 +119,11 @@ when it goes stale, `!…` the triggers that surface it. Expired records
 flag themselves instead of posing as current. Evidence is authored,
 never inferred — converters default to `ev=unverified`, and nothing
 silently upgrades it.
+
+**Use it when** rules change, need provenance, must expire, or should
+fail closed. **Skip it when** plain notes are enough, or you need a
+hosted multi-user memory service — this is a portable record format,
+not a service.
 
 ## Try it
 

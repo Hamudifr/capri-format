@@ -49,7 +49,7 @@ mark{background:transparent;color:var(--acc);font-weight:700}
 </style></head><body>
 <canvas id="reef" aria-hidden="true"></canvas>
 <main>
-<p class="mut">// move your pointer — the records notice you</p>
+<p class="mut">// move your pointer — the records notice you · <a href="https://github.com/Hamudifr/capri-format">repo</a> · MIT · v0.1.2</p>
 <h1><span class="dot">.</span>capri<span class="cursor"></span></h1>
 <p class="lede">Agent memory as small typed records.</p>
 <p class="mut">Each with an evidence label, an expiry date, and the words that
@@ -107,14 +107,14 @@ knowledge never goes silently stale.</p>
 <p id="anatomy">Tap any record above and its parts explain themselves here.</p>
 
 <h2>💥 Plant an error</h2>
-<p class="mut">Break a record on purpose. The validator catches it — no silent corruption.</p>
+<p class="mut">Break a record on purpose. This in-page check catches the label; the real validator (<code>capri_sdk.py validate</code>) checks everything, line by line.</p>
 <button class="act" id="plant">plant an error</button>
 <p id="verdict">validator: idle, watching…</p>
 
 <h2>📏 What we know, and what we don't</h2>
 <p>
 <span class="stat"><b>1.00</b>recall@3, 50 synthetic labelled tasks (hybrid; legacy BM25 0.60)</span>
-<span class="stat"><b>35/40</b>eval pass@1 — tied with metadata-carrying Markdown</span>
+<span class="stat"><b>35/40</b>simulated eval pass@1 (not an LLM) — tied with metadata-carrying Markdown</span>
 </p>
 <p class="mut">The win is the mechanism — evidence, expiry, triggers,
 abstention — not the file extension: Markdown with the same metadata
@@ -203,7 +203,7 @@ ex.querySelectorAll(".seg").forEach(el=>{
 ex.addEventListener("pointerleave",()=>{ex.classList.remove("dim");
  ex.querySelectorAll(".on").forEach(el=>el.classList.remove("on"));
  et.textContent="hover a part ↑";eb.textContent="seven parts, each one earns its place";});
-let auto=0;const autoTimer=setInterval(()=>{showPart(auto++%7);},1600);
+let auto=0;const autoTimer=matchMedia("(prefers-reduced-motion: reduce)").matches?null:setInterval(()=>{showPart(auto++%7);},1600);
 ex.addEventListener("pointerenter",()=>clearInterval(autoTimer),{once:true});
 let planted=false;
 document.getElementById("plant").addEventListener("click",()=>{

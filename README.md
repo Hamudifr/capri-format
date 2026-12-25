@@ -1,5 +1,7 @@
 <div align="center">
 
+<h1>.capri</h1>
+
 <img src="assets/hero.svg" alt=".capri — knowledge, in slices an AI can use" width="100%">
 
 **Agent memory as small typed records** — each with an evidence label,
@@ -30,6 +32,11 @@ when it goes stale, `!…` the triggers that surface it. Expired records
 flag themselves instead of posing as current. Evidence is authored,
 never inferred — converters default to `ev=unverified`, and nothing
 silently upgrades it.
+
+**Use it when** rules change, need provenance, must expire, or should
+fail closed. **Skip it when** plain notes are enough, or you need a
+hosted multi-user memory service — this is a portable record format,
+not a service.
 
 ## Try it
 
