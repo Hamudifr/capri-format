@@ -889,8 +889,8 @@ def from_md(text,src="doc.md"):
             m=re.match(r'^(title|tags):\s*(.+)$',lines[j])
             if m and m.group(1)=="title": head=m.group(2).strip(" \"'")
             if m and m.group(1)=="tags":
-                fm_tags=[t for t in toks(m.group(2).replace("["," ").replace("]"," "))
-                         if _trigger_ok(t)][:3]
+                fm_tags=list(dict.fromkeys(t for t in toks(m.group(2).replace("["," ").replace("]"," "))
+                         if _trigger_ok(t) and not t.isdigit()))[:3]
     for i,ln in enumerate(lines):
         if i<=fm_end: continue
         if ln.startswith("#"):
@@ -902,7 +902,8 @@ def from_md(text,src="doc.md"):
         n+=1; low=(head+" "+s).lower()
         kind="g" if re.search(r'\b(never|must|gate|approval|stop)\b',low) else "r" if re.search(r'\brule\b',low) else "f"
         # never auto-label evidence from prose keywords: converted = unverified
-        trig=",".join((fm_tags or [t for h in heads for t in toks(h) if _trigger_ok(t)][:5]))
+        trig=",".join((fm_tags or list(dict.fromkeys(
+            t for h in heads for t in toks(h) if _trigger_ok(t) and not t.isdigit()))[:5]))
         rec=f"@{n} {kind}"
         if trig!=prev_trig: rec+=f" !{trig}" if trig else " !-"; prev_trig=trig
         recs.append(rec+f" ^{i}")

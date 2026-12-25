@@ -9,6 +9,10 @@ class T(unittest.TestCase):
  def test_heading_path(self):
   c=s.from_md("# Guide\n## Production\n- Run tests first before deploy\n")
   self.assertEqual(s.parse(c)[0]["triggers"],["guide","production"])
+ def test_heading_triggers_deduped_no_numeric(self):
+  c=s.from_md("# Examples 178\n## Examples 2026\n- Skill records stay valid here\n")
+  self.assertEqual(s.parse(c)[0]["triggers"],["examples"])
+  self.assertEqual(s.validate(c),[])
  def test_cjk_hindi(self):
   self.assertTrue(s.query(s.parse("@1 f 数据库端口是5433\n"),"数据库"))
   self.assertTrue(s.query(s.parse("@1 f डेटाबेस पोर्ट है\n"),"डेटाबेस"))
