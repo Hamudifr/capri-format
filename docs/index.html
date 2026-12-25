@@ -51,10 +51,9 @@ mark{background:transparent;color:var(--acc);font-weight:700}
 <main>
 <p class="mut">// move your pointer — the records notice you</p>
 <h1><span class="dot">.</span>capri<span class="cursor"></span></h1>
-<p class="lede">Knowledge, in slices an AI can use.</p>
-<p class="mut">Typed, evidence-labelled, expiring, trigger-indexed records.
-An agent asks a question and catches only the few records the task needs —
-the rest stays asleep. Try catching some:</p>
+<p class="lede">Agent memory as small typed records.</p>
+<p class="mut">Each with an evidence label, an expiry date, and the words that
+surface it. Ask below — catch only the records the task needs. The rest stays asleep.</p>
 
 <h2>🎣 Catch a slice</h2>
 <input id="q" type="text" placeholder='ask… e.g. "can I send email?"' aria-label="query">
@@ -63,7 +62,7 @@ the rest stays asleep. Try catching some:</p>
 <button class="chip" data-q="optimize stop ceiling">when to stop optimizing?</button>
 <button class="chip" data-q="memory recall history">remember history?</button>
 <button class="chip" data-q="license use permission">can I use this?</button>
-<button class="chip" data-q="everything">wake everything</button>
+<button class="chip" data-q="weather forecast rain">what's the weather?</button>
 </p>
 <div id="records"></div>
 <div id="tray"><b>slice caught:</b> <span id="caught">nothing yet — ask something</span>
@@ -77,10 +76,8 @@ knowledge never goes silently stale.</p>
 <p class="meta">year: <b id="year">2026</b></p>
 
 
-<h2>🧬 Anatomy explorer — hover the record</h2>
-<p class="mut">This one is a real inline SVG: hover or tap each part of the
-record and it explains itself. A related animated version ships as
-<b>assets/anatomy.svg</b> in the repository (not the same file).</p>
+<h2>🧬 Anatomy — hover the record</h2>
+<p class="mut">Hover or tap each part; it explains itself. Tap any record above, too.</p>
 <svg id="explorer" viewBox="0 0 860 240" role="img" aria-label="Interactive anatomy of a capri record">
  <rect width="860" height="240" rx="14" fill="rgba(14,26,17,.92)" stroke="#1f3324"/>
  <g font-size="19">
@@ -106,7 +103,6 @@ record and it explains itself. A related animated version ships as
  <text id="exp-body" x="56" y="204" font-size="14" fill="#8fb89c" font-family="ui-monospace,monospace">seven parts, each one earns its place</text>
 </svg>
 
-<h2>🧬 Anatomy — tap a record</h2>
 <pre id="anatomy-pre">@1 g ev=verified exp=2028-01-23 src=rules !email,send,approval Never send without approval</pre>
 <p id="anatomy">Tap any record above and its parts explain themselves here.</p>
 
@@ -115,21 +111,19 @@ record and it explains itself. A related animated version ships as
 <button class="act" id="plant">plant an error</button>
 <p id="verdict">validator: idle, watching…</p>
 
-<h2>📏 Measured, with denominators</h2>
+<h2>📏 What we know, and what we don't</h2>
 <p>
 <span class="stat"><b>1.00</b>recall@3, 50 synthetic labelled tasks (hybrid; legacy BM25 0.60)</span>
-<span class="stat"><b>72</b>avg top-3 body chars, separate 40-question format set</span>
 <span class="stat"><b>35/40</b>eval pass@1 — tied with metadata-carrying Markdown</span>
-<span class="stat"><b>262 vs 880</b>est. tokens/task, separate 59-query synthetic corpus</span>
 </p>
-<p class="mut">Honest limits: these are separate synthetic, author-labelled
-sets — do not add them together. The metadata mechanism is the win, not
-the extension alone; live usefulness is proven by changed outcomes in
-real use, or the format gets demoted. Older unreproducible numbers are
-demoted in BENCHMARK.capri, not headlined here.</p>
+<p class="mut">The win is the mechanism — evidence, expiry, triggers,
+abstention — not the file extension: Markdown with the same metadata
+tied us. Real-LLM, changed-outcome evidence is not in yet; that's the
+next gate. Synthetic, author-labelled sets — denominators in BENCHMARK.capri.</p>
 
 <h2>🚀 Use it</h2>
-<pre>python3 capri_sdk.py selftest
+<pre>pip install git+https://github.com/Hamudifr/capri-format@v0.1.2
+python3 capri_sdk.py selftest
 python3 capri_sdk.py query examples/rules.capri can I send email
 python3 capri_sdk.py validate examples/rules.capri</pre>
 <p class="mut">One dependency-free SDK file: parse · validate · query · convert.
@@ -178,7 +172,7 @@ function ask(q){
  const words=q.toLowerCase().split(/[^a-z]+/).filter(Boolean);
  const hits=RECORDS.filter(r=>year<=r.exp&&(words.includes("everything")||r.trig.some(t=>words.includes(t))||words.some(w=>r.body.toLowerCase().includes(w)))).map(r=>r.id);
  render(hits.length?hits:[]);
- if(!hits.length)caughtEl.textContent="no record surfaced — honest empty slice, nothing invented";
+ if(!hits.length)caughtEl.textContent="abstain: true — no record surfaced, nothing invented";
 }
 document.getElementById("q").addEventListener("input",e=>ask(e.target.value));
 document.querySelectorAll(".chip").forEach(c=>c.addEventListener("click",()=>{
