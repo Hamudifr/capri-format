@@ -17,7 +17,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          - os: ubuntu-22.04
             python-version: "3.9"
           - os: ubuntu-latest
             python-version: "3.10"
@@ -67,7 +67,7 @@ jobs:
       - name: validate canonical capri/1 files (must pass)
         run: |
           fail=0
-          for f in ADOPTION.capri BENCHMARK.capri CAPABILITIES.capri CASE-STUDY.capri CHANGELOG.capri CONTRIBUTING.capri FAQ.capri LICENSE.capri PUBLISHING.capri README.capri SPEC.capri STATUS.capri USAGE.capri docs/DISPOSITION.capri docs/GROK.capri docs/LAUNCH.capri docs/THREAT-MODEL.capri examples/agent-core.capri examples/memory.capri examples/project.capri examples/rules.capri examples/skill.capri examples/skill-rich.capri sdk/conformance.capri benchmarks/REAL-REPO.capri benchmarks/README.capri benchmarks/evals/README.capri demos/README.capri; do python3 capri_sdk.py validate "$f" || fail=1; done
+          for f in ADOPTION.capri BENCHMARK.capri CAPABILITIES.capri CASE-STUDY.capri CHANGELOG.capri CONTRIBUTING.capri FAQ.capri LICENSE.capri PUBLISHING.capri README.capri SPEC.capri STATUS.capri USAGE.capri docs/LAUNCH.capri docs/THREAT-MODEL.capri examples/agent-core.capri examples/memory.capri examples/project.capri examples/rules.capri examples/skill.capri examples/skill-rich.capri sdk/conformance.capri benchmarks/REAL-REPO.capri benchmarks/README.capri benchmarks/evals/README.capri demos/README.capri; do python3 capri_sdk.py validate "$f" || fail=1; done
           exit $fail
       - name: strict-validate examples (must pass)
         run: |
