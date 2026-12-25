@@ -209,5 +209,25 @@ class Converter(unittest.TestCase):
         self.assertEqual(recs[0]["src"], "docs/guide.md")
 
 
+class ConfidenceCaps(unittest.TestCase):
+    # Hardcoded caps, NOT derived from c.EV_CONF: a test that reads the
+    # table it checks cannot catch the table itself being weakened
+    # (mutation smoke 2026-12-25: failed 0.0->0.9 survived exactly that
+    # self-referential assert in test_claude_fixes).
+    CAPS = {"verified": 1.0, "reported": 0.8, "inferred": 0.6,
+            "unverified": 0.4, "waived": 0.2, "failed": 0.0}
+
+    def test_conf_capped_by_evidence_hardcoded(self):
+        for ev, cap in self.CAPS.items():
+            rec = c.parse(f"@1 f ev={ev} conf=0.99 !hello hello world\n")[0]
+            self.assertEqual(c.confidence(rec), min(0.99, cap), ev)
+            bare = c.parse(f"@1 f ev={ev} !hello hello world\n")[0]
+            self.assertEqual(c.confidence(bare), cap, ev)
+
+    def test_low_conf_not_raised_to_cap(self):
+        rec = c.parse("@1 f ev=verified conf=0.1 !hello hello world\n")[0]
+        self.assertEqual(c.confidence(rec), 0.1)
+
+
 if __name__ == "__main__":
     unittest.main()

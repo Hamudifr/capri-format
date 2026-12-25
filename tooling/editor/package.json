@@ -29,6 +29,28 @@
     "scopeName": "source.capri",
     "path": "./capri.tmLanguage.json"
    }
-  ]
+  ],
+  "configuration": {
+   "title": "Capri",
+   "properties": {
+    "capri.server.pythonPath": {
+     "type": "string",
+     "default": "python3",
+     "description": "Python interpreter used to run the Capri language server (use \"py\" on Windows if python3 is a Store stub)."
+    },
+    "capri.server.path": {
+     "type": "string",
+     "default": "",
+     "description": "Path to capri_lsp.py. Empty = the server bundled beside this extension (../lsp/capri_lsp.py)."
+    }
+   }
+  }
+ },
+ "main": "./extension.js",
+ "activationEvents": [
+  "onLanguage:capri"
+ ],
+ "dependencies": {
+  "vscode-languageclient": "^8.1.0"
  }
 }

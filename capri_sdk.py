@@ -223,6 +223,14 @@ def _parse(text):
             errs.append(f"unsupported format version: {ln.split()[0]} "
                         f"(this SDK reads capri/1; migrate legacy profiles first)")
             continue
+        dm=re.match(r'^#(include|defaults)(?=\s|$)',ln)
+        if dm:  # SDK-port directives: core cannot resolve/apply them, and
+            # silently treating them as comments would drop records/defaults
+            # while validate() claimed the file was complete.
+            errs.append(f"unsupported directive #{dm.group(1)} "
+                        f"(core SDK does not resolve it; use sdk/python "
+                        f"Capri.open for #include): {ln.strip()[:60]}")
+            continue
         if not ln.strip() or ln.startswith("#"):
             continue  # blank lines and comments are the only non-record lines
         m=REC.match(ln)
@@ -339,7 +347,7 @@ def _semantic_errors(recs,today,strict=False,allow_expired=False):
             if not trig: errs.append(f"missing triggers {rid}")
             if r.get("ev") in ("verified","reported") and not r.get("src"):
                 errs.append(f"missing provenance src {rid}")
-            key=" ".join(toks(r["body"]))
+            key=" ".join(_raw_toks(r["body"]))
             if key and key in bodies: errs.append(f"duplicate body {rid} ={bodies[key]}")
             bodies.setdefault(key,rid)
             if "rev" in r and _valid_date(r["rev"]) and r["rev"]<today:
@@ -435,14 +443,26 @@ def _words(t):
             if run: out+=list(run)+[run[i:i+2] for i in range(len(run)-1)]
         else: out.append(w)
     return out
-def toks(t):
+def _stem(w):
+    # Conservative EN/DE inflection folding for retrieval only: the concept
+    # lexicon hand-listed inflections (backups/refunds/...) because query and
+    # body forms never met. Min stem 4, no bare -t/-er (eats report/Bericht).
+    if len(w)<6 or not w.isalpha() or _CJK.search(w): return w
+    for suf in ("ies","ing","edly","ed","es","en","s"):
+        if w.endswith(suf) and len(w)-len(suf)>=4:
+            if suf=="s" and w.endswith("ss"): return w
+            return w[:-len(suf)]+("y" if suf=="ies" else "")
+    return w
+def _raw_toks(t):
     _check_text(t,"text")
     return [w for w in _words(t) if w not in STOP and (len(w)>=2 or w.isdigit() or _CJK.match(w))]
+def toks(t):
+    return [_stem(w) for w in _raw_toks(t)]
 def _qterms(t):
     _check_text(t,"query")
-    return [w for w in _words(t) if w not in STOP]
+    return [_stem(w) for w in _words(t) if w not in STOP]
 def _trig_terms(r,key="triggers"):
-    return {p for t in r.get(key,[]) for p in _norm(t).split("-")
+    return {_stem(p) for t in r.get(key,[]) for p in _norm(t).split("-")
             if p and p not in STOP and re.fullmatch(r'[^\W_]+',p,re.UNICODE)}
 def _materialize(recs,what="records"):
     if isinstance(recs,(str,bytes,dict)): raise TypeError(f"{what} must be an iterable of record dicts")
@@ -656,7 +676,7 @@ CONCEPT_CLUSTERS=[
 ]
 _CONCEPTS={}
 for _c in CONCEPT_CLUSTERS:
-    _ws=_c.split()
+    _ws=[_stem(_w) for _w in _c.split()]
     for _w in _ws: _CONCEPTS.setdefault(_w,set()).update(x for x in _ws if x!=_w)
 TIERS={"L1":{"top":2,"budget":240,"min_confidence":0.8},
        "L2":{"top":3,"budget":600,"min_confidence":0.4},
@@ -675,7 +695,13 @@ def _slice_filter(pairs,score_of,ev_of,kind_of,evidence_tier,min_score_frac):
     the gates-first extra-fact guarantee outranks context trimming.
     Order preserved."""
     if evidence_tier and any(ev_of(p) in ("verified","reported") for p in pairs):
-        pairs=[p for p in pairs if ev_of(p) in ("verified","reported",None)]
+        # Rescue: a weaker-evidence hit scoring >=2x the best strong hit is
+        # the answer, not noise (lane-d slice cases 0/4 before: an inferred
+        # exact match was dropped for any verified weak match).
+        strong=max(score_of(p) for p in pairs
+                   if ev_of(p) in ("verified","reported"))
+        pairs=[p for p in pairs if ev_of(p) in ("verified","reported",None)
+               or score_of(p)>=2*strong]
     if pairs and min_score_frac:
         top=max(score_of(p) for p in pairs)
         gate_scores=[score_of(p) for p in pairs if kind_of(p)=="g"]
@@ -713,7 +739,9 @@ def _rank(recs,q,top=None,budget=None,trigger_boost=1.0,confidence_weight=True,
         budget=TIERS[tier]["budget"] if budget is None else budget
         min_confidence=max(min_confidence,TIERS[tier]["min_confidence"])
     top=3 if top is None else _int_param(top,"top")
-    budget=None if budget is None else max(0,_int_param(budget,"budget"))
+    if top<0: raise ValueError("bad top (negative)")
+    budget=None if budget is None else _int_param(budget,"budget")
+    if budget is not None and budget<0: raise ValueError("bad budget (negative)")
     if not (isinstance(trigger_boost,(int,float))
             and not isinstance(trigger_boost,bool)
             and math.isfinite(trigger_boost) and trigger_boost>=0):
@@ -725,7 +753,7 @@ def _rank(recs,q,top=None,budget=None,trigger_boost=1.0,confidence_weight=True,
             and math.isfinite(min_score_frac) and 0<=min_score_frac<1):
         raise ValueError("bad min_score_frac")
     today=_today_str(today)
-    negq={w for w in re.findall(r'(?:^|\s)-([^\W_]+)',_norm(q),re.UNICODE)
+    negq={_stem(w) for w in re.findall(r'(?:^|\s)-([^\W_]+)',_norm(q),re.UNICODE)
           if w not in STOP}
     qt=list(dict.fromkeys(t for t in _qterms(q) if t not in negq)); qtset=set(qt)
     syn={}
@@ -743,6 +771,8 @@ def _rank(recs,q,top=None,budget=None,trigger_boost=1.0,confidence_weight=True,
         # synonyms of a negated term are negated too; a positive term wins
         negq|={t for w in list(negq) for t in syn.get(w,[])}-qtset
     if concepts:  # built-in paraphrase expansion, same half weight as synonyms
+        # (lane-d: 0.5/sqrt(mates) mass normalization was tried and REJECTED,
+        # held-out R@8 fell 7->5 general / 9->8 ops; flat 0.5 kept.)
         for t in qt:
             for v in _CONCEPTS.get(t,()):
                 if v not in syn.get(t,[]): syn.setdefault(t,[]).append(v)
@@ -888,13 +918,59 @@ def explain(recs,q,top=None,**kw):
 def coverage(hits,q):
     """Sufficiency: fraction of query terms covered by the returned slice."""
     _check_text(q,"query")
-    negq={w for w in re.findall(r'(?:^|\s)-([^\W_]+)',_norm(q),re.UNICODE)}
+    negq={_stem(w) for w in re.findall(r'(?:^|\s)-([^\W_]+)',_norm(q),re.UNICODE)}
     qt=set(_qterms(q))-negq
     if not qt: return 1.0
     got=set()
     for r in _materialize(hits,"hits"):
         got.update(toks(r["body"])); got.update(_trig_terms(r))
     return len(qt&got)/len(qt)
+def est_tokens(chars):
+    """Token ESTIMATE for a char count (or a string): ceil(chars/4).
+
+    This is the one canonical estimate for delivered-size accounting.
+    It is not a tokenizer: real token counts vary by model and text
+    (code/JSON/CJK run denser, plain English sparser), so never report
+    it as measured tokens. Empty input estimates 0, not 1."""
+    if isinstance(chars,str): chars=len(chars)
+    if isinstance(chars,bool) or not isinstance(chars,int) or chars<0:
+        raise ValueError("chars must be a non-negative int or a string")
+    return (chars+3)//4 if chars else 0
+def delivered(recs,whole_text=None):
+    """Delivered-size accounting for a slice an agent actually receives.
+
+    Body-only chars understate delivery (metadata lines and JSON
+    envelopes are what the model reads; benchmarks showed the ranking
+    flips once record lines are charged), so all three surfaces are
+    counted: body_chars, line_chars (rendered record lines, newline
+    included, verbatim block excluded -- it is not part of a slice),
+    and jsonl_chars. est_tokens* are ceil(chars/4) estimates (see
+    est_tokens), never measured tokens. Accepts record dicts (query()
+    output) or an already-delivered string (CLI/MCP payload text);
+    whole_text (string or char count) adds whole_chars and
+    line_ratio = line_chars/whole_chars for slice-vs-whole claims."""
+    whole=None
+    if whole_text is not None:
+        whole=len(whole_text) if isinstance(whole_text,str) else whole_text
+        if isinstance(whole,bool) or not isinstance(whole,int) or whole<0:
+            raise ValueError("whole_text must be a string or non-negative int")
+    if isinstance(recs,str):
+        _check_text(recs,"delivered text")
+        out={"records":None,"body_chars":None,"line_chars":len(recs),
+             "jsonl_chars":None,"est_tokens":est_tokens(len(recs)),
+             "est_tokens_body":None,"est_tokens_jsonl":None}
+    else:
+        rows=_materialize(recs,"delivered records")
+        body=sum(len(r["body"]) for r in rows)
+        line=len(_render(rows)); jsonl=len(to_jsonl(rows))
+        out={"records":len(rows),"body_chars":body,"line_chars":line,
+             "jsonl_chars":jsonl,"est_tokens":est_tokens(line),
+             "est_tokens_body":est_tokens(body),
+             "est_tokens_jsonl":est_tokens(jsonl)}
+    out["whole_chars"]=whole
+    out["line_ratio"]=round(out["line_chars"]/whole,4) if whole else None
+    out["estimate"]="ceil(chars/4), not a tokenizer"
+    return out
 class _PairCap(ValueError): pass
 def _check_threshold(threshold):
     if isinstance(threshold,bool) or not isinstance(threshold,(int,float)) \
@@ -907,7 +983,7 @@ def _reps(recs):
     normalised-body twin, never with unrelated tokenless records."""
     reps=[]; sets=[]; seen={}
     for i,r in enumerate(recs):
-        st=frozenset(toks(r["body"]))
+        st=frozenset(_raw_toks(r["body"]))
         key=("t",st) if st else ("e"," ".join(_norm(r["body"]).split()))
         if key in seen: reps[seen[key]].append(i)
         else: seen[key]=len(reps); reps.append([i]); sets.append(st)
@@ -1156,7 +1232,7 @@ def from_md(text,src="doc.md"):
             m=re.match(r'^(title|tags):\s*(.+)$',lines[j])
             if m and m.group(1)=="title": head=m.group(2).strip(" \"'")
             if m and m.group(1)=="tags":
-                fm_tags=list(dict.fromkeys(t for t in toks(m.group(2).replace("["," ").replace("]"," "))
+                fm_tags=list(dict.fromkeys(t for t in _raw_toks(m.group(2).replace("["," ").replace("]"," "))
                          if _trigger_ok(t) and not t.isdigit()))[:3]
     for i,ln in enumerate(lines):
         if i<=fm_end: continue
@@ -1177,7 +1253,7 @@ def from_md(text,src="doc.md"):
         kind="g" if re.search(r'\b(never|must|gate|approval|stop)\b',low) else "r" if re.search(r'\brule\b',low) else "f"
         # never auto-label evidence from prose keywords: converted = unverified
         trig=",".join((fm_tags or list(dict.fromkeys(
-            t for h in heads for t in toks(h) if _trigger_ok(t) and not t.isdigit()))[:5]))
+            t for h in heads for t in _raw_toks(h) if _trigger_ok(t) and not t.isdigit()))[:5]))
         rec=f"@{n} {kind}"
         if trig!=prev_trig: rec+=f" !{trig}" if trig else " !-"; prev_trig=trig
         recs.append(rec+f" ^{i}")
@@ -1642,16 +1718,24 @@ def main():
             if "--include-expired" in args: kw["include_expired"]=True
             skip={args.index("--budget")+1} if "--budget" in args else set()
             words=[a for i,a in enumerate(args) if i>=2 and i not in skip and not a.startswith("--")]
-            recs=parse(_read(args[1])); q=" ".join(words)
+            text=_read(args[1]); recs=parse(text); q=" ".join(words)
+            ranked=_rank(recs,q,**kw)
             if cmd=="query":
-                for r in query(recs,q,**kw): print(f"@{r['id']} {r['kind']} {r['body']}")
+                for x in ranked: print(f"@{x['rec']['id']} {x['rec']['kind']} {x['rec']['body']}")
             else:
-                for x in explain(recs,q,**kw):
-                    print(f"@{x['id']} score={x['score']} bm25={x['bm25']} trigger={x['trigger']} "
-                          f"conf={x['confidence']} coverage={x['coverage']} {x['body']}")
+                for x in ranked:
+                    print(f"@{x['rec']['id']} score={round(x['score'],4)} bm25={round(x['bm25'],4)} "
+                          f"trigger={round(x['trigger'],4)} confidence={x['confidence']} "
+                          f"coverage={round(x['coverage'],3)} {x['rec']['body']}")
+            if "--accounting" in args:
+                d=delivered([x["rec"] for x in ranked],whole_text=text)
+                print(f"delivered: records={d['records']} body_chars={d['body_chars']} "
+                      f"line_chars={d['line_chars']} jsonl_chars={d['jsonl_chars']} "
+                      f"est_tokens={d['est_tokens']} whole_chars={d['whole_chars']} "
+                      f"line_ratio={d['line_ratio']} ({d['estimate']})",file=sys.stderr)
         else:
             print("usage: capri_sdk.py selftest|validate [--strict] FILE|convert FILE|"
-                  "query|explain FILE WORDS [--budget N] [--include-failed] [--include-expired]",
+                  "query|explain FILE WORDS [--budget N] [--include-failed] [--include-expired] [--accounting]",
                   file=sys.stderr); sys.exit(2)
     except (IndexError,ValueError,OSError) as e:
         print(f"error: {e}",file=sys.stderr); sys.exit(2)

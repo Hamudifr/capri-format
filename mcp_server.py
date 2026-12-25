@@ -653,6 +653,18 @@ def _copies(analysis, indices):
     return out
 
 
+def _accounting(payload, body_chars):
+    """Delivered-size accounting for an MCP payload: JSON chars as sent
+    (compact separators, as _dumps emits), body chars for comparison,
+    and a ceil(chars/4) token estimate -- an estimate, not a tokenizer.
+    The accounting object itself is excluded (self-reference)."""
+    chars = len(_dumps(payload))
+    return {"payload_chars": chars, "body_chars": body_chars,
+            "est_tokens": sdk.est_tokens(chars),
+            "estimate": "ceil(chars/4), not a tokenizer",
+            "excludes": "this accounting object and JSON-RPC envelope"}
+
+
 def _query_result(text, q):
     analysis = _analyze(text)
     recs, flags = analysis["recs"], analysis["flags"]
@@ -746,12 +758,15 @@ def _query_result(text, q):
                     f"matching record @{recs[i]['id']} not served "
                     f"clean: {', '.join(flags[i])}")
     fmt = lambda idxs: [_fmt(recs[i], recs, flags[i]) for i in idxs]
-    return {"abstain": abstain, "no_verified_rules": no_verified,
-            "status": status,
-            "hits": fmt(shown["verified"]),
+    hits = {"hits": fmt(shown["verified"]),
             "reported_hits": fmt(shown["reported"]),
-            "unverified_hits": fmt(shown["unverified"]),
+            "unverified_hits": fmt(shown["unverified"])}
+    shown_recs = [recs[i] for b in shown.values() for i in b]
+    return {"abstain": abstain, "no_verified_rules": no_verified,
+            "status": status, **hits,
             "total": total, "totals": totals, "truncated": truncated,
+            "delivered": _accounting(
+                hits, sum(len(r["body"]) for r in shown_recs)),
             **_surface(analysis, extra_warnings)}
 
 
@@ -783,6 +798,7 @@ def _get_result(text, rid):
     return {"found": True, "abstain": status != "OK", "status": status,
             "record": rec, "total": len(found),
             "truncated": len(found) > 1,
+            "delivered": _accounting(rec, len(r["body"])),
             **_surface(analysis, rec["warnings"])}
 
 

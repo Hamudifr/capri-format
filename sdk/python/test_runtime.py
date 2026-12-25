@@ -19,8 +19,12 @@ class TestRuntime(unittest.TestCase):
         self.c = Capri.from_text(SAMPLE)
 
     def test_header_defaults(self):
+        # scope/tier/conf defaults apply; ev= is per-record only (spec +
+        # core parity): header ev=reported is an error, never stamped.
         r = self.c.by_id["2"]
-        self.assertEqual((r.ev, r.scope, r.tier, r.trust), ("reported", "repo/capri", "warm", 0.7))
+        self.assertEqual((r.ev, r.scope, r.tier, r.trust), ("unverified", "repo/capri", "warm", 0.7))
+        self.assertTrue(any("header cannot set ev" in i["message"]
+                            for i in self.c.validate()["errors"]))
 
     def test_parse_verbatim_and_include(self):
         c = Capri.open(EX)
@@ -152,7 +156,7 @@ class Pass4Regressions(unittest.TestCase):
 class Pass5Regressions(unittest.TestCase):
     def test_header_tab_inherit_neg_include(self):
         c=Capri.from_text("#capri/1\tev=reported\n@1 f !email,-spam Email body\n@2 f Second body\n@3 f !- Third body\n")
-        self.assertEqual(c.by_id["1"].ev,"reported")
+        self.assertEqual(c.by_id["1"].ev,"unverified")  # header ev= rejected
         self.assertEqual((c.by_id["2"].triggers,c.by_id["2"].neg),(["email"],["spam"]))
         self.assertEqual(c.by_id["3"].triggers,[])
         self.assertEqual([r["id"] for r in c.retrieve("email spam")],[])

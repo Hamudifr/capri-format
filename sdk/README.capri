@@ -24,7 +24,8 @@ waived failed`. Header defaults apply to following records until replaced.
 ## Shared semantics (all 4 implementations)
 
 - **parse** — records, `===verbatim===` blocks, header defaults, `#include`
-  listing (only Python resolves includes; TS/Go/Rust list them for the caller).
+  listing (only the Python runtime's `Capri.open` resolves includes;
+  core rejects the directive, TS/Go/Rust list them for the caller).
   Core semantics where feasible: header is first/once with known fields only
   (tab after `#capri/1` ok, `eol=`/`sha=` checked against the verbatim block),
   triggers inherit under a `#capri/1` header until changed (`!-` clears),
@@ -69,6 +70,36 @@ waived failed`. Header defaults apply to following records until replaced.
   unknown fields are ignored (nested values included). Invalid JSON,
   trailing data, lone surrogates, and non-finite numbers in known fields
   are errors; empty id/kind/body are preserved for validate to flag.
+
+## Known divergences (measured 2026-12-25; TS/Go/Rust frozen)
+
+Python (`capri_sdk.py` core + `python/capri_runtime.py`) is the supported
+SDK; the ports are reference implementations and are **not** expanded to
+match. Do not assume these behave the same across languages:
+
+- **Header/`#defaults` `ev=`/`trust=`** — spec says per-record only. Core
+  and the Python runtime reject them (error, not applied); TS/Go/Rust
+  still accept them as defaults for every following record. Never put
+  `ev=verified`/`trust=system` in a header and expect port parity.
+- **`#include`** — only the Python runtime's `Capri.open` resolves it
+  (inside the entry tree). Core `validate()` reports
+  `unsupported directive #include`; runtime `from_text` reports
+  `include-unresolved`; TS/Go/Rust list includes for the caller. No
+  surface silently treats an include as a comment any more.
+- **Invalid query options** — Python raises (negative/non-integer
+  `top`/`k`/`budget`, bad scope/tier/`today`); TS/Go/Rust return empty.
+  `scope=""` or a trailing slash: core raises, runtime and ports
+  normalise (unscoped / trimmed). `today=` as a `YYYY-MM-DD` string:
+  core accepts, runtime wants a `date`.
+- **Budget units differ** — core `budget=` counts **body chars**;
+  runtime/ports pack by **cost** (default `24 + body code points`, or
+  explicit `cost=`). The same budget number can return different
+  slices. For delivered-size claims use core `delivered()` /
+  `est_tokens()` (body vs record-line vs JSONL chars, `ceil(chars/4)`
+  estimate, not a tokenizer); the frozen ports have no equivalent.
+- **`cost=0`** — valid in core, flagged by runtime/port validate.
+  **Query `scope=global`** — core serves only global/unscoped records;
+  runtime/ports serve every record.
 
 ## Python runtime (`python/capri_runtime.py`, stdlib only)
 

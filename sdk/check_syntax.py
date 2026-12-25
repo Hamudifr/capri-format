@@ -126,7 +126,11 @@ def main() -> int:
     _recs, _verb, _iss, _inc = _pt(edge)
     _by = {r.id: r for r in _recs}
     _edge_checks = [
-        _by["1"].ev == "reported" and _by["2"].triggers == ["email"]
+        # header ev= is per-record only in Python (spec+core); TS below
+        # still stamps it -- frozen-port divergence, see sdk/README.capri
+        _by["1"].ev == "unverified"
+        and any(i["code"] == "header" for i in _iss)
+        and _by["2"].triggers == ["email"]
         and _by["2"].neg == ["spam"],
         _by["3"].triggers == ["café"] and _by["4"].body == "^0 literal",
         (_by["5"].cost, _by["6"].cost) == (-5, 0),

@@ -290,6 +290,8 @@ class Server:
                 self._error(mid, INVALID_REQUEST, "jsonrpc must be 2.0")
             return
         p = m.get("params", {})
+        if p is None:  # LSP void params (e.g. shutdown) arrive as null
+            p = {}
         if not isinstance(p, dict):
             if is_request:
                 self._error(mid, INVALID_PARAMS, "params must be an object")

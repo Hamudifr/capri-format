@@ -92,3 +92,16 @@ class BoundedOpenDocs(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class NullParamsLifecycle(unittest.TestCase):
+    def test_shutdown_with_null_params_then_exit_zero(self):
+        srv, sent = server()
+        with mock.patch.object(L, "send", sent.append):
+            srv.handle({"jsonrpc": "2.0", "id": 2, "method": "shutdown",
+                        "params": None})
+            self.assertTrue(srv.shutdown)
+            self.assertEqual(sent[-1].get("result"), None)
+            self.assertNotIn("error", sent[-1])
+            srv.handle({"jsonrpc": "2.0", "method": "exit", "params": None})
+            self.assertEqual(srv.exit_code, 0)

@@ -44,3 +44,26 @@ class ParaphraseSlice(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class LaneDStrict(unittest.TestCase):
+    def test_stemming_meets_inflections(self):
+        self.assertEqual(c.toks("backups"), c.toks("backup"))
+        self.assertEqual(c.toks("refunding"), c.toks("refunded"))
+        self.assertEqual(c.toks("report"), ["report"])  # no bare -t eating
+
+    def test_weak_evidence_dominant_hit_rescued(self):
+        recs = [
+            {"id": "t", "kind": "f", "ev": "inferred", "exp": "2027-06-01",
+             "triggers": [], "body": "Blue widget calibration drifted after firmware update"},
+            {"id": "n", "kind": "f", "ev": "verified", "exp": "2027-06-01",
+             "triggers": [], "body": "General note mentioning blue briefly"}]
+        ids = [r["id"] for r in c.query(c.index(recs),
+                                        "blue widget calibration drift firmware",
+                                        top=8)]
+        self.assertIn("t", ids)
+
+    def test_weak_evidence_weak_hit_still_dropped(self):
+        hits = [r["id"] for r in c.query(RECS, "deploy production approval",
+                                         top=8)]
+        self.assertNotIn("2", hits)

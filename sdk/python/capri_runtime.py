@@ -426,6 +426,14 @@ def _parse_header_tokens(toks, allowed, issues, line):
             else:
                 issues.append(_issue("error", "header", f"bad sha {v}", line=line))
             continue
+        if k in ("ev", "trust"):
+            # Spec + core parity: evidence/trust are per-record only. A
+            # header/#defaults line must not stamp ev=verified or
+            # trust=system onto every record it carries.
+            issues.append(_issue("error", "header",
+                                 f"header cannot set {k} (per-record only)",
+                                 line=line))
+            continue
         if k not in allowed:
             issues.append(_issue("error", "header", f"bad header field {k}", line=line))
             continue
@@ -443,6 +451,11 @@ def parse_text(text: str, source: str = "<text>", defaults: dict | None = None):
     if len(text) > MAX_TEXT:
         return [], [], [_issue("error", "limit", f"input too large > {MAX_TEXT} chars")], []
     defaults = dict(defaults or {})
+    for _k in ("ev", "trust_tier"):
+        if _k in defaults:  # per-record only, as in header/#defaults
+            issues.append(_issue("error", "header",
+                                 f"defaults cannot set {_k} (per-record only)"))
+            del defaults[_k]
     # caller-supplied defaults are typed values keyed by canonical field
     cost_explicit: list[bool] = []
     compact = False
@@ -889,7 +902,11 @@ class Capri:
 
     @classmethod
     def from_text(cls, text: str, telemetry=False) -> "Capri":
-        recs, verb, iss, _ = parse_text(text)
+        recs, verb, iss, includes = parse_text(text)
+        for inc in includes:  # no file tree here: never report a partial
+            iss.append(_issue("error", "include-unresolved",  # file as ok
+                              f"unresolved #include {inc} "
+                              f"(use Capri.open to resolve includes)"))
         return cls(recs, verb, iss, telemetry=telemetry)
 
     @classmethod
@@ -1015,10 +1032,14 @@ class Capri:
         out = [{"id": r.id, "kind": r.kind, "body": r.body, "ev": r.ev, "trust": r.trust,
                 "scope": r.scope, "tier": r.tier, "cost": r.cost,
                 "score": round(s, 4)} for s, _, r in picked]
+        body_chars = sum(len(o["body"]) for o in out)
+        line_chars = sum(len(r.render()) + 1 for _, _, r in picked)
         self._emit("retrieve",
                    query_hash=hashlib.sha256(
                        query.encode("utf-8", "surrogatepass")).hexdigest()[:16],
-                   ids=[o["id"] for o in out], budget=budget, used=used, scope=scope)
+                   ids=[o["id"] for o in out], budget=budget, used=used,
+                   scope=scope, body_chars=body_chars, line_chars=line_chars,
+                   est_tokens=(line_chars + 3) // 4 if line_chars else 0)
         return out
 
     def assess(self, rid: str, today: date | None = None) -> dict:
@@ -1131,7 +1152,8 @@ class Capri:
             raise ValueError("fmt must be jsonl|capri|md")
         if path:
             Path(path).write_text(out, encoding="utf-8")
-        self._emit("export", fmt=fmt, records=len(self.records), chars=len(out))
+        self._emit("export", fmt=fmt, records=len(self.records), chars=len(out),
+                   est_tokens=(len(out) + 3) // 4 if out else 0)
         return out
 
     def _get(self, rid: str) -> Record:

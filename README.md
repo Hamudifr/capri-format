@@ -50,6 +50,25 @@ python3 capri_sdk.py convert notes.md > notes.capri  # your notes, as records
 ```
 
 <details>
+<summary><b>Windows (PowerShell)</b> — use the <code>py</code> launcher</summary>
+
+On Windows, `python3` is often just a Microsoft Store stub. Use `py -3`:
+
+```powershell
+py -3 capri_sdk.py selftest
+py -3 capri_sdk.py query examples\rules.capri can I send email
+py -3 -m pip install git+https://github.com/Hamudifr/capri-format@v0.1.2
+```
+
+The checksum-gated install below has a PowerShell twin, `install.ps1`
+(same pinned ref, mandatory checksum, HTTPS-only download, rollback);
+`install.sh` itself is POSIX `sh` for WSL/Git Bash. For MCP on Windows,
+the client command is `py` with args
+`["-3", "C:\\path\\to\\capri-format\\mcp_server.py"]`.
+
+</details>
+
+<details>
 <summary><b>▶ Terminal demo</b> (gate-first slice, expiry catch, MCP abstention)</summary>
 
 <img src="assets/demo.gif" alt="Terminal demo: gate-first query slice, validate catching an expired record, MCP query abstaining on no match" width="100%">
@@ -102,6 +121,17 @@ or `.cursor/mcp.json` in your project.
 
 </details>
 
+## Editor: VS Code + LSP
+
+`tooling/editor/` is a VS Code extension (syntax highlighting plus a
+language client); on opening a `.capri` file it starts the stdlib-only
+LSP server in `tooling/lsp/capri_lsp.py` over stdio — diagnostics,
+hover, document symbols, and completion, no dependencies. Run it from
+a clone: `code --extensionDevelopmentPath=$PWD/tooling/editor`
+(after `npm install` in `tooling/editor/`), or point any LSP client at
+`python3 tooling/lsp/capri_lsp.py`. Settings: `capri.server.pythonPath`
+and `capri.server.path` if your Python or server lives elsewhere.
+
 ## Install
 
 ```bash
@@ -117,6 +147,11 @@ with a shared conformance fixture.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Hamudifr/capri-format/v0.1.2/install.sh | CAPRI_SHA256=<sha256 of capri_sdk.py from the release page> sh
+```
+
+```powershell
+$env:CAPRI_SHA256 = '<sha256 of capri_sdk.py from the release page>'
+irm https://raw.githubusercontent.com/Hamudifr/capri-format/v0.1.2/install.ps1 | iex
 ```
 
 Pinned to the `v0.1.2` tag, never mutable `main`. The checksum is

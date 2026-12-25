@@ -1,4 +1,4 @@
-#capri/1 src=README.md eol=1 sha=392a69cb3186
+#capri/1 src=README.md eol=1 sha=1aa404df2b9b
 @1 f !- ^0
 @2 f ^2
 @3 f ^4
@@ -23,66 +23,83 @@
 @22 f ^37
 @23 f !idea,three,lines,try ^41
 @24 f ^51
-@25 g ^52
-@26 g ^54
-@27 f ^56
-@28 f !idea,three,lines,anatomy ^60
-@29 f ^62
-@30 g ^64
-@31 g ^65
-@32 f ^66
-@33 f ^67
-@34 f ^69
-@35 g ^70
-@36 f ^71
-@37 f ^72
-@38 f ^73
-@39 f !idea,three,lines,agents,mcp ^77
-@40 f ^78
-@41 g ^79
-@42 f ^80
-@43 f ^86
-@44 f ^87
-@45 f ^88
-@46 f ^89
-@47 f ^91
-@48 f ^92
-@49 f ^99
-@50 f ^100
-@51 f ^102
-@52 f !idea,three,lines,install ^110
-@53 f ^111
-@54 f ^112
-@55 f ^114
-@56 f ^115
-@57 g ^121
-@58 f ^122
-@59 f ^123
-@60 f ^125
-@61 f !idea,three,lines,we,know ^129
-@62 f ^130
-@63 f ^131
-@64 f ^132
-@65 f ^133
-@66 f ^134
-@67 g ^135
-@68 g ^136
-@69 f ^137
-@70 f ^138
-@71 f ^140
-@72 f ^141
-@73 f ^142
-@74 f ^143
-@75 f ^144
-@76 f !idea,three,lines,explore ^148
-@77 f ^149
-@78 f ^150
-@79 f ^151
-@80 f ^153
-@81 f ^154
-@82 f ^155
-@83 f ^156
-@84 f ^158
+@25 f ^52
+@26 f ^54
+@27 f ^62
+@28 f ^63
+@29 f ^64
+@30 f ^65
+@31 f ^66
+@32 f ^68
+@33 f ^70
+@34 g ^71
+@35 g ^73
+@36 f ^75
+@37 f !idea,three,lines,anatomy ^79
+@38 f ^81
+@39 g ^83
+@40 g ^84
+@41 f ^85
+@42 f ^86
+@43 f ^88
+@44 g ^89
+@45 f ^90
+@46 f ^91
+@47 f ^92
+@48 f !idea,three,lines,agents,mcp ^96
+@49 f ^97
+@50 g ^98
+@51 f ^99
+@52 f ^105
+@53 f ^106
+@54 f ^107
+@55 f ^108
+@56 f ^110
+@57 f ^111
+@58 f ^118
+@59 f ^119
+@60 f ^121
+@61 f !idea,three,lines,editor,vs ^125
+@62 f ^126
+@63 f ^127
+@64 f ^128
+@65 f ^129
+@66 f ^130
+@67 f ^131
+@68 f ^132
+@69 f !idea,three,lines,install ^140
+@70 f ^141
+@71 f ^142
+@72 f ^144
+@73 f ^145
+@74 g ^156
+@75 f ^157
+@76 f ^158
+@77 f ^160
+@78 f !idea,three,lines,we,know ^164
+@79 f ^165
+@80 f ^166
+@81 f ^167
+@82 f ^168
+@83 f ^169
+@84 g ^170
+@85 g ^171
+@86 f ^172
+@87 f ^173
+@88 f ^175
+@89 f ^176
+@90 f ^177
+@91 f ^178
+@92 f ^179
+@93 f !idea,three,lines,explore ^183
+@94 f ^184
+@95 f ^185
+@96 f ^186
+@97 f ^188
+@98 f ^189
+@99 f ^190
+@100 f ^191
+@101 f ^193
 ===verbatim===
 <div align="center">
 
@@ -134,6 +151,25 @@ python3 capri_sdk.py validate examples/skill.capri   # valid, or errors named li
 python3 capri_sdk.py selftest                        # selftest PASS
 python3 capri_sdk.py convert notes.md > notes.capri  # your notes, as records
 ```
+
+<details>
+<summary><b>Windows (PowerShell)</b> — use the <code>py</code> launcher</summary>
+
+On Windows, `python3` is often just a Microsoft Store stub. Use `py -3`:
+
+```powershell
+py -3 capri_sdk.py selftest
+py -3 capri_sdk.py query examples\rules.capri can I send email
+py -3 -m pip install git+https://github.com/Hamudifr/capri-format@v0.1.2
+```
+
+The checksum-gated install below has a PowerShell twin, `install.ps1`
+(same pinned ref, mandatory checksum, HTTPS-only download, rollback);
+`install.sh` itself is POSIX `sh` for WSL/Git Bash. For MCP on Windows,
+the client command is `py` with args
+`["-3", "C:\\path\\to\\capri-format\\mcp_server.py"]`.
+
+</details>
 
 <details>
 <summary><b>▶ Terminal demo</b> (gate-first slice, expiry catch, MCP abstention)</summary>
@@ -188,6 +224,17 @@ or `.cursor/mcp.json` in your project.
 
 </details>
 
+## Editor: VS Code + LSP
+
+`tooling/editor/` is a VS Code extension (syntax highlighting plus a
+language client); on opening a `.capri` file it starts the stdlib-only
+LSP server in `tooling/lsp/capri_lsp.py` over stdio — diagnostics,
+hover, document symbols, and completion, no dependencies. Run it from
+a clone: `code --extensionDevelopmentPath=$PWD/tooling/editor`
+(after `npm install` in `tooling/editor/`), or point any LSP client at
+`python3 tooling/lsp/capri_lsp.py`. Settings: `capri.server.pythonPath`
+and `capri.server.path` if your Python or server lives elsewhere.
+
 ## Install
 
 ```bash
@@ -203,6 +250,11 @@ with a shared conformance fixture.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Hamudifr/capri-format/v0.1.2/install.sh | CAPRI_SHA256=<sha256 of capri_sdk.py from the release page> sh
+```
+
+```powershell
+$env:CAPRI_SHA256 = '<sha256 of capri_sdk.py from the release page>'
+irm https://raw.githubusercontent.com/Hamudifr/capri-format/v0.1.2/install.ps1 | iex
 ```
 
 Pinned to the `v0.1.2` tag, never mutable `main`. The checksum is
