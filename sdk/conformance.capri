@@ -1,4 +1,4 @@
-#capri/1 ev=reported scope=repo conf=0.7 tier=warm
+#capri/1 scope=repo conf=0.7 tier=warm
 @old f ev=verified src=a:1 conf=0.8 tier=cold !email Old email guidance here
 @1 g ev=verified src=s:1 conf=0.9 tier=hot !email,approval Never send email without approval
 @2 f ev=verified src=b:1 supersedes=old conf=0.85 tier=L1 !email New email guidance here
