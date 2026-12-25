@@ -115,7 +115,7 @@ class TestRuntime(unittest.TestCase):
         bad=Capri.from_text("@1 f confidence=0.9 body here\n")
         self.assertIn("bogus=1",Capri.from_text("@1 f bogus=1 body here\n").records[0].body)
         self.assertTrue(any(i["code"]=="unknown-field" and i["level"]=="error" for i in bad.parse_issues))
-        self.assertNotIn("confidence",bad.records[0].body)
+        self.assertEqual(bad.records[0].body,"confidence=0.9 body here")  # core: never drop
         self.assertEqual([r["id"] for r in c.retrieve("email",k=9)],["1","2","3"])
         q=Capri.from_text("@1 f ev=failed !email Email failed claim\n@2 f exp=bogus !email Email bad expiry\n@3 g ev=verified !email Email gate\n")
         self.assertEqual([r["id"] for r in q.retrieve("email")],["3"])
@@ -148,6 +148,71 @@ class Pass4Regressions(unittest.TestCase):
         c=Capri.from_text("@a f supersedes=b alpha body\n@b f beta body\n")
         p=c.propose({"id":"b","kind":"f","body":"beta body v2","supersedes":["a"]})
         self.assertFalse(p["acceptable"])  # supersedes cycle is file-level
+
+class Pass5Regressions(unittest.TestCase):
+    def test_header_tab_inherit_neg_include(self):
+        c=Capri.from_text("#capri/1\tev=reported\n@1 f !email,-spam Email body\n@2 f Second body\n@3 f !- Third body\n")
+        self.assertEqual(c.by_id["1"].ev,"reported")
+        self.assertEqual((c.by_id["2"].triggers,c.by_id["2"].neg),(["email"],["spam"]))
+        self.assertEqual(c.by_id["3"].triggers,[])
+        self.assertEqual([r["id"] for r in c.retrieve("email spam")],[])
+        self.assertEqual([r["id"] for r in c.retrieve("email -spam")],["1","2"])
+        r,v,i,inc=parse_text("#include\n#includex foo\n@1 f body text\n")
+        self.assertEqual(inc,[]); self.assertTrue(any(x["code"]=="include" for x in i))
+    def test_trigger_escape_empty_dup_cost_numeric(self):
+        r,v,i,inc=parse_text("@1 f !café trigger body\n@2 f \\^0 literal\n@3 f ev= body here\n@4 f ev=verified ev=reported dup\n@5 f cost=-5 email\n@6 f cost=0 email\n@7 f conf=nan email\n@8 f conf=1_0 email\n@9 f ! body bang\n")
+        by={x.id:x for x in r}
+        self.assertEqual(by["1"].triggers,["café"]); self.assertEqual(by["2"].body,"^0 literal")
+        self.assertEqual(by["3"].body,"ev= body here"); self.assertEqual(by["4"].ev,"verified")
+        self.assertEqual((by["5"].cost,by["6"].cost),(-5,0))
+        self.assertEqual(by["9"].body,"! body bang")
+        codes=[x["code"] for x in i]
+        self.assertIn("duplicate-field",codes); self.assertEqual(codes.count("trust"),2)
+        vc={x["code"] for x in validate_records(r)}
+        self.assertIn("cost",vc)
+    def test_verbatim_escape_unterminated_multiple_sha(self):
+        import hashlib
+        verb="hello\nworld"; sha=hashlib.sha256(verb.encode()).hexdigest()[:12]
+        c=Capri.from_text(f"#capri/1 sha={sha}\n@1 f ^1\n===verbatim===\n{verb}\n===end===\n")
+        self.assertEqual(c.records[0].body,"world"); self.assertEqual(c.parse_issues,[])
+        bad=Capri.from_text("#capri/1 sha=000000000000\n@1 f body text\n===verbatim===\nx\n===end===\n")
+        self.assertTrue(any(x["code"]=="src-drift" for x in bad.parse_issues))
+        r,v,i,inc=parse_text("===verbatim===\nnever closed\n")
+        self.assertEqual(v,[]); self.assertTrue(any(x["code"]=="verbatim" for x in i))
+        r,v,i,inc=parse_text("===verbatim===\na\n===end===\n===verbatim===\nb\n===end===\n@1 f ^0\n")
+        self.assertEqual(v,["a"]); self.assertTrue(any(x["code"]=="verbatim" for x in i))
+    def test_date_scope_tokenizer_tier_query_options(self):
+        c=Capri.from_text("@1 f exp=20260203 !email Email body\n@2 f scope=a:b !email Email body\n@3 f !mädchen Mädchen café\n")
+        codes={x["code"] for x in c.validate()["errors"]}
+        self.assertTrue({"exp","scope"} <= codes)
+        self.assertEqual([r["id"] for r in c.retrieve("mädchen")],["3"])
+        self.assertEqual(c.retrieve("email",k=0),[]); self.assertEqual(c.retrieve("email",budget=0),[])
+        with self.assertRaises(ValueError): c.retrieve("email",k=-1)
+        with self.assertRaises(ValueError): c.retrieve("email",budget_tier="huge",budget=10)
+        with self.assertRaises(ValueError): c.retrieve("email",max_tier="huge")
+        q=Capri.from_text("@1 f ev=failed !email Email failed\n@2 f exp=2020-01-01 !email Email old\n")
+        self.assertEqual(q.retrieve("email"),[])
+        self.assertEqual(len(q.retrieve("email",include_failed=True,include_expired=True)),2)
+    def test_jsonl_null_default_invalid_surrogate_nonfinite(self):
+        recs,iss=parse_jsonl('{"id":"1","kind":"f","body":"x"}\n')
+        self.assertEqual((recs[0].trust,recs[0].ev,recs[0].cost),(0.5,"unverified",25))
+        for bad in ['{"id":"1","kind":"f","body":"x","ev":null}',
+                    '{"id":"1","kind":"f","body":"x","supersedes":null}',
+                    '{"id":"1","kind":"f","body":"\\ud800"}',
+                    '{"id":"1","kind":"f","body":"x","trust":NaN}',
+                    '{"id":"1","kind":"f","body":"x","trust":1e999}',
+                    '{"id":"1","kind":"f","body":"x","cost":1.5}',
+                    '{"id":"1","kind":"f","body":"x"} trailing']:
+            recs,iss=parse_jsonl(bad+"\n")
+            self.assertEqual(recs,[],bad); self.assertEqual(len(iss),1,bad)
+        recs,iss=parse_jsonl('{"id":"","kind":"","body":"","conf":0.9,"sup":"old","tier":"L1","cost":-2,"unknown":{"a":[1,2]}}\n')
+        self.assertEqual(iss,[]); self.assertEqual((recs[0].trust,recs[0].supersedes,recs[0].tier,recs[0].cost),(0.9,["old"],"hot",-2))
+    def test_long_chain_no_recursion(self):
+        n=5000
+        text="\n".join(f"@{i} f supersedes={(i+1)%n} email body" for i in range(n))+"\n"
+        c=Capri.from_text(text)
+        self.assertTrue(any(x["code"]=="supersedes-cycle" for x in c.validate()["errors"]))
+        self.assertTrue(c.retrieve("email",k=3))
 
 if __name__ == "__main__":
     unittest.main()

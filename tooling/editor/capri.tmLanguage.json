@@ -1,13 +1,80 @@
-{"$schema":"https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
- "name":"Capri","scopeName":"source.capri","fileTypes":["capri"],
- "patterns":[
-  {"name":"comment.line.header.capri","match":"^#capri/1\\b.*$"},
-  {"name":"keyword.control.verbatim.capri","match":"^===(verbatim|end)===$"},
-  {"name":"meta.record.capri","begin":"^(@[A-Za-z0-9][A-Za-z0-9_-]*)\\s+([grstpfdq])\\s+",
-   "beginCaptures":{"1":{"name":"entity.name.record-id.capri"},
-                    "2":{"name":"storage.type.kind.capri"}},
-   "end":"$","patterns":[
-     {"name":"keyword.other.meta.capri","match":"\\b(ev|exp|src|conf|trust|scope|sup|supersedes|rev|review|tier|cost)=\\S+"},
-     {"name":"keyword.other.trigger.capri","match":"![\\w\\-äöüß,]+"},
-     {"name":"constant.numeric.capri","match":"\\b\\d+(\\.\\d+)?\\b"}]},
-  {"name":"markup.table.capri","match":"^\\|.*$"}]}
+{
+ "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+ "name": "Capri",
+ "scopeName": "source.capri",
+ "fileTypes": [
+  "capri",
+  "capri3"
+ ],
+ "patterns": [
+  {
+   "name": "comment.line.header.capri",
+   "match": "^#capri/(1|3)\\b.*$"
+  },
+  {
+   "name": "comment.line.number-sign.capri",
+   "match": "^#.*$"
+  },
+  {
+   "name": "keyword.control.verbatim.capri",
+   "match": "^===(verbatim|end)===$"
+  },
+  {
+   "name": "meta.record.legacy.capri",
+   "begin": "^(@\\d+)\\s+([nrgstpfdq])\\s+(\\d+:\\d+)\\s*",
+   "beginCaptures": {
+    "1": {
+     "name": "entity.name.record-id.capri"
+    },
+    "2": {
+     "name": "storage.type.kind.capri"
+    },
+    "3": {
+     "name": "constant.numeric.source-ref.capri"
+    }
+   },
+   "end": "$",
+   "patterns": [
+    {
+     "name": "keyword.other.flag.capri",
+     "match": "\\[[a-z0-9,\\-]+\\]"
+    },
+    {
+     "name": "keyword.other.flag.capri",
+     "match": "\\b(verified|reported|inferred|unverified|waived|failed|stale|historical|superseded)\\b"
+    }
+   ]
+  },
+  {
+   "name": "meta.record.capri",
+   "begin": "^(@[A-Za-z0-9][A-Za-z0-9_-]*)\\s+([grstpfdq])\\s+",
+   "beginCaptures": {
+    "1": {
+     "name": "entity.name.record-id.capri"
+    },
+    "2": {
+     "name": "storage.type.kind.capri"
+    }
+   },
+   "end": "$",
+   "patterns": [
+    {
+     "name": "keyword.other.meta.capri",
+     "match": "\\b(ev|exp|src|conf|trust|scope|sup|supersedes|rev|review|tier|cost)=\\S+"
+    },
+    {
+     "name": "keyword.other.trigger.capri",
+     "match": "![\\w\\-äöüß,]+"
+    },
+    {
+     "name": "constant.numeric.capri",
+     "match": "\\b\\d+(\\.\\d+)?\\b"
+    }
+   ]
+  },
+  {
+   "name": "markup.table.capri",
+   "match": "^\\|.*$"
+  }
+ ]
+}

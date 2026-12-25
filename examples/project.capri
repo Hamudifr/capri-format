@@ -1,7 +1,7 @@
 #capri/1
 # example: project knowledge base
-@1 f ev=verified src=example !architecture,core,design Core: one record per retrievable unit, query returns small slices
-@2 d ev=verified src=example !decision,sdk,stdlib Decision: single-file stdlib-only SDK, no dependencies to install
-@3 p ev=reported src=example !release,checklist,ship Release: selftest passes, benchmark updated, changelog written
-@4 f ev=reported src=example exp=2027-03-01 !roadmap,next,plan Roadmap snapshot; refresh at the next milestone
-@5 r ev=verified src=example !benchmark,measure,proof Benchmarks report denominators and the exact query set size
+@1 f ev=verified src=examples/project.capri !architecture,core,design Core: one record per retrievable unit, query returns small slices
+@2 d ev=verified src=examples/project.capri !decision,sdk,stdlib Decision: single-file stdlib-only SDK, no dependencies to install
+@3 p ev=reported src=examples/project.capri !release,checklist,ship Release: selftest passes, benchmark updated, changelog written
+@4 f ev=reported src=examples/project.capri exp=2028-03-01 !roadmap,next,plan Roadmap snapshot; refresh at the next milestone
+@5 r ev=verified src=examples/project.capri !benchmark,measure,proof Benchmarks report denominators and the exact query set size

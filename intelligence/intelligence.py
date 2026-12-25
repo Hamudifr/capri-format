@@ -32,9 +32,45 @@ from collections import Counter, defaultdict, deque
 # ---------------------------------------------------------------- utilities
 
 def _clip(x, lo=0.0, hi=1.0):
-    if not isinstance(x, (int, float)) or isinstance(x, bool) or x != x:
-        return lo  # NaN fails closed, never open
+    if not isinstance(x, (int, float)) or isinstance(x, bool) \
+            or x != x or x in (float("inf"), float("-inf")):
+        return lo  # NaN/inf fail closed, never open
     return max(lo, min(hi, x))
+
+def _is_num(x):
+    return isinstance(x, (int, float)) and not isinstance(x, bool) \
+        and x == x and x not in (float("inf"), float("-inf"))
+
+def _is_int(x):
+    return isinstance(x, int) and not isinstance(x, bool)
+
+def _materialize(x, name="input"):
+    """Accept generators/iterables everywhere a list is expected;
+    strings/dicts are not item sequences here."""
+    if isinstance(x, (str, bytes, dict)):
+        raise ValueError(f"{name} must be a sequence, not {type(x).__name__}")
+    try:
+        return list(x)
+    except TypeError as exc:
+        raise ValueError(f"{name} must be iterable") from exc
+
+def _str_seq(x, name="items"):
+    if isinstance(x, (str, bytes, dict)):
+        raise ValueError(f"{name} must be a sequence of strings")
+    try:
+        items = list(x)
+    except TypeError as exc:
+        raise ValueError(f"{name} must be a sequence of strings") from exc
+    if any(not isinstance(i, str) or not i for i in items):
+        raise ValueError(f"{name} entries must be non-empty strings")
+    return items
+
+def _valid_k(k):
+    if k is None:
+        return 0
+    if not _is_int(k) or k < 0:
+        raise ValueError("k must be an integer >= 0")
+    return k
 
 def _finite(x, name="value"):
     if not isinstance(x, (int, float)) or isinstance(x, bool) \
@@ -86,7 +122,10 @@ def _stem(w: str) -> str:
     return _SYNONYMS.get(w, w)
 
 def tokenize(text: str) -> list[str]:
-    return [_stem(t) for t in re.findall(r"[a-z0-9]+", text.lower())]
+    if not isinstance(text, str):
+        raise ValueError("text must be a string")
+    # Unicode letters/digits: café / 東京 tokenise instead of vanishing.
+    return [_stem(t) for t in re.findall(r"[^\W_]+", text.lower(), re.UNICODE)]
 
 def _features(text: str):
     """(feature, weight): stemmed tokens (1.0) + char 3/4-grams (0.35)."""
@@ -102,13 +141,16 @@ class HashingEmbedder:
     """Signed feature hashing into a fixed dim. Deterministic, no downloads."""
 
     def __init__(self, dim: int = 512):
-        if dim < 16:
-            raise ValueError("dim must be >= 16")
+        if not _is_int(dim) or not 16 <= dim <= 65536:
+            raise ValueError("dim must be an integer in 16..65536")
         self.dim = dim
         self.idf: dict[str, float] = {}
         self.n_docs = 0
 
     def fit(self, corpus: list[str]) -> "HashingEmbedder":
+        corpus = _materialize(corpus, "corpus")
+        if any(not isinstance(d, str) for d in corpus):
+            raise ValueError("corpus entries must be strings")
         df: Counter = Counter()
         for doc in corpus:
             for feat in {f for f, _ in _features(doc)}:
@@ -119,6 +161,8 @@ class HashingEmbedder:
         return self
 
     def embed(self, text: str) -> list[float]:
+        if not isinstance(text, str):
+            raise ValueError("text must be a string")
         vec = [0.0] * self.dim
         tf: Counter = Counter()
         weights: dict[str, float] = {}
@@ -135,7 +179,18 @@ class HashingEmbedder:
 
     @staticmethod
     def cosine(a: list[float], b: list[float]) -> float:
-        return sum(x * y for x, y in zip(a, b))
+        """True cosine: length-checked, finite-checked, norm-divided,
+        clamped to [-1, 1]; zero vectors score 0.0 (fail closed)."""
+        a, b = _materialize(a, "a"), _materialize(b, "b")
+        if len(a) != len(b):
+            raise ValueError("cosine vectors must have equal length")
+        if any(not _is_num(x) for x in a + b):
+            raise ValueError("cosine vectors must be finite numbers")
+        na = math.sqrt(sum(x * x for x in a))
+        nb = math.sqrt(sum(y * y for y in b))
+        if na == 0.0 or nb == 0.0:
+            return 0.0
+        return max(-1.0, min(1.0, sum(x * y for x, y in zip(a, b)) / (na * nb)))
 
 class TfidfIndex:
     """Semantic index over documents; search returns scored hits."""
@@ -146,6 +201,8 @@ class TfidfIndex:
         self.vecs: list[list[float]] = []
 
     def add(self, doc_id: str, text: str) -> None:
+        if not isinstance(doc_id, str) or not doc_id or not isinstance(text, str):
+            raise ValueError("doc_id must be a non-empty string and text a string")
         self.docs = [(d, t) for d, t in self.docs if d != doc_id]
         self.docs.append((doc_id, text))
         self.vecs = []  # stale index: force rebuild on next search
@@ -156,31 +213,35 @@ class TfidfIndex:
         return self
 
     def search(self, query: str, k: int = 5) -> list[dict]:
-        if k is None or k <= 0:
-            return []
+        k = _valid_k(k)
+        if k == 0 or not isinstance(query, str) or not tokenize(query):
+            return []  # empty/tokenless query matches nothing
         if len(self.vecs) != len(self.docs):
             self.build()
         q = self.embedder.embed(query)
         scored = sorted(
             ({"id": d, "score": round(self.embedder.cosine(q, v), 6)}
              for (d, _), v in zip(self.docs, self.vecs)),
-            key=lambda r: -r["score"])
+            key=lambda r: (-r["score"], r["id"]))
         return scored[:k]
 
 def keyword_baseline_search(docs, query, k=5):
     """Exact-token-overlap baseline (no stemming/synonyms/ngrams).
     Score is distinct query-term coverage in 0..1."""
-    if k is None or k <= 0:
+    k = _valid_k(k)
+    if k == 0 or not isinstance(query, str):
         return []
-    q = set(re.findall(r"[a-z0-9]+", query.lower()))
+    q = set(re.findall(r"[^\W_]+", query.lower(), re.UNICODE))
     if not q:
         return []
     scored = []
-    for doc_id, text in docs:
-        toks = set(re.findall(r"[a-z0-9]+", text.lower()))
+    for doc_id, text in _materialize(docs, "docs"):
+        if not isinstance(doc_id, str) or not isinstance(text, str):
+            raise ValueError("docs must be (id, text) string pairs")
+        toks = set(re.findall(r"[^\W_]+", text.lower(), re.UNICODE))
         score = len(toks & q) / len(q)
         scored.append({"id": doc_id, "score": round(score, 6)})
-    return sorted(scored, key=lambda r: -r["score"])[:k]
+    return sorted(scored, key=lambda r: (-r["score"], r["id"]))[:k]
 
 # ------------------------------------------------------- 2. sufficiency
 
@@ -188,28 +249,46 @@ def sufficiency(evidence: list[dict], required_facets: list[str],
                 threshold: float = 0.7) -> dict:
     """evidence items: {facets:[..], quality:0..1, age_days:float}.
     Score = facet coverage weighted by best quality*recency per facet,
-    discounted when all evidence is one source (no diversity)."""
-    if not required_facets:
+    discounted when all evidence is one source (no diversity).
+    Fail-closed: invalid quality/age/facets contribute nothing;
+    duplicate required facets count once."""
+    if not _is_num(threshold) or not 0.0 <= threshold <= 1.0:
+        raise ValueError("threshold must be finite in 0..1")
+    required = list(dict.fromkeys(_str_seq(required_facets, "required_facets")))
+    evidence = _materialize(evidence, "evidence")
+    if not required:
         return {"score": 1.0, "sufficient": True, "missing": [],
                 "covered": [], "denominator": 0}
     best: dict[str, float] = {}
     sources = set()
     for ev in evidence:
-        sources.add(ev.get("source", "default"))
+        if not isinstance(ev, dict):
+            continue
+        src = ev.get("source", "default")
+        sources.add(src if isinstance(src, str) else repr(src))
         age = ev.get("age_days", 0.0)
-        age = age if isinstance(age, (int, float)) and age == age else 1e9
-        recency = math.exp(-max(0.0, age) / 90.0)
+        if not _is_num(age) or age < 0:
+            continue
+        recency = math.exp(-age / 90.0)
         strength = _clip(ev.get("quality", 0.5)) * recency
-        for f in ev.get("facets", []):
-            best[f] = max(best.get(f, 0.0), strength)
-    covered = [f for f in required_facets if best.get(f, 0.0) >= 0.5]
-    missing = [f for f in required_facets if f not in covered]
-    raw = _mean([best.get(f, 0.0) for f in required_facets])
+        facets = ev.get("facets", [])
+        if isinstance(facets, (str, bytes, dict)):
+            continue
+        try:
+            facets = list(facets)
+        except TypeError:
+            continue
+        for f in facets:
+            if isinstance(f, str):
+                best[f] = max(best.get(f, 0.0), strength)
+    covered = [f for f in required if best.get(f, 0.0) >= 0.5]
+    missing = [f for f in required if f not in covered]
+    raw = _mean([best.get(f, 0.0) for f in required])
     diversity = 1.0 if len(sources) >= 2 or len(evidence) <= 1 else 0.85
     score = _clip(raw * diversity)
     return {"score": round(score, 6), "sufficient": score >= threshold and not missing,
             "missing": missing, "covered": covered,
-            "denominator": len(required_facets),
+            "denominator": len(required),
             "n_evidence": len(evidence), "n_sources": len(sources)}
 
 # ------------------------------------------------------------- 3. regret
@@ -222,6 +301,8 @@ class RegretTracker:
 
     def record(self, policy: str, chosen: float, oracle: float,
                predicted: float | None = None) -> float:
+        if not isinstance(policy, str) or not policy:
+            raise ValueError("policy must be a non-empty string")
         chosen, oracle = _finite(chosen, "chosen"), _finite(oracle, "oracle")
         if predicted is not None:
             predicted = _finite(predicted, "predicted")
@@ -256,6 +337,17 @@ def counterfactual_replay(trace: list[dict], reward_model: dict,
     intervention: {index: new_action} or {'policy': {state: action}}.
     Replays deterministically; states are held fixed (no dynamics model) --
     that limitation is reported, not hidden."""
+    trace = _materialize(trace, "trace")
+    if not isinstance(reward_model, dict) or not isinstance(intervention, dict):
+        raise ValueError("reward_model/intervention must be dicts")
+    for v in reward_model.values():
+        _finite(v, "reward_model value")
+    if "policy" in intervention and not isinstance(intervention["policy"], dict):
+        raise ValueError("intervention policy must be a dict")
+    for step in trace:
+        if not isinstance(step, dict) or not {"state", "action", "reward"} <= set(step):
+            raise ValueError("trace steps need state/action/reward")
+        _finite(step["reward"], "reward")
     by_action: dict[str, list[float]] = defaultdict(list)
     for step in trace:
         by_action[step["action"]].append(step["reward"])
@@ -285,10 +377,16 @@ def merge_simulations(runs: list[dict]) -> dict:
     """runs: [{samples:[float], weight:float=1}]. Pools samples with
     per-run weights (replication-free: weighted mean/var/quantiles via
     sorted weighted CDF), reports between-run disagreement."""
+    runs = _materialize(runs, "runs")
     pts: list[tuple[float, float]] = []
     run_means = []
+    total_samples = 0
     for run in runs:
-        samples = [_finite(x, "sample") for x in run.get("samples", [])]
+        if not isinstance(run, dict):
+            raise ValueError("runs must be dicts")
+        samples = [_finite(x, "sample")
+                   for x in _materialize(run.get("samples", []), "samples")]
+        total_samples += len(samples)
         w = _finite(run.get("weight", 1.0), "weight")
         if w < 0:
             raise ValueError("weight must be >= 0")
@@ -312,7 +410,7 @@ def merge_simulations(runs: list[dict]) -> dict:
                 return x
         return pts[-1][0]
     return {"n_runs": len(run_means),
-            "denominator": sum(len(r.get("samples", [])) for r in runs),
+            "denominator": total_samples,
             "mean": round(mean, 6), "std": round(math.sqrt(var), 6),
             "p10": round(wq(0.10), 6), "p50": round(wq(0.50), 6),
             "p90": round(wq(0.90), 6),
@@ -323,31 +421,45 @@ def merge_simulations(runs: list[dict]) -> dict:
 # ------------------------------------------------- 6. diagnostics / health
 
 def health(checks: list[dict]) -> dict:
-    """checks: [{name, value, warn, fail, direction:'lower_better'|'higher_better',
-    weight}]. Score 100 minus weighted penalties; status ok/degraded/down."""
+    """checks: [{name, value, warn, fail, direction, weight}]. Score 100
+    minus weighted penalties. Fail-closed: unknown direction,
+    non-finite/bool values, invalid warn/fail ordering and invalid
+    weights are failing checks; score is always finite in 0..100."""
+    checks = _materialize(checks, "checks")
     if not checks:
         return {"score": 100.0, "status": "ok", "failing": [], "denominator": 0}
-    total_w = sum(c.get("weight", 1.0) for c in checks) or 1.0
+    def weight_of(c):
+        w = c.get("weight", 1.0) if isinstance(c, dict) else None
+        return w if _is_num(w) and w > 0 else None
+    total_w = sum(w for c in checks if (w := weight_of(c)) is not None) or 1.0
     penalty, failing = 0.0, []
     for c in checks:
-        v, warn, fail = c["value"], c["warn"], c["fail"]
-        if not all(isinstance(x, (int, float)) and x == x for x in (v, warn, fail)):
-            failing.append({"name": c["name"], "value": v, "severity": "fail"})
-            penalty += 1.0 * c.get("weight", 1.0) / total_w
+        if not isinstance(c, dict) or not isinstance(c.get("name"), str):
+            failing.append({"name": repr(c)[:40], "value": None, "severity": "fail"})
+            penalty += 1.0 / total_w
             continue
-        lower = c.get("direction", "lower_better") == "lower_better"
+        w = weight_of(c)
+        v, warn, fail = c.get("value"), c.get("warn"), c.get("fail")
+        direction = c.get("direction", "lower_better")
+        valid = (w is not None and direction in ("lower_better", "higher_better")
+                 and all(_is_num(x) for x in (v, warn, fail))
+                 and (warn < fail if direction == "lower_better" else warn > fail))
+        if not valid:
+            failing.append({"name": c["name"], "value": v, "severity": "fail"})
+            penalty += (w or 1.0) / total_w
+            continue
         badness = 0.0
-        if lower:
+        if direction == "lower_better":
             if v >= fail: badness = 1.0
-            elif v >= warn: badness = 0.5 + 0.5 * (v - warn) / max(1e-9, fail - warn)
+            elif v >= warn: badness = 0.5 + 0.5 * (v - warn) / (fail - warn)
         else:
             if v <= fail: badness = 1.0
-            elif v <= warn: badness = 0.5 + 0.5 * (warn - v) / max(1e-9, warn - fail)
+            elif v <= warn: badness = 0.5 + 0.5 * (warn - v) / (warn - fail)
         if badness:
             failing.append({"name": c["name"], "value": v,
                             "severity": "fail" if badness >= 1.0 else "warn"})
-        penalty += badness * c.get("weight", 1.0) / total_w
-    score = round(100.0 * (1.0 - penalty), 2)
+        penalty += badness * w / total_w
+    score = round(max(0.0, min(100.0, 100.0 * (1.0 - penalty))), 2)
     status = "down" if any(f["severity"] == "fail" for f in failing) else \
              "degraded" if failing else "ok"
     return {"score": score, "status": status, "failing": failing,
@@ -366,17 +478,27 @@ class StagePredictor:
         self.n_histories = 0
 
     def fit(self, histories: list[list[tuple[str, float]]]) -> "StagePredictor":
-        for hist in histories:
+        for hist in _materialize(histories, "histories"):
+            hist = _materialize(hist, "history")
             if not hist:
                 continue
+            cleaned = []
+            for item in hist:
+                if not (isinstance(item, (list, tuple)) and len(item) == 2
+                        and isinstance(item[0], str) and item[0]
+                        and _is_num(item[1]) and item[1] >= 0):
+                    raise ValueError("history entries must be (stage, finite hours >= 0)")
+                cleaned.append((item[0], float(item[1])))
             self.n_histories += 1
-            self.starts[hist[0][0]] += 1
-            for (stage, dur), nxt in zip(hist, hist[1:] + [("<end>", 0.0)]):
+            self.starts[cleaned[0][0]] += 1
+            for (stage, dur), nxt in zip(cleaned, cleaned[1:] + [("<end>", 0.0)]):
                 self.trans[stage][nxt[0]] += 1
-                self.durations[stage].append(float(dur))
+                self.durations[stage].append(dur)
         return self
 
     def predict_next(self, stage: str) -> dict:
+        if not isinstance(stage, str):
+            raise ValueError("stage must be a string")
         counts = self.trans.get(stage, Counter())
         total = sum(counts.values())
         if not total:
@@ -388,6 +510,8 @@ class StagePredictor:
 
     def predict_remaining(self, stage: str, max_steps: int = 20) -> dict:
         """Expected remaining hours following modal transitions."""
+        if not _is_int(max_steps) or not 0 <= max_steps <= 10000:
+            raise ValueError("max_steps must be an integer in 0..10000")
         total, cur, path = 0.0, stage, [stage]
         for _ in range(max_steps):
             durs = sorted(self.durations.get(cur, []))
@@ -403,17 +527,43 @@ class StagePredictor:
 
 # -------------------------------------- 8. hierarchy / query compression
 
+def _flatten_tree(tree: dict) -> list[tuple[dict, list[str]]]:
+    if not isinstance(tree, dict):
+        raise ValueError("tree must be a dict")
+    flat: list[tuple[dict, list[str]]] = []
+    seen_ids: set[str] = set()
+    seen_objs: set[int] = set()
+    stack: list[tuple[dict, list[str]]] = [(tree, [])]
+    order: list[tuple[dict, list[str]]] = []
+    while stack:
+        node, ancestors = stack.pop()
+        if not isinstance(node, dict) or id(node) in seen_objs:
+            raise ValueError("tree contains a cycle or shared node")
+        seen_objs.add(id(node))
+        if not isinstance(node.get("id"), str) or not node["id"] \
+                or not isinstance(node.get("text"), str):
+            raise ValueError("tree nodes need string id and text")
+        if node["id"] in seen_ids:
+            raise ValueError("duplicate tree node id")
+        seen_ids.add(node["id"])
+        children = node.get("children", [])
+        if isinstance(children, (str, bytes, dict)) or not isinstance(children, (list, tuple)):
+            raise ValueError("children must be a list")
+        order.append((node, ancestors))
+        for ch in reversed(children):
+            stack.append((ch, ancestors + [node["id"]]))
+    return order
+
 def compress_hierarchy(tree: dict, query: str, token_budget: int) -> dict:
     """tree: {id, text, children:[...]}. Greedy select nodes by query
     relevance per token, always keeping ancestors of selected nodes.
-    Returns selected ids, tokens used, compression ratio."""
+    Cycles/duplicate ids/invalid budgets are rejected, not recursed."""
+    if not _is_int(token_budget) or token_budget < 0:
+        raise ValueError("token_budget must be an integer >= 0")
+    if not isinstance(query, str):
+        raise ValueError("query must be a string")
     emb = HashingEmbedder(256)
-    flat: list[tuple[dict, list[str]]] = []
-    def walk(node, ancestors):
-        flat.append((node, ancestors))
-        for ch in node.get("children", []):
-            walk(ch, ancestors + [node["id"]])
-    walk(tree, [])
+    flat = _flatten_tree(tree)
     emb.fit([n["text"] for n, _ in flat] + [query])
     q = emb.embed(query)
     total_tokens = sum(max(1, len(n["text"].split())) for n, _ in flat)
@@ -422,7 +572,7 @@ def compress_hierarchy(tree: dict, query: str, token_budget: int) -> dict:
         toks = max(1, len(node["text"].split()))
         rel = max(0.0, emb.cosine(q, emb.embed(node["text"])))
         scored.append((rel / math.sqrt(toks), rel, node, ancestors, toks))
-    scored.sort(key=lambda r: -r[0])
+    scored.sort(key=lambda r: (-r[0], r[2]["id"]))
     by_id = {n["id"]: (n, a) for n, a in flat}
     selected: dict[str, int] = {}
     used = 0
@@ -444,66 +594,98 @@ def compress_hierarchy(tree: dict, query: str, token_budget: int) -> dict:
 
 def head_truncation_baseline(tree: dict, token_budget: int) -> dict:
     """Baseline: take nodes in document order until budget runs out."""
+    if not _is_int(token_budget) or token_budget < 0:
+        raise ValueError("token_budget must be an integer >= 0")
     ids, used = [], 0
-    def walk(node):
-        nonlocal used
+    for node, _anc in _flatten_tree(tree):
         toks = max(1, len(node["text"].split()))
         if used + toks <= token_budget:
             ids.append(node["id"]); used += toks
-        for ch in node.get("children", []):
-            walk(ch)
-    walk(tree)
     return {"selected_ids": ids, "tokens_used": used}
 
 # -- 9. decomposition/inheritance/uncertainty/causal/boundaries/open-q --
 
 def decompose(goal: str, subtasks: list[dict]) -> dict:
     """subtasks: [{name, effort, uncertainty:0..1, depends_on:[names]}].
-    Returns plan with total effort, critical path, propagated uncertainty."""
-    names = [s["name"] for s in subtasks]
+    Returns plan with total effort, critical path, propagated
+    uncertainty, and explicit missing-dependency / cycle flags."""
+    if not isinstance(goal, str):
+        raise ValueError("goal must be a string")
+    subtasks = _materialize(subtasks, "subtasks")
+    for s_ in subtasks:
+        if not isinstance(s_, dict) or not isinstance(s_.get("name"), str) or not s_["name"]:
+            raise ValueError("subtasks need a non-empty name")
+        if _finite(s_.get("effort", 1.0), "effort") < 0:
+            raise ValueError("effort must be >= 0")
+        if not 0.0 <= _finite(s_.get("uncertainty", 0.0), "uncertainty") <= 1.0:
+            raise ValueError("uncertainty must be in 0..1")
+        _str_seq(s_.get("depends_on", []), "depends_on")
+    names = [s_["name"] for s_ in subtasks]
     if len(names) != len(set(names)):
         raise ValueError("duplicate subtask name")
-    for s in subtasks:
-        if _finite(s.get("effort", 1.0), "effort") < 0:
-            raise ValueError("effort must be >= 0")
-        if not 0.0 <= _finite(s.get("uncertainty", 0.0), "uncertainty") <= 1.0:
-            raise ValueError("uncertainty must be in 0..1")
-    by_name = {s["name"]: s for s in subtasks}
+    by_name = {s_["name"]: s_ for s_ in subtasks}
+    missing = sorted({d for s_ in subtasks for d in s_.get("depends_on", [])
+                      if d not in by_name})
     memo: dict[str, float] = {}
-    def crit(name, seen):
-        if name in seen or name not in by_name:
-            return 0.0  # cycle/missing: never memoised (seen-dependent)
+    has_cycle = False
+    def crit(name, stack):
+        nonlocal has_cycle
+        if name in stack:
+            has_cycle = True
+            return 0.0
         if name in memo:
             return memo[name]
-        s = by_name[name]
-        memo[name] = s.get("effort", 1.0) + max(
-            (crit(d, seen | {name}) for d in s.get("depends_on", [])), default=0.0)
-        return memo[name]
-    # uncertainty: independent errors add in quadrature, scaled by effort share
-    total_effort = sum(s.get("effort", 1.0) for s in subtasks) or 1.0
-    var = sum((s.get("effort", 1.0) / total_effort) ** 2 *
-              s.get("uncertainty", 0.0) ** 2 for s in subtasks)
+        s_ = by_name[name]
+        deps = [d for d in s_.get("depends_on", []) if d in by_name]
+        value = s_.get("effort", 1.0) + max(
+            (crit(d, stack | {name}) for d in deps), default=0.0)
+        if not has_cycle:
+            memo[name] = value
+        return value
+    total_effort = sum(s_.get("effort", 1.0) for s_ in subtasks) or 1.0
+    var = sum((s_.get("effort", 1.0) / total_effort) ** 2 *
+              s_.get("uncertainty", 0.0) ** 2 for s_ in subtasks)
     return {"goal": goal, "n_subtasks": len(subtasks),
             "total_effort": total_effort,
-            "critical_path_effort": round(max((crit(s["name"], set())
-                                               for s in subtasks), default=0.0), 6),
+            "critical_path_effort": round(max((crit(s_["name"], set())
+                                               for s_ in subtasks), default=0.0), 6),
             "propagated_uncertainty": round(math.sqrt(var), 6),
+            "missing_dependencies": missing, "has_cycle": has_cycle,
             "denominator": len(subtasks)}
 
 def inherit_constraints(parent: dict, child: dict) -> dict:
     """Child inherits parent constraints; child may tighten, never loosen
-    numeric caps (min) or drop forbidden items (union)."""
+    numeric caps (min) or drop forbidden items (union). Non-finite /
+    bool / string-typed constraint values are conflicts that keep the
+    parent value (fail closed), never silently adopted."""
+    if not isinstance(parent, dict) or not isinstance(child, dict):
+        raise ValueError("parent/child constraints must be dicts")
     merged = dict(parent)
     conflicts = []
+    def is_list(v):
+        return isinstance(v, (list, tuple, set, frozenset))
     for key, val in child.items():
+        if not isinstance(key, str):
+            conflicts.append({"key": repr(key), "parent": None,
+                              "child_tried": val, "kept": None})
+            continue
         if key not in merged:
+            # A brand-new constraint must itself be sane.
+            if isinstance(val, float) and not _is_num(val):
+                conflicts.append({"key": key, "parent": None,
+                                  "child_tried": val, "kept": None})
+                continue
+            if isinstance(val, (str, bytes)) and key.startswith(
+                    ("allowed", "allowlist", "forbidden")):
+                conflicts.append({"key": key, "parent": None,
+                                  "child_tried": val, "kept": None})
+                continue
             merged[key] = val
         elif isinstance(val, bool) or isinstance(merged[key], bool):
-            if val != merged[key]:
+            if val != merged[key] or type(val) is not type(merged[key]):
                 conflicts.append({"key": key, "parent": merged[key],
                                   "child_tried": val, "kept": merged[key]})
-        elif isinstance(val, (int, float)) and isinstance(merged[key], (int, float)):
-            # caps (max_*) tighten downward; floors (min_*) tighten upward
+        elif _is_num(val) and _is_num(merged[key]):
             if key.startswith("min_"):
                 if val < merged[key]:
                     conflicts.append({"key": key, "parent": merged[key],
@@ -514,16 +696,22 @@ def inherit_constraints(parent: dict, child: dict) -> dict:
                     conflicts.append({"key": key, "parent": merged[key],
                                       "child_tried": val, "kept": merged[key]})
                 merged[key] = min(merged[key], val)
-        elif isinstance(val, (list, set)) and isinstance(merged[key], (list, set)):
+        elif is_list(val) and is_list(merged[key]):
+            try:
+                child_set, parent_set = set(val), set(merged[key])
+            except TypeError:
+                conflicts.append({"key": key, "parent": merged[key],
+                                  "child_tried": val, "kept": merged[key]})
+                continue
             if key.startswith(("allowed", "allowlist")):
-                # an allowlist only ever shrinks (intersection), never grows
-                kept = sorted(set(merged[key]) & set(val))
-                if set(val) - set(merged[key]):
-                    conflicts.append({"key": key, "parent": sorted(set(merged[key])),
-                                      "child_tried": sorted(set(val)), "kept": kept})
+                kept = sorted(parent_set & child_set, key=repr)
+                if child_set - parent_set:
+                    conflicts.append({"key": key, "parent": sorted(parent_set, key=repr),
+                                      "child_tried": sorted(child_set, key=repr),
+                                      "kept": kept})
                 merged[key] = kept
             else:
-                merged[key] = sorted(set(merged[key]) | set(val))
+                merged[key] = sorted(parent_set | child_set, key=repr)
         elif val != merged[key]:
             conflicts.append({"key": key, "parent": merged[key],
                               "child_tried": val, "kept": merged[key]})
@@ -531,6 +719,9 @@ def inherit_constraints(parent: dict, child: dict) -> dict:
             "denominator": len(set(parent) | set(child))}
 
 def uncertainty_interval(estimates: list[float], z: float = 1.96) -> dict:
+    if not _is_num(z) or z < 0:
+        raise ValueError("z must be finite and >= 0")
+    estimates = _materialize(estimates, "estimates")
     n = len(estimates)
     if n == 0:
         return {"mean": 0.0, "lo": 0.0, "hi": 0.0, "denominator": 0}
@@ -546,9 +737,16 @@ def uncertainty_interval(estimates: list[float], z: float = 1.96) -> dict:
 def causal_effect(edges: list[tuple[str, str, float]], source: str,
                   target: str) -> dict:
     """Linear DAG: total effect = sum over paths of product of coefficients."""
+    if not isinstance(source, str) or not isinstance(target, str):
+        raise ValueError("source/target must be strings")
+    edges = _materialize(edges, "edges")
     adj: dict[str, list[tuple[str, float]]] = defaultdict(list)
-    for a, b, coef in edges:
-        adj[a].append((b, coef))
+    for edge in edges:
+        if not (isinstance(edge, (list, tuple)) and len(edge) == 3
+                and isinstance(edge[0], str) and isinstance(edge[1], str)):
+            raise ValueError("edges must be (source, target, coefficient)")
+        a, b, coef = edge
+        adj[a].append((b, _finite(coef, "coefficient")))
     total, paths = 0.0, []
     stack = [(source, 1.0, [source])]
     while stack:
@@ -566,17 +764,39 @@ def causal_effect(edges: list[tuple[str, str, float]], source: str,
 
 def check_boundary(action: dict, boundaries: dict) -> dict:
     """boundaries: {allowed_scopes:[], forbidden:[], max_cost:float}.
-    action: {scope, tags:[], cost}. Fail-closed on unknown scope."""
+    action: {scope, tags:[], cost}. Fail-closed on unknown scope,
+    string-typed lists, and non-finite/negative cost or max_cost."""
     reasons = []
-    if action.get("scope") not in boundaries.get("allowed_scopes", []):
+    if not isinstance(action, dict) or not isinstance(boundaries, dict):
+        return {"allowed": False, "reasons": ["action/boundaries must be dicts"]}
+    def str_list(v):
+        if isinstance(v, (str, bytes, dict)):
+            return None
+        try:
+            items = list(v)
+        except TypeError:
+            return None
+        return items if all(isinstance(i, str) for i in items) else None
+    allowed_scopes = str_list(boundaries.get("allowed_scopes", []))
+    if allowed_scopes is None:
+        reasons.append("allowed_scopes is not a list of strings")
+    elif action.get("scope") not in allowed_scopes:
         reasons.append(f"scope {action.get('scope')!r} not allowed")
-    hit = set(action.get("tags", [])) & set(boundaries.get("forbidden", []))
-    if hit:
-        reasons.append(f"forbidden tags: {sorted(hit)}")
+    tags = str_list(action.get("tags", []))
+    forbidden = str_list(boundaries.get("forbidden", []))
+    if tags is None or forbidden is None:
+        reasons.append("tags/forbidden are not lists of strings")
+    else:
+        hit = set(tags) & set(forbidden)
+        if hit:
+            reasons.append(f"forbidden tags: {sorted(hit)}")
     cost = action.get("cost", 0)
-    if not isinstance(cost, (int, float)) or isinstance(cost, bool) or cost != cost:
-        reasons.append("cost is not a finite number")
-    elif cost > boundaries.get("max_cost", math.inf):
+    max_cost = boundaries.get("max_cost", math.inf)
+    if not _is_num(cost) or cost < 0:
+        reasons.append("cost is not a finite number >= 0")
+    elif max_cost != math.inf and (not _is_num(max_cost) or max_cost < 0):
+        reasons.append("max_cost is not a finite number >= 0")
+    elif cost > max_cost:
         reasons.append("cost exceeds max_cost")
     return {"allowed": not reasons, "reasons": reasons}
 
@@ -584,9 +804,17 @@ def rank_open_questions(questions: list[dict]) -> list[dict]:
     """questions: [{q, blocking:0..1, uncertainty:0..1, cost:>0}].
     Priority = blocking * uncertainty / cost (value of information)."""
     ranked = []
-    for item in questions:
-        score = (item.get("blocking", 0.5) * item.get("uncertainty", 0.5)
-                 / max(0.01, item.get("cost", 1.0)))
+    for item in _materialize(questions, "questions"):
+        if not isinstance(item, dict):
+            raise ValueError("questions must be dicts")
+        blocking = item.get("blocking", 0.5)
+        uncertainty = item.get("uncertainty", 0.5)
+        cost = item.get("cost", 1.0)
+        if not (_is_num(blocking) and 0.0 <= blocking <= 1.0
+                and _is_num(uncertainty) and 0.0 <= uncertainty <= 1.0
+                and _is_num(cost) and cost > 0):
+            raise ValueError("blocking/uncertainty must be in 0..1 and cost > 0")
+        score = blocking * uncertainty / max(0.01, cost)
         ranked.append({**item, "priority": round(score, 6)})
     return sorted(ranked, key=lambda r: -r["priority"])
 
@@ -594,18 +822,20 @@ def rank_open_questions(questions: list[dict]) -> list[dict]:
 
 def calibration(preds: list[float], outcomes: list[int], bins: int = 10) -> dict:
     """Brier, log-loss, ECE with explicit denominator and base rate."""
+    preds = _materialize(preds, "preds")
+    outcomes = _materialize(outcomes, "outcomes")
     n = len(preds)
     if n == 0 or n != len(outcomes):
         raise ValueError("preds/outcomes must be non-empty and equal length")
-    if isinstance(bins, bool) or not isinstance(bins, int) or bins < 1:
-        raise ValueError("bins must be an integer >= 1")
+    if not _is_int(bins) or not 1 <= bins <= 1000:
+        raise ValueError("bins must be an integer in 1..1000")
     for p in preds:
         if not (isinstance(p, (int, float)) and not isinstance(p, bool)
                 and 0.0 <= p <= 1.0):
             raise ValueError("preds must be probabilities in 0..1")
     for y in outcomes:
-        if y not in (0, 1) or isinstance(y, bool):
-            raise ValueError("outcomes must be 0 or 1")
+        if not _is_int(y) or y not in (0, 1):
+            raise ValueError("outcomes must be integer 0 or 1")
     eps = 1e-12
     brier = _mean([(p - y) ** 2 for p, y in zip(preds, outcomes)])
     logloss = -_mean([y * math.log(max(eps, p)) +
@@ -632,17 +862,20 @@ def calibration(preds: list[float], outcomes: list[int], bins: int = 10) -> dict
 
 def recalibrate(train_preds, train_outcomes, preds, bins: int = 10) -> list[float]:
     """Isotonic-ish bin mapping learned on train, applied to preds."""
+    train_preds = _materialize(train_preds, "train_preds")
+    train_outcomes = _materialize(train_outcomes, "train_outcomes")
+    preds = _materialize(preds, "preds")
     if len(train_preds) != len(train_outcomes):
         raise ValueError("train preds/outcomes must be equal length")
-    if isinstance(bins, bool) or not isinstance(bins, int) or bins < 1:
-        raise ValueError("bins must be an integer >= 1")
+    if not _is_int(bins) or not 1 <= bins <= 1000:
+        raise ValueError("bins must be an integer in 1..1000")
     for p in list(train_preds) + list(preds):
         if not (isinstance(p, (int, float)) and not isinstance(p, bool)
                 and 0.0 <= p <= 1.0):
             raise ValueError("preds must be probabilities in 0..1")
     for y in train_outcomes:
-        if y not in (0, 1) or isinstance(y, bool):
-            raise ValueError("outcomes must be 0 or 1")
+        if not _is_int(y) or y not in (0, 1):
+            raise ValueError("outcomes must be integer 0 or 1")
     mapping = []
     global_rate = _mean(train_outcomes) if train_outcomes else 0.5
     for b in range(bins):
@@ -662,10 +895,17 @@ def dependency_impact(deps: dict[str, list[str]], changed: str,
                       criticality: dict[str, float] | None = None) -> dict:
     """deps: node -> nodes it depends on. Impact = reverse reachability
     from `changed`, weighted by criticality; plus longest chain depth."""
+    if not isinstance(deps, dict) or not isinstance(changed, str):
+        raise ValueError("deps must be a dict and changed a string")
     criticality = criticality or {}
+    if not isinstance(criticality, dict) or any(
+            not _is_num(v) or v < 0 for v in criticality.values()):
+        raise ValueError("criticality values must be finite and >= 0")
     reverse: dict[str, list[str]] = defaultdict(list)
     for node, ds in deps.items():
-        for d in ds:
+        if not isinstance(node, str):
+            raise ValueError("dependency nodes must be strings")
+        for d in _str_seq(ds, "dependencies"):
             reverse[d].append(node)
     seen, depth, queue = {changed}, {changed: 0}, deque([changed])
     while queue:
@@ -687,23 +927,37 @@ def dependency_impact(deps: dict[str, list[str]], changed: str,
 
 def critical_path(deps: dict[str, list[str]],
                   durations: dict[str, float]) -> dict:
+    if not isinstance(deps, dict) or not isinstance(durations, dict):
+        raise ValueError("deps/durations must be dicts")
+    for node, ds in deps.items():
+        if not isinstance(node, str):
+            raise ValueError("dependency nodes must be strings")
+        _str_seq(ds, "dependencies")
+    for v in durations.values():
+        if not _is_num(v) or v < 0:
+            raise ValueError("durations must be finite and >= 0")
     memo: dict[str, tuple[float, list[str]]] = {}
-    def solve(node, seen):
+    has_cycle = False
+    def solve(node, stack):
+        nonlocal has_cycle
+        if node in stack:
+            has_cycle = True
+            return (0.0, [])
         if node in memo:
             return memo[node]
-        if node in seen:
-            return (0.0, [])
         best = (0.0, [])
         for d in deps.get(node, []):
-            cand = solve(d, seen | {node})
+            cand = solve(d, stack | {node})
             if cand[0] > best[0]:
                 best = cand
-        memo[node] = (best[0] + durations.get(node, 1.0), best[1] + [node])
-        return memo[node]
+        result = (best[0] + durations.get(node, 1.0), best[1] + [node])
+        if not has_cycle:
+            memo[node] = result
+        return result
     results = [solve(n, set()) for n in deps]
     total, path = max(results, default=(0.0, []))
     return {"path": path, "total_duration": round(total, 6),
-            "denominator": len(deps)}
+            "has_cycle": has_cycle, "denominator": len(deps)}
 
 # ------------------------------------------------------- 12. observability
 
@@ -716,14 +970,22 @@ class Observability:
 
     def record(self, name: str, duration_ms: float, ok: bool = True,
                **tags) -> None:
+        if not isinstance(name, str) or not name:
+            raise ValueError("name must be a non-empty string")
+        if not _is_num(duration_ms) or duration_ms < 0:
+            raise ValueError("duration_ms must be finite and >= 0")
+        if not isinstance(ok, bool):
+            raise ValueError("ok must be a bool")
         self.spans.append({"name": name, "duration_ms": float(duration_ms),
-                           "ok": bool(ok), "tags": tags,
+                           "ok": ok, "tags": tags,
                            "ts": time.time()})
         self.counters[name] += 1
         if not ok:
             self.counters[f"{name}.error"] += 1
 
     def incr(self, name: str, by: int = 1) -> None:
+        if not isinstance(name, str) or not name or not _is_int(by):
+            raise ValueError("counter name must be a string and by an integer")
         self.counters[name] += by
 
     def summary(self) -> dict:

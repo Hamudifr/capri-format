@@ -3,38 +3,97 @@
 
 MIT License, copyright (c) 2026 Hamudifr. See ../../LICENSE.
 Stdlib only. No network. Telemetry sidecar stores hashes/ids only, never bodies.
+
+Semantics mirror the core SDK (../../capri_sdk.py) where feasible: strict
+header (tab ok, first/once, known fields, eol/sha), compact trigger
+inheritance under a #capri/1 header, negative triggers (!email,-spam) and
+query negation (-term), escaped leading body tokens, byte-exact verbatim
+(\\===end=== escape, unterminated/multiple blocks are errors), duplicate
+meta is an error (first wins), meta-like unknown fields stay in the body.
+SDK extensions: #include, #defaults, budget tiers, cost/scope/tier fields.
 """
 from __future__ import annotations
 import hashlib, json, math, re, time
+from collections import Counter, deque
 from dataclasses import dataclass, field, asdict
 from datetime import date
 from pathlib import Path
 
-KINDS = set("rgs tpfdq".replace(" ", ""))
+KINDS = set("rgstpfdq")
 EVIDENCE = {"verified": 1.0, "reported": 0.8, "inferred": 0.6,
             "unverified": 0.4, "waived": 0.2, "failed": 0.0}
 TIERS = {"hot": 0, "warm": 1, "cold": 2}
 BUDGET_TIERS = {"tiny": 500, "small": 2000, "medium": 8000, "large": 32000}
-MAX_BYTES, MAX_RECORDS, MAX_INCLUDE_DEPTH = 5_000_000, 100_000, 8
+MAX_BYTES, MAX_TEXT, MAX_LINE = 5_000_000, 10_000_000, 100_000
+MAX_RECORDS, MAX_INCLUDE_DEPTH = 100_000, 8
+TRUST_TIERS = {"system", "repo", "user", "external"}
 _SECRET = re.compile(r"(AKIA[0-9A-Z]{16}|-----BEGIN|ghp_[A-Za-z0-9]{20,}|"
                      r"(?i:api[_-]?key|secret|password|token)\s*[:=]\s*\S+)")
 _TOKEN = re.compile(r"[^\W_]{2,}", re.UNICODE)
 _STOP = set("the a an and or of to in is are for on with without when what how this that it be as at by from der die das und oder ist im am ein eine mit für von zu den dem des".split())
-_META_LIKE = {"confidence","expires","expiry","evidence","source","trigger","triggers","priority","prio","author","namespace","supersede","authority","status","sensitivity","hash","lang","valid_until","until","token","secret","password","api_key"}
+_META_LIKE = {"confidence","expires","expiry","evidence","source","trigger","triggers","priority","prio","author","namespace","supersede","authority","status","sensitivity","hash","lang","valid_until","until"}
 _FIELDS = {"ev", "exp", "src", "conf", "trust", "scope", "supersedes", "sup", "tier", "cost", "rev", "review"}
-_ALIAS = {"sup": "supersedes", "conf": "trust", "review": "rev"}
 _TIER_ALIAS = {"L1": "hot", "L2": "warm", "L3": "warm", "L4": "cold"}
+_REC = re.compile(r"^@(\S+)\s+([a-z])\s+(.*)$")
+_FIELD = re.compile(r"^(ev|exp|src|conf|trust|scope|sup|supersedes|rev|review|tier|cost)=(\S+)$")
+_FIELDLIKE = re.compile(r"^[a-z][a-z0-9_]*=\S+$")
+_TRIG = re.compile(r"^!([\w\-äöüß,]+|-)$", re.UNICODE)
+_REF = re.compile(r"^\^(\d+)$")
+_FLOAT = re.compile(r"^-?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$")
+_INT = re.compile(r"^-?\d+$")
+_SCOPE = re.compile(r"[\w./*-]+", re.UNICODE)
+_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
+_HEADER_FIELDS = {"src", "ev", "exp", "conf", "trust", "scope", "tier", "cost", "rev"}
 
 
 def _valid_date(s) -> bool:
+    if not isinstance(s, str) or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", s):
+        return False
     try:
-        return bool(re.fullmatch(r"\d{4}-\d{2}-\d{2}", s or "")) and bool(date.fromisoformat(s))
+        date.fromisoformat(s)  # rejects year 0000, month 13, Feb 30, ...
+        return True
     except ValueError:
         return False
 
 
 def _tokens(s: str) -> list[str]:
     return [t for t in _TOKEN.findall(s.lower()) if t not in _STOP]
+
+
+def _strict_float(s: str):
+    if not _FLOAT.fullmatch(s):
+        return None
+    v = float(s)
+    return v if math.isfinite(v) else None
+
+
+def _needs_escape(tok: str) -> bool:
+    """Leading body token that would be re-read as metadata/trigger/ref."""
+    while True:
+        if _FIELD.match(tok) or _TRIG.match(tok) or _REF.match(tok):
+            return True
+        if _FIELDLIKE.match(tok) and tok.split("=", 1)[0] in _META_LIKE:
+            return True
+        if tok.startswith("\\"):
+            tok = tok[1:]
+            continue
+        return False
+
+
+def _issue(level, code, msg, rid=None, line=0):
+    return {"level": level, "code": code, "message": msg, "id": rid, "line": line}
+
+
+def _split_triggers(parts: list[str]):
+    trig, neg = [], []
+    for p in parts:
+        if not p:
+            continue
+        if p.startswith("-") and len(p) > 1:
+            neg.append(p[1:])
+        elif p != "-":
+            trig.append(p)
+    return trig, neg
 
 
 @dataclass
@@ -49,8 +108,10 @@ class Record:
     scope: str = "global"
     supersedes: list[str] = field(default_factory=list)
     tier: str = "warm"
-    cost: int = 0            # est. chars; 0 => len(body)+24 at parse
+    cost: int = 0            # est. chars; explicit 0/negative preserved
     triggers: list[str] = field(default_factory=list)
+    neg: list[str] = field(default_factory=list)
+    trust_tier: str | None = None
     rev: str | None = None
     line: int = 0
     source: str = ""
@@ -62,41 +123,80 @@ class Record:
     def from_dict(cls, d: dict) -> "Record":
         if not isinstance(d, dict):
             raise ValueError("record must be an object")
+        d = dict(d)
+        # aliases: conf (wins over numeric trust, as in core), sup, review;
+        # trust=<keyword> is the core trust tier, trust=<number> is conf.
+        if "conf" in d:
+            if not isinstance(d.get("trust"), str):
+                d["trust"] = d["conf"]  # explicit conf wins over numeric trust
+            else:
+                # trust=<keyword> is the trust tier; conf is separate
+                d.setdefault("trust_tier", d.pop("trust"))
+                d["trust"] = d["conf"]
+            del d["conf"]
+        if "sup" in d:
+            d.setdefault("supersedes", d.pop("sup"))
+            d.pop("sup", None)
+        if "review" in d:
+            d.setdefault("rev", d.pop("review"))
+            d.pop("review", None)
+        if isinstance(d.get("trust"), str):
+            if d["trust"] in TRUST_TIERS:
+                d.setdefault("trust_tier", d.pop("trust"))
+            else:
+                raise ValueError(f"bad trust {d['trust']!r}")
         known = {k: d[k] for k in d if k in cls.__dataclass_fields__}
         for req in ("id", "kind", "body"):
-            if req not in known:
-                raise ValueError(f"record missing {req}")
-        for req in ("id", "kind", "body"):
-            if not isinstance(known[req], str):
+            if req not in known or not isinstance(known[req], str):
                 raise ValueError(f"{req} must be a string")
-        for opt in ("ev", "exp", "src", "scope", "tier", "rev"):
-            if known.get(opt) is not None and not isinstance(known[opt], str):
-                raise ValueError(f"{opt} must be a string or null")
-        for lst in ("supersedes", "triggers"):
+        # non-nullable string fields: null is an error, absent is a default
+        for f in ("ev", "scope", "tier"):
+            if f in known and not isinstance(known[f], str):
+                raise ValueError(f"{f} must be a string")
+        for f in ("exp", "src", "rev", "trust_tier"):
+            if known.get(f) is not None and not isinstance(known[f], str):
+                raise ValueError(f"{f} must be a string or null")
+        if "source" in known and not isinstance(known["source"], str):
+            raise ValueError("source must be a string")
+        if "line" in known:
+            v = known["line"]
+            if isinstance(v, float) and v.is_integer() and abs(v) <= 10**15:
+                known["line"] = int(v)
+            if isinstance(known["line"], bool) \
+                    or not isinstance(known["line"], int) or known["line"] < 0:
+                raise ValueError("line must be a non-negative integer")
+        for lst in ("supersedes", "triggers", "neg"):
             v = known.get(lst)
+            if lst in known and v is None:
+                raise ValueError(f"{lst} must be a list of strings, not null")
             if isinstance(v, str):
                 known[lst] = [x for x in v.split(",") if x]
             elif v is not None and not (isinstance(v, list)
                                         and all(isinstance(x, str) for x in v)):
                 raise ValueError(f"{lst} must be a list of strings")
-        if isinstance(known.get("trust"), bool) or isinstance(known.get("cost"), bool):
-            raise ValueError("trust/cost must be numbers, not bool")
-        if "cost" in known and known["cost"] is not None \
-                and not isinstance(known["cost"], int):
-            raise ValueError("cost must be an integer")
+        if "trust" in known:
+            v = known["trust"]
+            if isinstance(v, bool) or not isinstance(v, (int, float)) \
+                    or not math.isfinite(v):
+                raise ValueError(f"trust must be a finite number, got {v!r}")
+            known["trust"] = float(v)
+        if "cost" in known:
+            v = known["cost"]
+            if isinstance(v, float) and v.is_integer() and abs(v) <= 10**15:
+                known["cost"] = int(v)
+            elif isinstance(v, bool) or not isinstance(v, int) or abs(v) > 10**15:
+                raise ValueError("cost must be an integer")
+        if "tier" in known:
+            known["tier"] = _TIER_ALIAS.get(known["tier"], known["tier"])
         r = cls(**known)
-        if r.trust is None:
-            raise ValueError("trust must be a number, not None")
-        try:
-            r.trust = float(r.trust)
-            if r.trust != r.trust or r.trust in (float("inf"), float("-inf")):
-                raise ValueError("trust must be finite")
-        except (TypeError, ValueError):
-            raise ValueError(f"trust must be a number, got {r.trust!r}") from None
-        # explicit cost=0 is preserved (validate flags it); only a missing
-        # cost gets the len(body)+24 estimate
-        r.cost = int(r.cost) if "cost" in known and r.cost is not None else len(r.body) + 24
-        r.supersedes, r.triggers = list(r.supersedes or []), list(r.triggers or [])
+        # explicit cost (incl. 0/negative) preserved; missing gets estimate
+        if "cost" not in known:
+            r.cost = len(r.body) + 24
+        r.supersedes = list(r.supersedes or [])
+        trig, neg = _split_triggers(list(r.triggers or []))
+        r.triggers = trig
+        r.neg = [x[1:] if x.startswith("-") and len(x) > 1 else x
+                 for x in (r.neg or [])] + neg
         return r
 
     def render(self) -> str:
@@ -104,133 +204,383 @@ class Record:
         if self.exp: p.append(f"exp={self.exp}")
         if self.src: p.append(f"src={self.src}")
         p += [f"conf={self.trust:g}", f"scope={self.scope}"]
+        if self.trust_tier: p.append(f"trust={self.trust_tier}")
         if self.supersedes: p.append("supersedes=" + ",".join(self.supersedes))
         p.append(f"tier={self.tier}")
-        if self.cost: p.append(f"cost={self.cost}")
+        p.append(f"cost={self.cost}")
         if self.rev: p.append(f"rev={self.rev}")
-        if self.triggers: p.append("!" + ",".join(self.triggers))
+        trig = list(self.triggers) + ["-" + n for n in self.neg]
+        p.append("!" + ",".join(trig) if trig else "!-")  # !- stops inheritance
         body = " ".join(str(self.body).split())
         first = body.split(None, 1)[0] if body else ""
-        if first and (re.fullmatch(r"(ev|exp|src|conf|trust|scope|sup|supersedes|rev|review|tier|cost)=\S+", first)
-                      or re.fullmatch(r"![\w\-,]+", first)
-                      or (re.fullmatch(r"[a-z][a-z0-9_]*=\S+", first)
-                          and first.split("=", 1)[0] in _META_LIKE)):
+        if first and _needs_escape(first):
             body = "\\" + body
         return " ".join(p) + " " + body
 
 
-def _apply_kv(rec: Record, kv: dict, issues: list, line: int) -> None:
-    for k, v in kv.items():
-        k = _ALIAS.get(k, k)
-        if k == "tier": v = _TIER_ALIAS.get(v, v)
-        if k not in _FIELDS and k not in ("rev",):
-            issues.append(_issue("error", "unknown-field", f"unknown field {k}", rec.id, line))
-            if _SECRET.search(f"{k}={v}"): issues.append(_issue("warn", "secret-like", "field looks secret-like (redacted)", rec.id, line))
-        elif k == "trust":
-            try: rec.trust = float(v)
-            except ValueError: issues.append(_issue("error", "trust", f"bad trust {v!r}", rec.id, line))
-        elif k == "supersedes":
-            rec.supersedes = [x for x in v.split(",") if x]
-        elif k == "cost":
-            try: rec.cost = int(v)
-            except ValueError: issues.append(_issue("error", "cost", f"bad cost {v!r}", rec.id, line))
-        else:
-            setattr(rec, k, v)
+def _convert_field(k: str, v: str, issues: list, rid, line: int):
+    """(canonical_key, typed_value) or (None, None) after recording an issue."""
+    if k in ("conf", "trust"):
+        if k == "trust" and v in TRUST_TIERS:
+            return "trust_tier", v
+        f = _strict_float(v)
+        if f is None:
+            issues.append(_issue("error", "trust", f"bad trust {v!r}", rid, line))
+            return None, None
+        return "trust", f
+    if k == "cost":
+        if not _INT.fullmatch(v) or len(v.lstrip('-')) > 16 or abs(int(v)) > 10**15:
+            issues.append(_issue("error", "cost", f"bad cost {v!r}", rid, line))
+            return None, None
+        return "cost", int(v)
+    if k in ("supersedes", "sup"):
+        parts = v.split(",")
+        if "" in parts:
+            issues.append(_issue("error", "supersedes",
+                                 "empty supersedes entry", rid, line))
+        return "supersedes", [x for x in parts if x]
+    if k == "tier":
+        return "tier", _TIER_ALIAS.get(v, v)
+    if k == "review":
+        return "rev", v
+    return k, v
 
 
-def _issue(level, code, msg, rid=None, line=0):
-    return {"level": level, "code": code, "message": msg, "id": rid, "line": line}
+def _parse_header_tokens(toks, allowed, issues, line):
+    """Typed defaults from k=v tokens; bad/duplicate/unknown -> issue, skipped.
+    Returns (defaults, eol, sha)."""
+    defaults, eol, sha, seen = {}, None, None, set()
+    for tok in toks:
+        if "=" not in tok:
+            issues.append(_issue("error", "header", f"bad header token {tok}", line=line))
+            continue
+        k, v = tok.split("=", 1)
+        if k in seen:
+            issues.append(_issue("error", "header", f"duplicate header field {k}", line=line))
+            continue
+        seen.add(k)
+        if not v:
+            issues.append(_issue("error", "header", f"empty header field {k}", line=line))
+            continue
+        if k == "eol" and "eol" in allowed:
+            if v in ("0", "1"):
+                eol = int(v)
+            else:
+                issues.append(_issue("error", "header", f"bad eol {v}", line=line))
+            continue
+        if k == "sha" and "sha" in allowed:
+            if re.fullmatch(r"[0-9a-f]{12}", v):
+                sha = v
+            else:
+                issues.append(_issue("error", "header", f"bad sha {v}", line=line))
+            continue
+        if k not in allowed:
+            issues.append(_issue("error", "header", f"bad header field {k}", line=line))
+            continue
+        ck, cv = _convert_field(k, v, issues, None, line)
+        if ck is not None:
+            defaults[ck] = cv
+    return defaults, eol, sha
 
 
 def parse_text(text: str, source: str = "<text>", defaults: dict | None = None):
     """Return (records, verbatim_blocks, issues, includes). Includes not resolved here."""
+    if not isinstance(text, str):
+        raise TypeError("capri text must be str")
     records, verbatim, issues, includes = [], [], [], []
+    if len(text) > MAX_TEXT:
+        return [], [], [_issue("error", "limit", f"input too large > {MAX_TEXT} chars")], []
     defaults = dict(defaults or {})
-    lines, i = text.splitlines(), 0
-    while i < len(lines):
-        raw, ln = lines[i], i + 1
-        i += 1
-        s = raw.strip()
-        if not s:
+    # caller-supplied defaults are typed values keyed by canonical field
+    cost_explicit: list[bool] = []
+    compact = False
+    header_seen = False
+    eol, hsha = 0, None
+    prev_trig: list[str] = []
+    prev_neg: list[str] = []
+    verb: list[str] | None = None
+    verb_discard = False
+    verb_done = False
+    limit_reported = False
+    lines = text.split("\n")  # \n only: CRLF stays byte-exact in verbatim
+    for idx, raw in enumerate(lines):
+        ln = idx + 1
+        if len(raw) > MAX_LINE:
+            issues.append(_issue("error", "limit", f"line too large > {MAX_LINE} chars", line=ln))
+            if verb is None:
+                continue
+        if verb is not None:
+            if raw in ("===end===", "===end===\r"):
+                if not verb_discard:
+                    verbatim.append("\n".join(verb) + ("\n" if eol else ""))
+                    verb_done = True
+                verb = None
+                continue
+            verb.append(raw[1:] if re.match(r"^\\+===end===\r?$", raw) else raw)
             continue
-        if s == "===verbatim===":
-            block = []
-            while i < len(lines) and lines[i].strip() != "===end===":
-                block.append(lines[i]); i += 1
-            i += 1  # skip ===end=== (or EOF)
-            verbatim.append("\n".join(block)); continue
-        if s.startswith("#capri/") and not re.match(r"#capri/1(?=\s|$)", s):
+        if raw in ("===verbatim===", "===verbatim===\r"):
+            verb, verb_discard = [], verb_done
+            if verb_done:
+                issues.append(_issue("error", "verbatim", "multiple verbatim blocks", line=ln))
+            continue
+        s = raw[:-1] if raw.endswith("\r") else raw
+        if re.match(r"#capri/1(?=\s|$)", s):
+            if records or verb_done:
+                issues.append(_issue("error", "header", "misplaced header", line=ln))
+                continue
+            if header_seen:
+                issues.append(_issue("error", "header", "duplicate header", line=ln))
+                continue
+            header_seen, compact = True, True
+            d, e, h = _parse_header_tokens(
+                s.split()[1:], _HEADER_FIELDS | {"eol", "sha"}, issues, ln)
+            defaults.update(d)
+            if e is not None: eol = e
+            if h is not None: hsha = h
+            continue
+        if s.startswith("#capri/"):
             issues.append(_issue("error", "version",
                                  f"unsupported format version {s.split()[0]}", line=ln))
             continue
-        if re.match(r"#capri/1(?=\s|$)", s) or s.startswith("#defaults"):
-            # header defaults merge; eol/sha are core compact-form fields,
-            # not record defaults
-            for tok in s.split()[1:]:
-                if "=" in tok:
-                    k, v = tok.split("=", 1)
-                    if k not in ("eol", "sha"):
-                        defaults[k] = v
+        if re.match(r"#defaults(?=\s|$)", s):
+            d, _, _ = _parse_header_tokens(
+                s.split()[1:], _HEADER_FIELDS | {"supersedes", "sup"}, issues, ln)
+            defaults.update(d)
             continue
-        if s.startswith("#include"):
-            parts = s.split(None, 1)
-            if len(parts) == 2: includes.append(parts[1].strip().strip('"'))
-            else: issues.append(_issue("error", "include", "empty #include", line=ln))
-            continue
-        if s.startswith("#"):
-            continue
-        if not s.startswith("@"):
-            issues.append(_issue("error", "parse", "line does not start with @", line=ln)); continue
-        toks = s.split()
-        if len(toks) < 3:
-            issues.append(_issue("error", "parse", "record needs @id kind body", line=ln)); continue
-        rec = Record(id=toks[0][1:], kind=toks[1], body="", line=ln, source=source)
-        _apply_kv(rec, defaults, issues, ln)
-        j = 2
-        while j < len(toks):
-            tok = toks[j]
-            if tok.startswith("\\") and re.fullmatch(
-                    r"(ev|exp|src|conf|trust|scope|sup|supersedes|rev|review|tier|cost)=\S+|![\w\-,]+",
-                    tok[1:]):
-                toks[j] = tok[1:]; break  # escaped body token
-            if tok == "!-" or re.fullmatch(r"![\w\-äöüß,]+", tok):
-                rec.triggers = [] if tok == "!-" else [x for x in tok[1:].split(",") if x]
-            elif re.fullmatch(r"[a-z][a-z0-9_]*=\S+", tok):
-                k, v = tok.split("=", 1)
-                if k in _FIELDS or k in _META_LIKE:
-                    _apply_kv(rec, {k: v}, issues, ln)
-                else:
-                    break  # timeout=30 is body, as in core
+        if re.match(r"#include(?=\s|$)", s):
+            rest = s[len("#include"):].strip()
+            if len(rest) >= 2 and rest[0] == rest[-1] == '"':
+                rest = rest[1:-1]
+            if rest:
+                includes.append(rest)
             else:
+                issues.append(_issue("error", "include", "empty #include", line=ln))
+            continue
+        if not s.strip() or s.startswith("#"):
+            continue
+        m = _REC.match(s)
+        if not m:
+            issues.append(_issue("error", "parse", "unparsed line", line=ln))
+            continue
+        rid, kind, rest = m.group(1), m.group(2), m.group(3)
+        explicit: dict = {}
+        seen: set[str] = set()
+        trig_seen = False
+        trig, neg = [], []
+        pos = 0
+        for tm in re.finditer(r"\S+", rest):
+            tok = tm.group(0)
+            if tok.startswith("\\") and _needs_escape(tok[1:]):
+                pos = tm.start() + 1
+                break  # escaped body token, not metadata
+            fm = _FIELD.match(tok)
+            if fm:
+                k, v = fm.group(1), fm.group(2)
+                canon = ("trust_tier" if k == "trust" and v in TRUST_TIERS
+                         else "trust" if k in ("conf", "trust")
+                         else "supersedes" if k in ("sup", "supersedes")
+                         else "rev" if k in ("rev", "review") else k)
+                if canon in seen:
+                    issues.append(_issue("error", "duplicate-field",
+                                         f"duplicate meta {canon}", rid, ln))
+                else:
+                    seen.add(canon)
+                    ck, cv = _convert_field(k, v, issues, rid, ln)
+                    if ck is not None:
+                        explicit[ck] = cv
+            elif _FIELDLIKE.match(tok) and tok.split("=", 1)[0] in _META_LIKE:
+                k = tok.split("=", 1)[0]
+                issues.append(_issue("error", "unknown-field",
+                                     f"unknown field {k}", rid, ln))
+                if _SECRET.search(tok):
+                    issues.append(_issue("warn", "secret-like",
+                                         "field looks secret-like (redacted)", rid, ln))
+                pos = tm.start()
+                break  # never silently drop the token from the body
+            elif _FIELDLIKE.match(tok):
+                pos = tm.start()
+                break  # body text like timeout=30 is body, as in core
+            elif _TRIG.match(tok):
+                if trig_seen:
+                    issues.append(_issue("error", "duplicate-field",
+                                         "duplicate meta !", rid, ln))
+                else:
+                    trig_seen = True
+                    inner = tok[1:]
+                    trig, neg = ([], []) if inner == "-" else \
+                        _split_triggers(inner.split(","))
+            else:
+                pos = tm.start()
                 break
-            j += 1
-        rec.body = " ".join(toks[j:])
-        if not rec.cost:
-            rec.cost = len(rec.body) + 24
+            pos = tm.end()
+        body = rest[pos:].strip()
+        rec = Record(id=rid, kind=kind, body=body, line=ln, source=source)
+        for k, v in defaults.items():
+            setattr(rec, k, list(v) if isinstance(v, list) else v)
+        for k, v in explicit.items():
+            setattr(rec, k, v)
+        if trig_seen:
+            rec.triggers, rec.neg = trig, neg
+            prev_trig, prev_neg = list(trig), list(neg)
+        elif compact:
+            rec.triggers, rec.neg = list(prev_trig), list(prev_neg)
+        explicit_cost = "cost" in explicit or "cost" in defaults
+        if not explicit_cost:
+            rec.cost = len(body) + 24
+        if len(records) >= MAX_RECORDS:
+            if not limit_reported:
+                limit_reported = True
+                issues.append(_issue("error", "limit", "too many records", line=ln))
+            continue
         records.append(rec)
-        if len(records) > MAX_RECORDS:
-            issues.append(_issue("error", "limit", "too many records", line=ln)); break
+        cost_explicit.append(explicit_cost)
+    if verb is not None:
+        issues.append(_issue("error", "verbatim", "unterminated verbatim block"))
+    if hsha and (not verbatim
+                 or hashlib.sha256(verbatim[0].encode()).hexdigest()[:12] != hsha):
+        issues.append(_issue("error", "src-drift", "verbatim hash mismatch"))
     if verbatim:  # compact ^<n> refs resolve against the first block
         vlines = verbatim[0].split("\n")
-        for rec in records:
-            m = re.fullmatch(r"\^(\d+)", rec.body)
-            if m and int(m.group(1)) < len(vlines):
+        if eol and vlines and vlines[-1] == "":
+            vlines = vlines[:-1]
+        for rec, was_explicit in zip(records, cost_explicit):
+            m = _REF.match(rec.body)
+            if m and len(m.group(1)) <= 9 and int(m.group(1)) < len(vlines):
                 rec.body = vlines[int(m.group(1))].strip().lstrip("-* ").strip()
-                rec.cost = len(rec.body) + 24
+                if not was_explicit:
+                    rec.cost = len(rec.body) + 24
     return records, verbatim, issues, includes
+
+
+def _check_surrogates(obj) -> None:
+    if isinstance(obj, str):
+        if any(0xD800 <= ord(c) <= 0xDFFF for c in obj):
+            raise ValueError("lone surrogate in JSON string")
+    elif isinstance(obj, dict):
+        for k, v in obj.items():
+            _check_surrogates(k); _check_surrogates(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            _check_surrogates(v)
+
+
+def _reject_constant(x):
+    raise ValueError(f"invalid JSON constant {x}")
 
 
 def parse_jsonl(text: str, source: str = "<jsonl>"):
     records, issues = [], []
-    for ln, line in enumerate(text.splitlines(), 1):
+    if len(text) > MAX_TEXT:
+        return [], [_issue("error", "limit", f"input too large > {MAX_TEXT} chars")]
+    for ln, line in enumerate(text.split("\n"), 1):
         if not line.strip():
             continue
+        if len(line) > MAX_LINE:
+            issues.append(_issue("error", "limit", "line too large", line=ln))
+            continue
         try:
-            r = Record.from_dict(json.loads(line)); r.line, r.source = ln, source
+            obj = json.loads(line, parse_constant=_reject_constant)
+            _check_surrogates(obj)
+            r = Record.from_dict(obj)
+            r.line, r.source = ln, source
             records.append(r)
+            if len(records) > MAX_RECORDS:
+                records.pop()
+                issues.append(_issue("error", "limit", "too many records", line=ln))
+                break
         except Exception as e:  # noqa: BLE001 - reported as issue, not raised
             issues.append(_issue("error", "jsonl", str(e), line=ln))
     return records, issues
+
+
+def _graph(records):
+    ids = {r.id for r in records}
+    graph: dict[str, list[str]] = {i: [] for i in ids}
+    seen_edges = set()
+    for r in records:
+        for t in r.supersedes:
+            if t in ids and t != r.id and (r.id, t) not in seen_edges:
+                seen_edges.add((r.id, t))
+                graph[r.id].append(t)
+    return graph
+
+
+def _cyclic_nodes(graph: dict[str, list[str]]) -> set[str]:
+    """Nodes in a supersedes SCC of size > 1. Iterative Kosaraju, O(N+E)."""
+    visited, order = set(), []
+    for start in graph:
+        if start in visited:
+            continue
+        stack = [(start, 0)]
+        visited.add(start)
+        while stack:
+            node, i = stack[-1]
+            if i < len(graph[node]):
+                stack[-1] = (node, i + 1)
+                nxt = graph[node][i]
+                if nxt not in visited:
+                    visited.add(nxt)
+                    stack.append((nxt, 0))
+            else:
+                order.append(node)
+                stack.pop()
+    rev: dict[str, list[str]] = {i: [] for i in graph}
+    for a, bs in graph.items():
+        for b in bs:
+            rev[b].append(a)
+    cyclic, assigned = set(), set()
+    for start in reversed(order):
+        if start in assigned:
+            continue
+        comp, stack = [], [start]
+        assigned.add(start)
+        while stack:
+            node = stack.pop()
+            comp.append(node)
+            for nxt in rev[node]:
+                if nxt not in assigned:
+                    assigned.add(nxt)
+                    stack.append(nxt)
+        if len(comp) > 1:
+            cyclic.update(comp)
+    return cyclic
+
+
+def _cycle_issues(records, graph) -> list[dict]:
+    """Iterative DFS; one issue per back edge. No recursion, O(N+E)."""
+    issues = []
+    line_of = {}
+    for r in records:
+        line_of.setdefault(r.id, r.line)
+    color: dict[str, int] = {}
+    for start in graph:
+        if color.get(start):
+            continue
+        path = [start]
+        path_pos = {start: 0}
+        color[start] = 1
+        stack = [(start, 0)]
+        while stack:
+            node, i = stack[-1]
+            if i < len(graph[node]):
+                stack[-1] = (node, i + 1)
+                nxt = graph[node][i]
+                if color.get(nxt) == 1:
+                    cyc = path[path_pos[nxt]:] + [nxt]
+                    issues.append(_issue("error", "supersedes-cycle",
+                                         "cycle: " + "->".join(cyc),
+                                         node, line_of.get(node, 0)))
+                elif not color.get(nxt):
+                    color[nxt] = 1
+                    path_pos[nxt] = len(path)
+                    path.append(nxt)
+                    stack.append((nxt, 0))
+            else:
+                color[node] = 2
+                path.pop()
+                del path_pos[node]
+                stack.pop()
+    return issues
 
 
 def validate_records(records: list[Record], today: date | None = None) -> list[dict]:
@@ -240,7 +590,7 @@ def validate_records(records: list[Record], today: date | None = None) -> list[d
         if r.id in seen:
             issues.append(_issue("error", "dup-id", f"duplicate id {r.id}", r.id, r.line))
         seen[r.id] = r
-        if not r.id or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", r.id):
+        if not r.id or not _ID.fullmatch(r.id):
             issues.append(_issue("error", "id", "bad id", r.id, r.line))
         if r.kind not in KINDS:
             issues.append(_issue("error", "kind", f"unknown kind {r.kind}", r.id, r.line))
@@ -248,68 +598,59 @@ def validate_records(records: list[Record], today: date | None = None) -> list[d
             issues.append(_issue("error", "ev", f"unknown evidence {r.ev}", r.id, r.line))
         if r.tier not in TIERS:
             issues.append(_issue("error", "tier", f"unknown tier {r.tier}", r.id, r.line))
-        if not (0.0 <= r.trust <= 1.0):
+        if not isinstance(r.trust, (int, float)) or isinstance(r.trust, bool) \
+                or not math.isfinite(r.trust) or not (0.0 <= r.trust <= 1.0):
             issues.append(_issue("error", "trust", "trust outside 0..1", r.id, r.line))
-        if r.cost <= 0:
+        if r.trust_tier is not None and r.trust_tier not in TRUST_TIERS:
+            issues.append(_issue("error", "trust", f"bad trust tier {r.trust_tier}", r.id, r.line))
+        if r.trust_tier == "external" and r.kind in ("g", "r"):
+            issues.append(_issue("error", "trust", "untrusted policy", r.id, r.line))
+        if not isinstance(r.cost, int) or isinstance(r.cost, bool) or r.cost <= 0:
             issues.append(_issue("error", "cost", "cost must be > 0", r.id, r.line))
-        if not r.body.strip():
+        if _REF.match(r.body or ""):
+            issues.append(_issue("error", "ref", f"bad ref {r.body}", r.id, r.line))
+        elif not (r.body or "").strip():
             issues.append(_issue("error", "body", "empty body", r.id, r.line))
-        if not re.fullmatch(r"[\w.:/*-]+", r.scope or ""):
+        if not r.scope or not _SCOPE.fullmatch(r.scope):
             issues.append(_issue("error", "scope", f"bad scope {r.scope!r}", r.id, r.line))
         if r.exp:
-            try:
-                if date.fromisoformat(r.exp) < today:
-                    issues.append(_issue("warn", "expired", f"expired {r.exp}", r.id, r.line))
-            except ValueError:
+            if not _valid_date(r.exp):
                 issues.append(_issue("error", "exp", f"bad exp {r.exp!r}", r.id, r.line))
+            elif date.fromisoformat(r.exp) < today:
+                issues.append(_issue("warn", "expired", f"expired {r.exp}", r.id, r.line))
         if r.rev and not _valid_date(r.rev):
             issues.append(_issue("error", "rev", f"bad rev {r.rev!r}", r.id, r.line))
         if r.ev == "verified" and not r.src:
             issues.append(_issue("warn", "src", "verified without src", r.id, r.line))
-        if _SECRET.search(r.body):
+        if _SECRET.search(r.body or ""):
             issues.append(_issue("warn", "secret-like", "body looks secret-like (redacted)", r.id, r.line))
-        if r.id in r.supersedes:
-            issues.append(_issue("error", "supersedes", "self-supersede", r.id, r.line))
+        for t in r.supersedes:
+            if not t:
+                issues.append(_issue("error", "supersedes", "empty supersedes entry", r.id, r.line))
+            elif t == r.id:
+                issues.append(_issue("error", "supersedes", "self-supersede", r.id, r.line))
+        for t in list(r.triggers) + list(r.neg):
+            if not t or not re.fullmatch(r"[\w\-äöüß]+", t, re.UNICODE):
+                issues.append(_issue("error", "trigger", f"bad trigger {t!r}", r.id, r.line))
+    ids = {r.id for r in records}
     for r in records:
         for t in r.supersedes:
-            if t not in seen:
-                issues.append(_issue("warn", "supersedes-missing", f"supersedes unknown {t}", r.id, r.line))
-    # supersedes cycle detection (DFS, iterative)
-    graph = {r.id: [t for t in r.supersedes if t in seen] for r in records}
-    state: dict[str, int] = {}
-    def visit(n, stack):
-        state[n] = 1
-        for m in graph.get(n, []):
-            if state.get(m) == 1:
-                issues.append(_issue("error", "supersedes-cycle",
-                                     "cycle: " + "->".join(stack + [n, m]), n))
-            elif state.get(m, 0) == 0:
-                visit(m, stack + [n])
-        state[n] = 2
-    for n in graph:
-        if state.get(n, 0) == 0:
-            visit(n, [])
+            if t and t not in ids:
+                issues.append(_issue("warn", "supersedes-missing",
+                                     f"supersedes unknown {t}", r.id, r.line))
+    issues.extend(_cycle_issues(records, _graph(records)))
     return issues
 
 
 def _authorized_superseded(records, today, scope=None):
     """Mirror core: verified/reported only, evidence >= target, gate/rule
-    only by same kind, unexpired superseder, scope-applicable, cycle-safe."""
+    only by same kind, unexpired superseder, scope-applicable, cycle-safe,
+    external trust tier never retires. O(N+E)."""
     by = {r.id: r for r in records}
-    graph = {r.id: [t for t in r.supersedes if t in by and t != r.id]
-             for r in records}
-    cyclic = set()
-    for start in graph:
-        seen, stack = set(), list(graph[start])
-        while stack:
-            cur = stack.pop()
-            if cur == start:
-                cyclic.add(start); break
-            if cur not in seen:
-                seen.add(cur); stack.extend(graph.get(cur, []))
+    cyclic = _cyclic_nodes(_graph(records))
     out = set()
     for r in records:
-        if r.ev not in ("verified", "reported"):
+        if r.ev not in ("verified", "reported") or r.trust_tier == "external":
             continue
         if r.exp and (not _valid_date(r.exp)
                       or date.fromisoformat(r.exp) < today):
@@ -330,8 +671,6 @@ def _authorized_superseded(records, today, scope=None):
                 continue
             out.add(t)
     return out
-
-
 class Capri:
     """Runtime over one .capri/.jsonl file (plus #include closure)."""
 
@@ -370,7 +709,10 @@ class Capri:
         seen = seen | {p}
         if p.stat().st_size > MAX_BYTES:
             return [], [], [_issue("error", "limit", f"{p.name} exceeds {MAX_BYTES} bytes")]
-        text = p.read_text(encoding="utf-8")
+        try:
+            text = p.read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as e:
+            return [], [], [_issue("error", "include-read", f"cannot read {p.name}: {e}")]
         if p.suffix == ".jsonl":
             recs, iss = parse_jsonl(text, source=p.name)
             return recs, [], iss
@@ -420,75 +762,102 @@ class Capri:
     def retrieve(self, query: str, k: int = 10, budget: int | None = None,
                  budget_tier: str = "small", scope: str | None = None,
                  max_tier: str = "cold", include_superseded: bool = False,
-                 include_expired: bool = False, today: date | None = None) -> list[dict]:
+                 include_expired: bool = False, include_failed: bool = False,
+                 today: date | None = None) -> list[dict]:
         """BM25-lite + trigger boost, packed greedily (score/cost) into budget chars."""
+        if not isinstance(query, str):
+            raise TypeError("query must be str")
+        if isinstance(k, bool) or not isinstance(k, int) or k < 0:
+            raise ValueError("k must be a non-negative integer")
+        if budget is not None and (isinstance(budget, bool)
+                                   or not isinstance(budget, int) or budget < 0):
+            raise ValueError("budget must be a non-negative integer")
+        if budget_tier not in BUDGET_TIERS:
+            raise ValueError(f"budget_tier must be one of {sorted(BUDGET_TIERS)}")
         if budget is None:
-            if budget_tier not in BUDGET_TIERS:
-                raise ValueError(f"budget_tier must be one of {sorted(BUDGET_TIERS)}")
             budget = BUDGET_TIERS[budget_tier]
-        today = today or date.today()
-        if k <= 0 or (budget is not None and budget < 0):
-            return []
+        max_tier = _TIER_ALIAS.get(max_tier, max_tier)
         if max_tier not in TIERS:
             raise ValueError(f"max_tier must be one of {sorted(TIERS)}")
-        q = _tokens(query)
+        if scope is not None and not isinstance(scope, str):
+            raise ValueError("scope must be a string")
+        scope = scope.rstrip("/") or None if scope else None
+        if today is not None and not isinstance(today, date):
+            raise ValueError("today must be a date")
+        today = today or date.today()
+        if k == 0 or budget == 0:
+            return []
+        negq = {w for w in re.findall(r"(?:^|\s)-([^\W_]{2,})", query.lower(),
+                                      re.UNICODE) if w not in _STOP}
+        q = list(dict.fromkeys(t for t in _tokens(query) if t not in negq))
         if not q:
             return []
-        df: dict[str, int] = {}
-        docs = {}
+        qset = set(q)
+        superseded = set() if include_superseded else \
+            _authorized_superseded(self.records, today, scope)
+        df: Counter = Counter()
+        docs: list[tuple[Counter, set, set]] = []
         for r in self.records:
-            toks = _tokens(r.body) + [t.lower() for t in r.triggers]
-            docs[r.id] = toks
-            for t in set(toks):
-                df[t] = df.get(t, 0) + 1
+            counts = Counter(_tokens(r.body))
+            trig_parts = {p for t in r.triggers
+                          for p in t.lower().split("-") if len(p) >= 2}
+            neg_parts = {p for t in r.neg
+                         for p in t.lower().split("-") if len(p) >= 2}
+            docs.append((counts, trig_parts, neg_parts))
+            for t in set(counts) | trig_parts:
+                df[t] += 1
         n = max(len(self.records), 1)
         scored = []
-        for r in self.records:
+        for idx, r in enumerate(self.records):
             if TIERS.get(r.tier, 1) > TIERS[max_tier]:
                 continue
-            if scope and not (r.scope == scope or r.scope.startswith(scope.rstrip("/") + "/")
+            if scope and not (r.scope == scope
+                              or (r.scope or "").startswith(scope + "/")
                               or r.scope == "global"):
                 continue
-            if not include_superseded and r.id in _authorized_superseded(
-                    self.records, today, scope):
+            if r.id in superseded:
                 continue
-            if r.ev == "failed":
+            if r.ev == "failed" and not include_failed:
                 continue
             if not include_expired and r.exp:
-                try:
-                    if date.fromisoformat(r.exp) < today:
-                        continue
-                except ValueError:
+                if not _valid_date(r.exp) or date.fromisoformat(r.exp) < today:
                     continue  # invalid expiry fails closed
-            toks, score = docs[r.id], 0.0
+            counts, trig_parts, neg_parts = docs[idx]
+            if neg_parts & qset:
+                continue
+            if negq and (negq & (set(counts) | trig_parts)):
+                continue
+            score = 0.0
             for t in q:
-                tf = toks.count(t)
+                tf = counts.get(t, 0)
                 if tf:
-                    idf = math.log(1 + (n - df.get(t, 0) + 0.5) / (df.get(t, 0) + 0.5))
+                    idf = math.log(1 + (n - df[t] + 0.5) / (df[t] + 0.5))
                     score += idf * tf / (tf + 1.2)
-                if t in [x.lower() for x in r.triggers]:
+                if t in trig_parts:
                     score += 1.5
             if score <= 0:
                 continue
-            score *= (0.5 + 0.5 * r.trust) * EVIDENCE.get(r.ev, 0.4)
+            trust = min(1.0, max(0.0, r.trust)) \
+                if isinstance(r.trust, (int, float)) and math.isfinite(r.trust) else 0.5
+            score *= (0.5 + 0.5 * trust) * EVIDENCE.get(r.ev, 0.4)
             score *= {"hot": 1.2, "warm": 1.0, "cold": 0.7}.get(r.tier, 1.0)
-            scored.append((score, r))
-        # budget packing: value density first, then present by score
+            scored.append((score, idx, r))
+        eff = lambda r: max(r.cost, 1) if isinstance(r.cost, int) else 1
         picked, used = [], 0
-        for score, r in sorted(scored, key=lambda x: (x[1].kind != "g", -x[0] / max(x[1].cost, 1))):
+        for score, idx, r in sorted(
+                scored, key=lambda x: (x[2].kind != "g", -x[0] / eff(x[2]), x[1])):
             if len(picked) >= k:
                 break
-            if used + r.cost > budget and picked:
-                continue
-            if used + r.cost > budget and not picked and budget < r.cost:
+            if used + eff(r) > budget:
                 continue  # nothing fits honestly; do not silently overflow
-            picked.append((score, r)); used += r.cost
-        picked.sort(key=lambda x: (x[1].kind != "g", -x[0]))
+            picked.append((score, idx, r)); used += eff(r)
+        picked.sort(key=lambda x: (x[2].kind != "g", -x[0], x[1]))
         out = [{"id": r.id, "kind": r.kind, "body": r.body, "ev": r.ev, "trust": r.trust,
                 "scope": r.scope, "tier": r.tier, "cost": r.cost,
-                "score": round(s, 4)} for s, r in picked]
+                "score": round(s, 4)} for s, _, r in picked]
         self._emit("retrieve",
-                   query_hash=hashlib.sha256(query.encode()).hexdigest()[:16],
+                   query_hash=hashlib.sha256(
+                       query.encode("utf-8", "surrogatepass")).hexdigest()[:16],
                    ids=[o["id"] for o in out], budget=budget, used=used, scope=scope)
         return out
 
@@ -496,11 +865,11 @@ class Capri:
         r = self._get(rid); today = today or date.today()
         fresh = 1.0
         if r.exp:
-            try:
+            if not _valid_date(r.exp):
+                fresh = 0.0  # invalid expiry fails closed, as in retrieve/validate
+            else:
                 days = (date.fromisoformat(r.exp) - today).days
                 fresh = 0.2 if days < 0 else min(1.0, 0.5 + days / 365)
-            except ValueError:
-                fresh = 0.0  # invalid expiry fails closed, as in retrieve/validate
         superseded = r.id in self.superseded_by
         score = EVIDENCE.get(r.ev, 0.4) * (0.4 + 0.6 * r.trust) * fresh
         if superseded:
@@ -521,23 +890,25 @@ class Capri:
         if r.exp: bits.append(f"expires: {r.exp}")
         if r.supersedes: bits.append("supersedes: " + ", ".join(r.supersedes))
         if rid in self.superseded_by:
+            auth = rid in _authorized_superseded(self.records, date.today())
             bits.append("superseded by: " + ", ".join(self.superseded_by[rid])
-                        + " (excluded from retrieve by default)")
+                        + (" (excluded from retrieve by default)" if auth
+                           else " (not authorized to retire it)"))
         return "\n".join(bits)
 
     def trace(self, rid: str) -> dict:
         self._get(rid)
-        ancestors, stack, seen = [], list(self.by_id[rid].supersedes), set()
+        ancestors, stack, seen = [], deque(self.by_id[rid].supersedes), set()
         while stack:
-            cur = stack.pop(0)
+            cur = stack.popleft()
             if cur in seen:
                 continue
             seen.add(cur); ancestors.append(cur)
             if cur in self.by_id:
                 stack.extend(self.by_id[cur].supersedes)
-        descendants, stack, seen2 = [], list(self.superseded_by.get(rid, [])), set()
+        descendants, stack, seen2 = [], deque(self.superseded_by.get(rid, [])), set()
         while stack:
-            cur = stack.pop(0)
+            cur = stack.popleft()
             if cur in seen2:
                 continue
             seen2.add(cur); descendants.append(cur)
@@ -551,8 +922,9 @@ class Capri:
         for rid in sorted(mine & theirs):
             a, b = self.by_id[rid], o.by_id[rid]
             diff = {f: [getattr(a, f), getattr(b, f)]
-                    for f in ("kind", "ev", "trust", "scope", "tier", "body", "exp",
-                              "src", "supersedes", "triggers", "cost")
+                    for f in ("kind", "ev", "trust", "trust_tier", "scope", "tier", "body",
+                              "exp", "src", "supersedes", "triggers", "neg",
+                              "cost", "rev")
                     if getattr(a, f) != getattr(b, f)}
             if diff:
                 changed.append({"id": rid, "diff": diff})
@@ -589,7 +961,7 @@ class Capri:
 
     def export(self, fmt: str = "jsonl", path: str | Path | None = None) -> str:
         if fmt == "jsonl":
-            out = "\n".join(json.dumps(r.to_dict(), separators=(",", ":")) for r in self.records) + "\n"
+            out = "\n".join(json.dumps(r.to_dict(), separators=(",", ":"), allow_nan=False) for r in self.records) + "\n"
         elif fmt == "capri":
             out = "#capri/1\n" + "\n".join(r.render() for r in self.records) + "\n"
         elif fmt == "md":

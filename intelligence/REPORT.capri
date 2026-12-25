@@ -12,7 +12,7 @@ benchmarks are the least tautological.
 
 ## Files
 - `intelligence.py` — all primitives (below)
-- `test_intelligence.py` — 18 unit tests, all passing (`python3 -m unittest -v`)
+- `test_intelligence.py` — 22 unit tests, all passing (`python3 -m unittest -v`)
 - `benchmark.py` — seeded benchmark vs baselines (`python3 benchmark.py`)
 
 ## Coverage map

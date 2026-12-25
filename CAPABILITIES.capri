@@ -1,19 +1,19 @@
-#capri/1 src=CAPABILITIES.md eol=1
-@1 f !what,capri,can ^2
+#capri/1 src=CAPABILITIES.capri eol=1
+@1 f !capri,can ^2
 @2 f !ask,get,slice ^7
 @3 f ^8
 @4 f ^9
-@5 f ev=verified !records,that,know ^13
+@5 f ev=verified !records,know ^13
 @6 f ^14
 @7 f ^15
 @8 f ^16
-@9 f !memory,that,expires ^20
+@9 f !memory,expires ^20
 @10 f ^21
 @11 f ^22
-@12 g !triggers,the,right ^26
+@12 g !triggers,right ^26
 @13 r ^27
 @14 r ^28
-@15 r !skills,as,records ^32
+@15 r !skills,records ^32
 @16 f ^33
 @17 f ^34
 @18 f !validation,before,trust ^38
@@ -40,7 +40,7 @@ Demo: `python3 demos/demo_query.py`
 ## Records that know how sure they are
 
 Each record carries an evidence label — `verified`, `reported`,
-`inferred`, `unknown` — so an agent can tell a checked fact from a
+`inferred`, `unverified`, `waived`, `failed` — so an agent can tell a checked fact from a
 guess at read time, not by vibes.
 Example: [examples/memory.capri](examples/memory.capri)
 
@@ -78,5 +78,5 @@ fidelity matters. Demo: `python3 demos/demo_convert.py`
 
 The whole SDK is a single stdlib-only Python file: parse, validate,
 query, convert. Copy it anywhere an agent runs.
-See [USAGE.md](USAGE.capri) and [SPEC.md](SPEC.capri).
+See [USAGE.capri](USAGE.capri) and [SPEC.capri](SPEC.capri).
 ===end===

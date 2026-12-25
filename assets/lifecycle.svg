@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 210" role="img" aria-label="A record is born with evidence, surfaces when its trigger fires, then expires instead of going silently stale">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 210" role="img" aria-label="A record authored with an evidence label surfaces when its trigger fires, then expires instead of going silently stale">
 <title>Record lifecycle: born → surfaces → expires</title>
 <defs>
  <path id="wire1" d="M300,95 L470,95" fill="none"/>
@@ -35,7 +35,7 @@
 <g style="animation:born 7s ease-in-out infinite">
  <rect x="60" y="50" width="240" height="92" rx="12" fill="#0e1a11" stroke="#00fe6b"/>
  <text x="82" y="88" font-size="17" class="ink">@7 f ev=verified</text>
- <text x="82" y="114" font-size="14" class="mut">born with evidence + source</text>
+ <text x="82" y="114" font-size="14" class="mut">authored with an evidence label</text>
  <circle cx="272" cy="72" r="5" fill="#00fe6b"/>
 </g>
 <g style="animation:wake 7s ease-in-out infinite">
@@ -46,7 +46,7 @@
 <g class="pop"><circle cx="730" cy="55" r="13" fill="#2e9bff"/><text x="724" y="61" font-size="15" fill="#04150a" font-family="ui-monospace,monospace" font-weight="700">!</text></g>
 <g style="animation:fade 7s ease-in-out infinite">
  <rect x="910" y="50" width="230" height="92" rx="12" fill="#171106" stroke="#ffb454"/>
- <text x="932" y="88" font-size="17" class="ink">exp=2027-01-23</text>
+ <text x="932" y="88" font-size="17" class="ink">exp=2028-01-23</text>
  <text x="932" y="114" font-size="14" class="mut">expires — never silently stale</text>
  <rect x="932" y="122" width="186" height="7" rx="3.5" fill="#2a1d08"/>
  <rect class="drain" x="932" y="122" width="186" height="7" rx="3.5" fill="#ffb454"/>
@@ -54,5 +54,5 @@
 <!-- ticking clock -->
 <circle cx="1086" cy="78" r="15" fill="none" stroke="#ffb454" stroke-width="2"/>
 <line class="hand" x1="1086" y1="78" x2="1086" y2="67" stroke="#ffb454" stroke-width="2" stroke-linecap="round"/>
-<text x="60" y="186" font-size="14" class="mut">every record carries its own evidence, trigger and expiry — the file maintains itself</text>
+<text x="60" y="186" font-size="14" class="mut">records can carry evidence, triggers and expiry — stale ones flag instead of posing as current</text>
 </svg>

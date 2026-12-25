@@ -1,13 +1,11 @@
-# GitHub Actions workflow for lane4 eval/tooling.
-# BLOCKER (2026-12-24): this file lives in lane4/ci/ only. It does NOT run
-# until copied to <repo>/.github/workflows/capri-lane4.yml and pushed.
-# Lane rule was "no edits outside lane4", and GitHub work is stopped pending
-# maintainer approval (rate-limit stop, 2026-12-23) — so no push was attempted.
-# Paths below assume lane4 content lands at repo root as lane4/; adjust if not.
-name: capri-lane4
+# GitHub Actions workflow for tooling eval/tooling.
+# BLOCKER: this file lives in tooling/ci/ only. It does NOT run until
+# copied to <repo>/.github/workflows/capri-lane4.yml and pushed.
+# Paths below assume the current repo layout (tooling/ at repo root).
+name: capri-tooling
 on:
-  push: {paths: ["lane4/**", ".github/workflows/capri-lane4.yml"]}
-  pull_request: {paths: ["lane4/**"]}
+  push: {paths: ["tooling/**", "mcp_server.py", "tests/test_deep_mcp_tooling.py", ".github/workflows/capri-lane4.yml"]}
+  pull_request: {paths: ["tooling/**", "mcp_server.py", "tests/test_deep_mcp_tooling.py"]}
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -16,11 +14,12 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
       - name: unit tests (stdlib only, no installs)
-        working-directory: lane4
-        run: python3 -m unittest discover -s tests -v
+        run: |
+          python3 -m unittest discover -s tooling/tests -v
+          python3 -m unittest tests.test_deep_mcp_tooling tests.test_mcp_stdio -v
+          python3 mcp_server.py --selftest
       - name: benchmark smoke (seeded, deterministic corpus)
-        working-directory: lane4
+        working-directory: tooling
         run: python3 benchmark.py --out /tmp/bench && cat /tmp/bench/benchmark.md
       - name: validate fixtures
-        working-directory: lane4
-        run: python3 capri.py validate fixtures/sample.capri fixtures/sample-v2.capri
+        run: python3 tooling/capri.py validate tooling/fixtures/sample.capri tooling/fixtures/sample-v2.capri

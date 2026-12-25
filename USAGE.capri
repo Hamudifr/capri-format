@@ -1,10 +1,10 @@
-#capri/1 src=USAGE.md eol=1
-@1 f !using,the,capri ^2
+#capri/1 src=USAGE.capri eol=1
+@1 f !using,capri ^2
 @2 f !command,line ^7
 @3 r ^8
 @4 r ^9
 @5 f ^10
-@6 f !from,python ^16
+@6 f !python ^16
 @7 f ^18
 @8 f ^19
 @9 f ^20
@@ -48,15 +48,15 @@ for r in query(recs, "when do I stop optimizing", top=2):
 ## Record anatomy
 
 ```text
-@1 g ev=verified exp=2027-06-01 !email,send,approval Never send without approval
+@1 g ev=verified exp=2028-06-01 !email,send,approval Never send without approval
 │  │ │           │               │                     └ body: the knowledge
 │  │ │           │               └ triggers: surface on these words
 │  │ │           └ expiry: re-verify after this date
-│  │ └ evidence: verified / reported / inferred / unknown
-│  └ kind: g guardrail, r rule, s skill, f fact, d decision, p procedure, n note
+│  │ └ evidence: verified/reported/inferred/unverified/waived/failed
+│  └ kind: g gate, r rule, s skill, t state, p pointer, f fact, d decision, q question
 └ id: unique inside the file
 ```
 
-Full grammar and conformance levels: [SPEC.md](SPEC.capri).
+Full grammar and conformance levels: [SPEC.capri](SPEC.capri).
 Runnable demos: [demos/](demos/). Examples: [examples/](examples/).
 ===end===

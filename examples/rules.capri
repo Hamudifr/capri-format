@@ -1,7 +1,7 @@
 #capri/1
-# example: guardrail rules an agent surfaces by trigger
-@1 g ev=verified src=example !email,send,approval Never send email without explicit approval of the exact text
-@2 g ev=verified src=example !delete,destructive,approval Destructive actions need explicit approval and a rollback plan
-@3 g ev=verified src=example !secret,credential,share Never share secrets or credentials in chat, logs or files
-@4 r ev=verified src=example !claim,proof,evidence Claims like done, fixed or better need evidence in the same report
-@5 r ev=verified src=example !skill,task,start Check all skill triggers before starting a task; read the relevant ones
+# example: gate/rule records an agent surfaces by trigger
+@1 g ev=verified src=examples/rules.capri !email,send,approval Never send email without explicit approval of the exact text
+@2 g ev=verified src=examples/rules.capri !delete,destructive,approval Destructive actions need explicit approval and a rollback plan
+@3 g ev=verified src=examples/rules.capri !secret,credential,share Never share secrets or credentials in chat, logs or files
+@4 r ev=verified src=examples/rules.capri !claim,proof,evidence Claims like done, fixed or better need evidence in the same report
+@5 r ev=verified src=examples/rules.capri !skill,task,start Check all skill triggers before starting a task; read the relevant ones

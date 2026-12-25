@@ -1,4 +1,4 @@
-#capri/1 src=benchmarks/README.md eol=1 sha=3b94b2d4b906
+#capri/1 src=benchmarks/README.md eol=1 sha=49caad9f50fc
 @1 f !benchmarks ^2
 @2 f ^5
 @3 f !typo,questions,default ^13
@@ -20,10 +20,14 @@ python3 benchmarks/bench.py
 # typo questions: default recall@3=0.00, fuzzy=True recall@3=0.80
 ```
 
-Asymmetry, stated plainly: the hybrid ranker uses authored
-triggers/evidence metadata that plain Markdown lines do not carry.
-The measured win is the metadata mechanism, not the file extension.
+Asymmetry, stated plainly: Markdown/JSON/YAML baselines embed
+kind/evidence/triggers in chunk text and are charged full chunk
+chars; capri ranks with authored metadata and is charged body chars
+only. The win is the metadata mechanism plus slice accounting, not
+the file extension alone. Sets: architecture 50 tasks (20+10+20),
+format 40 questions, typo 20 topics — separate denominators.
 
-Larger measured numbers from a real agent knowledge base, with
-denominators: [../BENCHMARK.capri](../BENCHMARK.capri).
+All sets with denominators, plus reported real-file dogfood and
+demoted historical numbers: [../BENCHMARK.capri](../BENCHMARK.capri),
+[REAL-REPO.capri](REAL-REPO.capri), [evals/README.capri](evals/README.capri).
 ===end===

@@ -82,9 +82,9 @@
 <text x="68" y="244" font-size="18" class="mut">typed · evidence-labelled · expiring · trigger-indexed records</text>
 <!-- cycling queries -->
 <g font-size="17" class="mut">
- <text x="68" y="318" style="animation:qcycle 9s linear infinite">$ capri query "can I send email?"</text>
- <text x="68" y="318" opacity="0" style="animation:qcycle 9s linear -3s infinite">$ capri query "when do I stop optimizing?"</text>
- <text x="68" y="318" opacity="0" style="animation:qcycle 9s linear -6s infinite">$ capri validate knowledge.capri</text>
+ <text x="68" y="318" style="animation:qcycle 9s linear infinite">$ capri query rules.capri can I send email</text>
+ <text x="68" y="318" opacity="0" style="animation:qcycle 9s linear -3s infinite">$ capri query skill.capri when do I stop optimizing</text>
+ <text x="68" y="318" opacity="0" style="animation:qcycle 9s linear -6s infinite">$ capri query rules.capri email and optimize</text>
 </g>
 <text x="68" y="350" font-size="17" class="acc">→ 2 records caught · the rest stays asleep</text>
 <!-- slice meter: 2 of 8 loaded -->

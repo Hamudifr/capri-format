@@ -200,6 +200,8 @@ class Security(unittest.TestCase):
 
     def test_lease_fencing_memory_and_last_admin(self):
         L, s = self._store()
+        s.grant("alice", "team", "write", by="admin")
+        s.grant("bob", "team", "write", by="admin")
         lease = s.acquire_lease("team:k", "alice", ttl=10, now=100.0)
         s.release_lease("team:k", "alice", lease.fencing_token)
         s.acquire_lease("team:k", "bob", ttl=10, now=101.0)
@@ -236,7 +238,8 @@ class Intelligence(unittest.TestCase):
         self.assertTrue(idx.search("email"))
         idx.add("b", "database postgres storage")
         self.assertEqual(idx.search("database")[0]["id"], "b")
-        self.assertEqual(idx.search("email", k=-1), [])
+        with self.assertRaises(ValueError):
+            idx.search("email", k=-1)
         base = I.keyword_baseline_search([("a", "email email email")], "email approval")
         self.assertLessEqual(base[0]["score"], 1.0)
 

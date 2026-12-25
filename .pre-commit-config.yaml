@@ -3,6 +3,11 @@ repos:
     hooks:
       - id: capri-validate
         name: capri validate
-        entry: python3 capri_sdk.py validate
+        entry: python3 tooling/capri.py validate
         language: system
-        files: \.capri$
+        files: \.capri3?$
+      - id: capri-fmt-check
+        name: capri fmt --check
+        entry: python3 tooling/capri.py fmt --check
+        language: system
+        files: \.capri3?$

@@ -61,11 +61,73 @@ t("conformance aliases unknown", () => {
   const bad = parse("@1 f confidence=0.9 body here\n");
   assert.ok(parse("@1 f bogus=1 body here\n").records[0].body.includes("bogus=1"));
   assert.ok(bad.issues.some((i) => i.code === "unknown-field" && i.level === "error"));
-  assert.ok(!bad.records[0].body.includes("confidence"));
+  assert.equal(bad.records[0].body, "confidence=0.9 body here");  // core: never drop
 });
 t("ranking parity failed invalid-exp empty", () => {
   const { records } = parse("@1 f ev=failed !email Email failed claim\n@2 f exp=bogus !email Email bad expiry\n@3 g ev=verified !email Email gate\n@4 f ev=verified !email Email fact fact fact\n");
   assert.deepEqual(query(records, "email").map((r) => r.id), ["3", "4"]);
   assert.deepEqual(query(records, ""), []);
 });
-console.log(`${n}/8 TS tests passed`);
+t("header tab inherit neg include verbatim sha", () => {
+  const p = parse("#capri/1\tev=reported\n@1 f !email,-spam Email body\n@2 f Second body\n@3 f !- Third body\n");
+  assert.equal(p.records[0].ev, "reported");
+  assert.deepEqual([p.records[1].triggers, p.records[1].neg], [["email"], ["spam"]]);
+  assert.deepEqual(p.records[2].triggers, []);
+  assert.deepEqual(query(p.records, "email spam"), []);
+  assert.deepEqual(query(p.records, "email -spam").map((r) => r.id), ["1", "2"]);
+  const inc = parse("#include\n#includex foo\n@1 f body text\n");
+  assert.deepEqual(inc.includes, []);
+  assert.ok(inc.issues.some((i) => i.code === "include"));
+  const unterm = parse("===verbatim===\nnever closed\n");
+  assert.deepEqual(unterm.verbatim, []);
+  assert.ok(unterm.issues.some((i) => i.code === "verbatim"));
+  const multi = parse("===verbatim===\na\n===end===\n===verbatim===\nb\n===end===\n@1 f ^0\n");
+  assert.deepEqual(multi.verbatim, ["a"]);
+  assert.ok(multi.issues.some((i) => i.code === "verbatim"));
+});
+t("trigger escape empty dup cost numeric date scope tokenizer", () => {
+  const p = parse("@1 f !café trigger body\n@2 f \\^0 literal\n@3 f ev= body here\n@4 f ev=verified ev=reported dup\n@5 f cost=-5 email\n@6 f cost=0 email\n@7 f conf=nan email\n@8 f exp=20260203 !mädchen Mädchen café\n@9 f scope=a:b body text\n");
+  const by = Object.fromEntries(p.records.map((r) => [r.id, r]));
+  assert.deepEqual(by["1"].triggers, ["café"]);
+  assert.equal(by["2"].body, "^0 literal");
+  assert.equal(by["3"].body, "ev= body here");
+  assert.equal(by["4"].ev, "verified");
+  assert.deepEqual([by["5"].cost, by["6"].cost], [-5, 0]);
+  assert.ok(p.issues.some((i) => i.code === "duplicate-field"));
+  assert.ok(p.issues.some((i) => i.code === "trust"));
+  const codes = new Set(validate(p.records, "2026-12-24").map((i) => i.code));
+  assert.ok(codes.has("exp") && codes.has("scope") && codes.has("cost"));
+  assert.deepEqual(query(p.records, "mädchen", { today: "2026-12-24", includeExpired: true }).map((r) => r.id), ["8"]);
+});
+t("query options + jsonl null/default/invalid/surrogate/nonfinite", () => {
+  const { records } = parse("@1 f ev=failed !email Email failed\n@2 f exp=2020-01-01 !email Email old\n");
+  assert.deepEqual(query(records, "email", { today: "2026-12-24" }), []);
+  assert.equal(query(records, "email", { today: "2026-12-24", includeFailed: true, includeExpired: true }).length, 2);
+  assert.deepEqual(query(records, "email", { k: 0 }), []);
+  assert.deepEqual(query(records, "email", { budget: 0 }), []);
+  assert.deepEqual(query(records, "email", { budgetTier: "huge" as never }), []);
+  assert.deepEqual(query(records, "email", { today: "bogus" }), []);
+  const ok = parseJsonl('{"id":"1","kind":"f","body":"x"}\n');
+  assert.deepEqual([ok.records[0].trust, ok.records[0].ev, ok.records[0].cost], [0.5, "unverified", 25]);
+  for (const bad of ['{"id":"1","kind":"f","body":"x","ev":null}',
+                     '{"id":"1","kind":"f","body":"x","supersedes":null}',
+                     '{"id":"1","kind":"f","body":"\\ud800"}',
+                     '{"id":"1","kind":"f","body":"x","trust":1e999}',
+                     '{"id":"1","kind":"f","body":"x","cost":1.5}',
+                     '{"id":"1","kind":"f","body":"x"} trailing']) {
+    const r = parseJsonl(bad + "\n");
+    assert.deepEqual(r.records, [], bad); assert.equal(r.issues.length, 1, bad);
+  }
+  const alias = parseJsonl('{"id":"","kind":"","body":"","conf":0.9,"sup":"old","tier":"L1","cost":-2,"unknown":{"a":[1,2]}}\n');
+  assert.deepEqual(alias.issues, []);
+  assert.deepEqual([alias.records[0].trust, alias.records[0].supersedes, alias.records[0].tier, alias.records[0].cost],
+                   [0.9, ["old"], "hot", -2]);
+});
+t("long chain no recursion", () => {
+  const n = 5000;
+  const text = Array.from({ length: n }, (_, i) => `@${i} f supersedes=${(i + 1) % n} email body`).join("\n");
+  const { records } = parse(text);
+  assert.ok(validate(records, "2026-12-24").some((i) => i.code === "supersedes-cycle"));
+  assert.ok(query(records, "email", { today: "2026-12-24", k: 3 }).length > 0);
+});
+console.log(`${n}/${n} TS tests passed`);

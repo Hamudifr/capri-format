@@ -38,7 +38,7 @@ class TestEmbeddings(unittest.TestCase):
         idx = TfidfIndex()
         for i, t in DOCS:
             idx.add(i, t)
-        self.assertEqual(len(idx.build().search("", k=3)), 3)
+        self.assertEqual(idx.build().search("", k=3), [])
 
 class TestSufficiencyRegretReplay(unittest.TestCase):
     def test_sufficiency_missing_facet(self):
@@ -176,3 +176,69 @@ class TestCalibrationDepsObservability(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestFailClosed(unittest.TestCase):
+    """Regression: NaN/direction/weights/boundary/inherit/bins/
+    generator/tfidf-empty/tokenize/facets/embedder/cosine."""
+
+    def test_health_fail_closed(self):
+        import math
+        for check in ({"name": "x", "value": 1, "warn": 2, "fail": 3,
+                       "weight": math.nan},
+                      {"name": "x", "value": 0, "warn": 2, "fail": 3,
+                       "direction": "sideways"},
+                      {"name": "x", "value": True, "warn": 2, "fail": 3},
+                      {"name": "x", "value": 1, "warn": 3, "fail": 2}):
+            out = health([check])
+            self.assertEqual(out["status"], "down", check)
+            self.assertTrue(0.0 <= out["score"] <= 100.0)
+
+    def test_boundary_and_inherit_fail_closed(self):
+        import math
+        self.assertFalse(check_boundary(
+            {"scope": "x", "cost": 999},
+            {"allowed_scopes": ["x"], "max_cost": math.nan})["allowed"])
+        self.assertFalse(check_boundary(
+            {"scope": "x", "cost": 0},
+            {"allowed_scopes": "xyz", "max_cost": 1})["allowed"])
+        self.assertFalse(check_boundary(
+            {"scope": "x", "cost": -5},
+            {"allowed_scopes": ["x"], "max_cost": 1})["allowed"])
+        r = inherit_constraints({"max_cost": 10}, {"max_cost": math.nan})
+        self.assertEqual(r["constraints"]["max_cost"], 10)
+        self.assertTrue(r["conflicts"])
+
+    def test_bins_generators_facets(self):
+        with self.assertRaises(ValueError):
+            calibration([0.5], [1], bins=10 ** 9)
+        self.assertEqual(calibration((p for p in [0.5]), [1])["denominator"], 1)
+        self.assertEqual(
+            sufficiency((e for e in [{"facets": ["a"], "quality": 1}]),
+                        ["a"])["score"], 1.0)
+        out = sufficiency([{"facets": "abc", "quality": 1}], ["a"])
+        self.assertFalse(out["sufficient"])  # bare string is not a facet list
+        out = sufficiency([{"facets": ["a"], "quality": 1}], ["a", "a"])
+        self.assertEqual(out["denominator"], 1)  # duplicates count once
+        merged = merge_simulations((r for r in [{"samples": (x for x in [1, 2])}]))
+        self.assertEqual((merged["denominator"], merged["mean"]), (2, 1.5))
+
+    def test_tokenize_embedder_cosine_tfidf_empty(self):
+        from intelligence import tokenize
+        self.assertEqual(tokenize("café 東京"), ["café", "東京"])
+        with self.assertRaises(ValueError):
+            tokenize(None)
+        with self.assertRaises(ValueError):
+            HashingEmbedder(128.5)
+        self.assertEqual(HashingEmbedder.cosine([2.0], [2.0]), 1.0)
+        self.assertEqual(HashingEmbedder.cosine([0.0, 0.0], [1.0, 1.0]), 0.0)
+        with self.assertRaises(ValueError):
+            HashingEmbedder.cosine([1.0, 0.0], [1.0])
+        with self.assertRaises(ValueError):
+            HashingEmbedder.cosine([float("nan")], [1.0])
+        idx = TfidfIndex(); idx.add("a", "hello world")
+        self.assertEqual(idx.search("!!!", k=3), [])
+        with self.assertRaises(ValueError):
+            idx.search("hello", k=1.5)
+        with self.assertRaises(ValueError):
+            idx.add(123, None)

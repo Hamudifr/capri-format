@@ -1,5 +1,34 @@
-{"name":"capri-vscode","displayName":"Capri","version":"0.1.0","engines":{"vscode":"^1.80.0"},
- "categories":["Programming Languages"],
- "contributes":{"languages":[{"id":"capri","aliases":["Capri"],"extensions":[".capri"],
-   "configuration":"./language-configuration.json"}],
-  "grammars":[{"language":"capri","scopeName":"source.capri","path":"./capri.tmLanguage.json"}]}}
+{
+ "name": "capri-vscode",
+ "displayName": "Capri",
+ "version": "0.1.0",
+ "engines": {
+  "vscode": "^1.80.0"
+ },
+ "categories": [
+  "Programming Languages"
+ ],
+ "contributes": {
+  "languages": [
+   {
+    "id": "capri",
+    "aliases": [
+     "Capri",
+     "capri"
+    ],
+    "extensions": [
+     ".capri",
+     ".capri3"
+    ],
+    "configuration": "./language-configuration.json"
+   }
+  ],
+  "grammars": [
+   {
+    "language": "capri",
+    "scopeName": "source.capri",
+    "path": "./capri.tmLanguage.json"
+   }
+  ]
+ }
+}

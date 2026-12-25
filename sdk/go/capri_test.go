@@ -111,7 +111,7 @@ func TestConformanceAliasesUnknown(t *testing.T) {
 	bad := Parse("@1 f confidence=0.9 body here\n")
 	found := false
 	for _, i := range bad.Issues { if i.Code == "unknown-field" && i.Level == "error" { found = true } }
-	if !found || bad.Records[0].Body != "body here" { t.Fatalf("unknown field %+v", bad) }
+	if !found || bad.Records[0].Body != "confidence=0.9 body here" { t.Fatalf("unknown field %+v", bad) }
 }
 
 func TestRankingParityFailedInvalidExpEmpty(t *testing.T) {
@@ -119,4 +119,127 @@ func TestRankingParityFailedInvalidExpEmpty(t *testing.T) {
 	hits := Query(recs, "email", QueryOpts{Today: "2026-12-24"})
 	if len(hits) != 2 || hits[0].Record.ID != "3" || hits[1].Record.ID != "4" { t.Fatalf("ranking %+v", hits) }
 	if len(Query(recs, "", QueryOpts{Today: "2026-12-24"})) != 0 { t.Fatal("empty query must return no hits") }
+}
+
+func TestHeaderTabInheritNegIncludeVerbatim(t *testing.T) {
+	p := Parse("#capri/1\tev=reported\n@1 f !email,-spam Email body\n@2 f Second body\n@3 f !- Third body\n")
+	if p.Records[0].Ev != "reported" || len(p.Records[1].Triggers) != 1 ||
+		p.Records[1].Triggers[0] != "email" || len(p.Records[1].Neg) != 1 ||
+		p.Records[1].Neg[0] != "spam" || len(p.Records[2].Triggers) != 0 {
+		t.Fatalf("inherit/neg %+v", p.Records)
+	}
+	if len(Query(p.Records, "email spam", QueryOpts{Today: "2026-12-24"})) != 0 {
+		t.Fatal("negative trigger must suppress")
+	}
+	if len(Query(p.Records, "email -spam", QueryOpts{Today: "2026-12-24"})) != 2 {
+		t.Fatal("query negation must not suppress neg-trigger records")
+	}
+	inc := Parse("#include\n#includex foo\n@1 f body text\n")
+	if len(inc.Includes) != 0 || len(inc.Issues) != 1 || inc.Issues[0].Code != "include" {
+		t.Fatalf("include %+v", inc)
+	}
+	unterm := Parse("===verbatim===\nnever closed\n")
+	if len(unterm.Verbatim) != 0 || len(unterm.Issues) != 1 {
+		t.Fatalf("unterminated %+v", unterm)
+	}
+	multi := Parse("===verbatim===\na\n===end===\n===verbatim===\nb\n===end===\n@1 f ^0\n")
+	if len(multi.Verbatim) != 1 || multi.Verbatim[0] != "a" {
+		t.Fatalf("multiple verbatim %+v", multi)
+	}
+}
+
+func TestTriggerEscapeEmptyDupCostNumericDateScope(t *testing.T) {
+	p := Parse("@1 f !café trigger body\n@2 f \\^0 literal\n@3 f ev= body here\n" +
+		"@4 f ev=verified ev=reported dup\n@5 f cost=-5 email\n@6 f cost=0 email\n" +
+		"@7 f conf=nan email\n@8 f exp=20260203 !mädchen Mädchen café\n@9 f scope=a:b body text\n")
+	by := map[string]Record{}
+	for _, r := range p.Records {
+		by[r.ID] = r
+	}
+	if len(by["1"].Triggers) != 1 || by["1"].Triggers[0] != "café" ||
+		by["2"].Body != "^0 literal" || by["3"].Body != "ev= body here" ||
+		by["4"].Ev != "verified" || by["5"].Cost != -5 || by["6"].Cost != 0 {
+		t.Fatalf("parse %+v issues=%v", by, p.Issues)
+	}
+	codes := map[string]bool{}
+	for _, i := range append(p.Issues, Validate(p.Records, "2026-12-24")...) {
+		codes[i.Code] = true
+	}
+	for _, c := range []string{"duplicate-field", "trust", "exp", "scope", "cost"} {
+		if !codes[c] {
+			t.Errorf("missing code %s in %v", c, codes)
+		}
+	}
+	hits := Query(p.Records, "mädchen", QueryOpts{Today: "2026-12-24", IncludeExpired: true})
+	if len(hits) != 1 || hits[0].ID != "8" {
+		t.Fatalf("tokenizer %+v", hits)
+	}
+}
+
+func TestQueryOptionsJSONL(t *testing.T) {
+	recs := Parse("@1 f ev=failed !email Email failed\n@2 f exp=2020-01-01 !email Email old\n").Records
+	if len(Query(recs, "email", QueryOpts{Today: "2026-12-24"})) != 0 {
+		t.Fatal("failed/expired must be excluded")
+	}
+	if len(Query(recs, "email", QueryOpts{Today: "2026-12-24", IncludeFailed: true, IncludeExpired: true})) != 2 {
+		t.Fatal("include flags must include")
+	}
+	if len(Query(recs, "email", QueryOpts{K: 0, HasK: true})) != 0 ||
+		len(Query(recs, "email", QueryOpts{Budget: 0, HasBudget: true})) != 0 ||
+		len(Query(recs, "email", QueryOpts{BudgetTier: "huge"})) != 0 ||
+		len(Query(recs, "email", QueryOpts{Today: "bogus"})) != 0 {
+		t.Fatal("invalid/zero options must return no hits")
+	}
+	ok, iss := ParseJSONL("{\"id\":\"1\",\"kind\":\"f\",\"body\":\"x\"}\n")
+	if len(iss) != 0 || ok[0].Trust != 0.5 || ok[0].Ev != "unverified" || ok[0].Cost != 25 {
+		t.Fatalf("jsonl defaults %+v %v", ok, iss)
+	}
+	for _, bad := range []string{
+		"{\"id\":\"1\",\"kind\":\"f\",\"body\":\"x\",\"ev\":null}",
+		"{\"id\":\"1\",\"kind\":\"f\",\"body\":\"x\",\"supersedes\":null}",
+		"{\"id\":\"1\",\"kind\":\"f\",\"body\":\"\\ud800\"}",
+		"{\"id\":\"1\",\"kind\":\"f\",\"body\":\"x\",\"trust\":1e999}",
+		"{\"id\":\"1\",\"kind\":\"f\",\"body\":\"x\",\"cost\":1.5}",
+		"{\"id\":\"1\",\"kind\":\"f\",\"body\":\"x\"} trailing",
+	} {
+		recs, iss := ParseJSONL(bad + "\n")
+		if len(recs) != 0 || len(iss) != 1 {
+			t.Errorf("jsonl bad %s -> %+v %v", bad, recs, iss)
+		}
+	}
+	alias, iss := ParseJSONL("{\"id\":\"\",\"kind\":\"\",\"body\":\"\",\"conf\":0.9,\"sup\":\"old\",\"tier\":\"L1\",\"cost\":-2,\"unknown\":{\"a\":[1,2]}}\n")
+	if len(iss) != 0 || alias[0].Trust != 0.9 || alias[0].Supersedes[0] != "old" ||
+		alias[0].Tier != "hot" || alias[0].Cost != -2 {
+		t.Fatalf("jsonl alias %+v %v", alias, iss)
+	}
+}
+
+func TestLongChainNoRecursion(t *testing.T) {
+	n := 5000
+	text := ""
+	for i := 0; i < n; i++ {
+		text += "@" + itoa(i) + " f supersedes=" + itoa((i+1)%n) + " email body\n"
+	}
+	recs := Parse(text).Records
+	found := false
+	for _, i := range Validate(recs, "2026-12-24") {
+		if i.Code == "supersedes-cycle" {
+			found = true
+		}
+	}
+	if !found || len(Query(recs, "email", QueryOpts{Today: "2026-12-24", K: 3})) == 0 {
+		t.Fatal("long cycle chain must validate and query")
+	}
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	s := ""
+	for n > 0 {
+		s = string(rune('0'+n%10)) + s
+		n /= 10
+	}
+	return s
 }

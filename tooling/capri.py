@@ -16,7 +16,7 @@ capri/3 generated-index is DEPRECATED: rename such files to .capri3,
 or run `migrate` to convert to canonical capri/1. Same letters,
 different meanings — profiles are never mixed silently.
 """
-import argparse, collections, hashlib, json, math, os, re, sys
+import argparse, collections, datetime, hashlib, json, math, os, re, stat, sys, tempfile
 from dataclasses import dataclass, field, asdict
 
 KINDS1 = {"r":"rule","g":"gate","s":"skill","t":"state","p":"procedure" if False else "pointer","f":"fact","d":"decision","q":"question"}
@@ -70,61 +70,128 @@ class Doc:
     path:str; header:str=""; version:str=""; generated_from:str=""
     sources:list=field(default_factory=list); records:list=field(default_factory=list)
     other_lines:list=field(default_factory=list); raw:str=""
+    verbatim:list=None          # legacy verbatim block lines, or None
+    verbatim_errors:list=field(default_factory=list)
+    items:list=field(default_factory=list)  # ordered legacy layout for fmt/prune
+    line_of:dict=field(default_factory=dict)  # capri/1 id -> [line numbers]
+    mixed_profile:bool=False
 
-def _is_capri1(text):
-    if re.match(r"#capri/3(\s|$)",text):
-        return False
-    if re.match(r"#capri/1(\s|$)",text):
-        return True
-    if re.match(r"#capri/",text):
-        return False  # capri/2, capri/10, ... are not capri/1
-    # Headerless: scan outside any verbatim block (its content is source
-    # text, never records) for the capri/3 source table / record shape.
+def _shapes(text):
+    """(capri1-shaped, capri3-shaped) record counts outside verbatim."""
     capri1=capri3=0; in_verb=False
     for line in text.splitlines():
         if line.strip()=="===verbatim===": in_verb=True; continue
         if line.strip()=="===end===": in_verb=False; continue
         if in_verb: continue
-        if re.match(r"^F\d+ \S+ \S+$",line): return False
-        m=re.match(r"^@\S+ ([rgstpfdq]) (\S+)",line)
+        if re.match(r"^F\d+ \S+ \S+$",line): capri3+=1; continue
+        m=re.match(r"^@\S+ ([A-Za-z]) (\S+)",line)
         if not m: continue
         if re.fullmatch(r"\d+:\d+",m.group(2)): capri3+=1
         else: capri1+=1
+    return capri1,capri3
+
+def _is_capri1(text):
+    text=text.lstrip("\ufeff")
+    if re.match(r"#capri/1(\s|$)",text):
+        return True
+    if re.match(r"#capri/",text):
+        return False  # capri/3, capri/2, capri/10, ... are not capri/1
+    # Headerless: scan outside any verbatim block (its content is source
+    # text, never records) for the capri/3 source table / record shape.
+    capri1,capri3=_shapes(text)
     return capri1>0 and capri3==0
+
+def _mixed_profile(text):
+    """Both profiles' record shapes present, or header/shape disagreement.
+    Such a file must be flagged, never silently read as either profile."""
+    text=text.lstrip("\ufeff")
+    capri1,capri3=_shapes(text)
+    if re.match(r"#capri/1(\s|$)",text): return capri3>0
+    if re.match(r"#capri/3(\s|$)",text): return capri1>0
+    if re.match(r"#capri/",text): return False
+    return capri1>0 and capri3>0
+
+def read_text(path):
+    """Strict UTF-8 read of a regular file. Invalid bytes / FIFOs / dirs
+    raise instead of being silently replacement-char mangled (which a
+    later --write would bake into the file) or blocking forever."""
+    flags=os.O_RDONLY|getattr(os,"O_NONBLOCK",0)
+    fd=os.open(path,flags)
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise OSError(f"not a regular file: {path}")
+        chunks=[]
+        while True:
+            chunk=os.read(fd,65536)
+            if not chunk: break
+            chunks.append(chunk)
+    finally:
+        os.close(fd)
+    return b"".join(chunks).decode("utf-8")  # UnicodeDecodeError propagates
 
 def parse(path, text=None):
     if text is None:
-        with open(path, encoding="utf-8", errors="replace") as fh: text=fh.read()
-    doc=Doc(path=path, raw=text)
+        text=read_text(path)
+    doc=Doc(path=path, raw=text, mixed_profile=_mixed_profile(text))
+    text=text.lstrip("\ufeff")
     if _is_capri1(text):
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
         import capri_sdk as sdk
         doc.version="1"
         doc.header=text.splitlines()[0] if text.startswith("#capri/1") else ""
         m=re.search(r"src=(\S+)",doc.header); doc.generated_from=m.group(1) if m else ""
-        line_of={}
+        in_verb=False
         for i,line in enumerate(text.splitlines(),1):
+            if line.strip()=="===verbatim===": in_verb=True; continue
+            if line.strip()=="===end===": in_verb=False; continue
+            if in_verb: continue
             mm=re.match(r"@(\S+)\s",line)
-            if mm: line_of.setdefault(mm.group(1),i)
+            if mm: doc.line_of.setdefault(mm.group(1),[]).append(i)
         for n,r in enumerate(sdk.parse(text)):
             src_line=0
             mm=re.search(r":(\d+)$",str(r.get("src","")))
             if mm: src_line=int(mm.group(1))
             rid=int(r["id"]) if str(r["id"]).isdigit() else n
             flags=[r["ev"]] if r.get("ev") else []
+            lines=doc.line_of.get(str(r["id"]),[0])
             doc.records.append(Record(rid,r["kind"],0,src_line,flags,r["body"],path,
-                                      line_of.get(str(r["id"]),0),
+                                      lines[0],
                                       sid=str(r["id"]),exp=str(r.get("exp",""))))
+        # duplicate ids: give later records their own line numbers
+        seen={}
+        for r in doc.records:
+            lines=doc.line_of.get(r.sid,[r.line_no])
+            idx=seen.get(r.sid,0); seen[r.sid]=idx+1
+            if idx<len(lines): r.line_no=lines[idx]
         return doc
+    in_verb=False
     for i,line in enumerate(text.splitlines(),1):
+        if in_verb:
+            if line.strip()=="===end===":
+                in_verb=False; doc.items.append(("verbatim-end",line.rstrip()))
+            else:
+                doc.verbatim.append(line[1:] if re.match(r"^\\+===end===$",line.strip()) else line)
+            continue
+        if line.strip()=="===verbatim===":
+            if doc.verbatim is not None:
+                doc.verbatim_errors.append((i,"multiple verbatim blocks"))
+            else:
+                doc.verbatim=[]
+            in_verb=True; doc.items.append(("verbatim-start",line.rstrip()))
+            continue
+        if line.strip()=="===end===":
+            doc.verbatim_errors.append((i,"===end=== without ===verbatim==="))
+            doc.other_lines.append((i,line)); doc.items.append(("other",line.rstrip()))
+            continue
         if i==1 and line.startswith("#capri/"):
             doc.header=line; doc.version=line.split()[0].split("/",1)[1]
             m=re.search(r"(?:generated-from\s+|source=)(\S+)",line)
             if m: doc.generated_from=m.group(1)
-            continue
+            doc.items.append(("header",line)); continue
         m=re.match(r"^F(\d+)\s+(\S+)\s+(\S+)\s*$",line)
         if m:
-            doc.sources.append({"idx":int(m.group(1)),"name":m.group(2),"hash":m.group(3)}); continue
+            src={"idx":int(m.group(1)),"name":m.group(2),"hash":m.group(3)}
+            doc.sources.append(src); doc.items.append(("source",src)); continue
         m=REC.match(line)
         if m:
             rest=m.group(6) or ""; flags=[]
@@ -135,7 +202,6 @@ def parse(path, text=None):
                 flags.append(first)
             elif first and first in FLAGS and rest and not rest[0].islower():
                 flags.append(first)
-                # peel further bare flags only before non-lowercase text
                 while True:
                     w=rest.split(None,1)
                     if len(w)==2 and w[0] in FLAGS and not w[1][0].islower():
@@ -143,48 +209,91 @@ def parse(path, text=None):
                     else: break
             elif first:
                 rest=(first+" "+rest).strip()
-            doc.records.append(Record(int(m.group(1)),m.group(2),int(m.group(3)),
-                                      int(m.group(4)),flags,rest.strip(),path,i))
-            continue
-        if line.startswith("|") and doc.records:
-            doc.records[-1].continuations.append(line.rstrip()); continue
-        if line.strip(): doc.other_lines.append((i,line))
+            rec=Record(int(m.group(1)),m.group(2),int(m.group(3)),
+                       int(m.group(4)),flags,rest.strip(),path,i)
+            doc.records.append(rec); doc.items.append(("record",rec)); continue
+        if line.startswith("|") and doc.records and doc.items and \
+                doc.items[-1][0] in ("record","continuation"):
+            doc.records[-1].continuations.append(line.rstrip())
+            doc.items.append(("continuation",line.rstrip())); continue
+        if not line.strip():
+            doc.items.append(("blank","")); continue
+        doc.other_lines.append((i,line)); doc.items.append(("other",line.rstrip()))
+    if in_verb:
+        doc.verbatim_errors.append((len(text.splitlines()),"unterminated verbatim block"))
     return doc
 
-def collect(paths):
-    files=[]
+def collect(paths, missing=None):
+    """Files for paths (dirs recursed for .capri/.capri3). Missing or
+    non-regular explicit paths are reported via `missing` (and stderr),
+    never silently dropped: validate on a typo'd path must not pass.
+    Duplicates (same real file twice, e.g. pre-commit) are de-duplicated.
+    FIFOs/devices are never opened."""
+    files=[]; seen=set()
+    def _add(f):
+        key=os.path.realpath(f)
+        if key not in seen: seen.add(key); files.append(f)
     for p in paths:
-        if os.path.isdir(p):
+        if os.path.isdir(p) and not os.path.islink(p):
             for root,dirs,names in os.walk(p):
-                dirs[:]=sorted(d for d in dirs if d not in {".git","__pycache__"})
-                files += [os.path.join(root,n) for n in sorted(names) if n.endswith((".capri",".capri3"))]
-        elif os.path.isfile(p): files.append(p)
-        else: print(f"warning: no such path: {p}",file=sys.stderr)
+                dirs[:]=sorted(d for d in dirs if d not in {".git","__pycache__"}
+                               and not os.path.islink(os.path.join(root,d)))
+                for n in sorted(names):
+                    f=os.path.join(root,n)
+                    if n.endswith((".capri",".capri3")) and os.path.isfile(f):
+                        _add(f)
+        elif os.path.isfile(p):
+            _add(p)
+        else:
+            print(f"warning: no such path: {p}",file=sys.stderr)
+            if missing is not None: missing.append(p)
     return files
 
 # ---------------- validation / doctor / review ----------------
 def validate(doc, strict=False):
     """Return list of {level,code,line,message}. level: error|warning."""
     out=[]; add=lambda lv,code,ln,msg: out.append({"level":lv,"code":code,"line":ln,"message":msg,"path":doc.path})
+    if doc.mixed_profile:
+        add("error","mixed-profile",1,
+            "capri/1 and legacy capri/3 record shapes in one file; "
+            "split or migrate, profiles are never mixed")
+    if doc.raw.startswith("\ufeff"):
+        add("warning","bom",1,"UTF-8 BOM present")
     if doc.version=="1":
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
         import capri_sdk as sdk
-        for e in sdk.validate(doc.raw, strict=strict): add("error","capri1",0,e)
+        for e in sdk.validate(doc.raw.lstrip("\ufeff"), strict=strict):
+            line=0
+            m=re.search(r"@(\S+)|\bid (\S+)",e)
+            rid=(m.group(1) or m.group(2)) if m else None
+            if rid and doc.line_of.get(rid): line=doc.line_of[rid][-1]
+            add("error","capri1",line,e)
         return out
     if doc.version=="3":
         add("warning","deprecated-profile",1,"capri/3 deprecated: rename to .capri3 or migrate to capri/1")
     lines=doc.raw.splitlines()
     if not lines: add("error","empty-file",0,"file is empty"); return out
     if not doc.header: add("warning","missing-header",1,"no #capri/<ver> header")
-    elif doc.version not in {"1","2","3"}: add("warning","unknown-version",1,f"version {doc.version!r}")
+    elif doc.version=="2": add("warning","docs-profile",1,"capri/2 is a docs profile, not capri/1 or legacy capri/3")
+    elif doc.version not in {"1","3"}: add("error","unknown-version",1,f"version {doc.version!r}")
     if doc.header and not doc.generated_from: add("warning","no-generated-from",1,"header lacks generated-from provenance")
     if not doc.sources: add("warning","missing-source-table",1,"no F<idx> source line")
+    src_seen={}
     for s in doc.sources:
+        if s["idx"] in src_seen and src_seen[s["idx"]]!=(s["name"],s["hash"]):
+            add("error","duplicate-source",0,
+                f"F{s['idx']} redefined with different name/hash")
+        elif s["idx"] in src_seen:
+            add("warning","duplicate-source",0,f"F{s['idx']} declared twice")
+        src_seen[s["idx"]]=(s["name"],s["hash"])
         if not re.fullmatch(r"[0-9a-fA-F]{8,64}",s["hash"]):
             add("warning","bad-source-hash",0,f"F{s['idx']} hash {s['hash']!r} not hex")
+    for ln,msg in doc.verbatim_errors:
+        add("error","verbatim",ln,msg)
     if doc.raw and not doc.raw.endswith("\n"): add("warning","no-final-newline",len(lines),"missing final newline")
     if "\r\n" in doc.raw: add("warning","crlf",0,"CRLF line endings")
     if "​" in doc.raw: add("warning","zero-width",0,"zero-width characters present")
+    if not doc.records: add("error","no-records",0,"no records found")
     seen={}; prev=-1; texts={}
     for r in doc.records:
         if r.id in seen: add("error","duplicate-id",r.line_no,f"@{r.id} also at line {seen[r.id]}")
@@ -199,12 +308,20 @@ def validate(doc, strict=False):
         h=hashlib.sha1(r.text.lower().encode()).hexdigest()
         if h in texts and r.text: add("warning","duplicate-text",r.line_no,f"@{r.id} duplicates @{texts[h]}")
         texts[h]=r.id
+        for f in r.flags:
+            if re.fullmatch(r"x\d{4}-\d{2}-\d{2}",f):
+                try: datetime.date.fromisoformat(f[1:])
+                except ValueError:
+                    add("error","bad-expiry-flag",r.line_no,f"@{r.id} flag {f} is not a date")
+            elif f not in FLAGS:
+                add("warning","unknown-flag",r.line_no,f"@{r.id} flag {f!r}")
         if r.stale: add("warning","stale-marker",r.line_no,f"@{r.id} marked stale/historical/closed")
         if SECRET.search(r.text) and not re.search(r"(?i)(example|redacted|placeholder|xxx|<[^>]+>|\.\.\.)",r.text): add("warning","possible-secret",r.line_no,f"@{r.id} looks like a credential")
         if re.search(r"\b(TODO|FIXME|XXX)\b",r.text): add("warning","todo",r.line_no,f"@{r.id} TODO/FIXME")
     for ln,line in doc.other_lines:
         if line.startswith("@"): add("error","malformed-record",ln,line[:80])
-        elif not line.startswith(("|","#capri")): add("warning","unparsed-line",ln,line[:80])
+        elif line.startswith("#"): pass  # comments are legal, preserved by fmt
+        elif not line.startswith("|"): add("warning","unparsed-line",ln,line[:80])
     # contradiction heuristic: same salient noun, opposite polarity markers
     pos,neg={},{}
     for r in doc.records:
@@ -219,7 +336,9 @@ def validate(doc, strict=False):
     return out
 
 def doctor(paths):
-    files=collect(paths); docs=[parse(f) for f in files]
+    missing=[]; files=collect(paths,missing)
+    if missing: raise FileNotFoundError(f"no such path: {', '.join(missing)}")
+    docs=[parse(f) for f in files]
     issues=[i for d in docs for i in validate(d)]
     by_code=collections.Counter(i["code"] for i in issues)
     by_level=collections.Counter(i["level"] for i in issues)
@@ -281,14 +400,16 @@ class Index:
                 for s,i,p in scored[:k]]
 
 def load_records(paths):
-    docs=[parse(f) for f in collect(paths)]
+    missing=[]; files=collect(paths,missing)
+    if missing: raise FileNotFoundError(f"no such path: {', '.join(missing)}")
+    docs=[parse(f) for f in files]
     return docs,[r for d in docs for r in d.records]
 
 # ---------------- diff / fmt / prune ----------------
 def diff_docs(a,b):
     A={r.uid:r for r in a.records}; B={r.uid:r for r in b.records}
-    return {"added":[asdict(B[i]) for i in sorted(B.keys()-A.keys(),key=str)],
-            "removed":[asdict(A[i]) for i in sorted(A.keys()-B.keys(),key=str)],
+    return {"added":[{**asdict(B[i]),"uid":B[i].uid} for i in sorted(B.keys()-A.keys(),key=str)],
+            "removed":[{**asdict(A[i]),"uid":A[i].uid} for i in sorted(A.keys()-B.keys(),key=str)],
             "changed":[{"id":(i if A[i].sid and not A[i].sid.isdigit() else int(i)),
                         "before":A[i].text,"after":B[i].text,
                         "kind":[A[i].kind,B[i].kind]}
@@ -301,29 +422,100 @@ def diff_docs(a,b):
                             and A[i].flags==B[i].flags
                             and A[i].continuations==B[i].continuations)}
 
+def _legacy_line(r,rid=None):
+    flags=(" ["+",".join(r.flags)+"]") if r.flags else ""
+    return f"@{r.id if rid is None else rid} {r.kind} {r.file_idx}:{r.src_line}{flags} {r.text}".rstrip()
+
+def _render_legacy(doc,keep_ids=None,renumber=False):
+    """Render in original layout: header/sources/comments/blank lines/
+    verbatim stay where they were (fmt must not move or drop them).
+    keep_ids: set of id(record) to keep, or None for all."""
+    out=[]; n=0; seen_src=set(); verb_written=False; last_rec=None
+    for kind,payload in doc.items:
+        if kind=="header":
+            out.append(re.sub(r"\s+"," ",payload).strip())
+        elif kind=="source":
+            key=(payload["idx"],payload["name"],payload["hash"])
+            if key in seen_src: continue  # exact duplicate declaration
+            seen_src.add(key)
+            out.append(f"F{payload['idx']} {payload['name']} {payload['hash']}")
+        elif kind=="record":
+            last_rec=payload
+            if keep_ids is not None and id(payload) not in keep_ids:
+                n+=1; continue
+            out.append(_legacy_line(payload,n if renumber else None)); n+=1
+        elif kind=="continuation":
+            if keep_ids is None or (last_rec is not None and id(last_rec) in keep_ids):
+                out.append(payload)
+        elif kind=="verbatim-start":
+            out.append("===verbatim===")
+            if doc.verbatim is not None and not verb_written:
+                out.extend(chr(92)+ln if re.match(r"^\\*===end===$",ln.strip()) else ln
+                           for ln in doc.verbatim)
+                verb_written=True
+        elif kind=="verbatim-end":
+            out.append("===end===")
+        elif kind=="blank":
+            out.append("")
+        else:
+            out.append(payload)
+    while out and out[-1]=="": out.pop()
+    return "\n".join(out)+"\n" if out else ""
+
 def fmt_text(text,renumber=False):
+    if _mixed_profile(text):
+        raise ValueError("mixed capri/1 + capri/3 profile; refusing to format")
     if _is_capri1(text):
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
         import capri_sdk as sdk
-        return sdk.fmt(text)
-    doc=parse("<fmt>",text); out=[]
-    if doc.header: out.append(re.sub(r"\s+"," ",doc.header).strip())
-    for s in doc.sources: out.append(f"F{s['idx']} {s['name']} {s['hash']}")
-    for n,r in enumerate(doc.records):
-        rid=n if renumber else r.id
-        flags=(" ["+",".join(r.flags)+"]") if r.flags else ""
-        out.append(f"@{rid} {r.kind} {r.file_idx}:{r.src_line}{flags} {r.text}".rstrip())
-        out.extend(r.continuations)  # stay attached to their record
-    for _,line in doc.other_lines: out.append(line.rstrip())
-    return "\n".join(out)+"\n"
+        recs,verb,errs,*_rest=sdk._parse(text.lstrip("\ufeff"))
+        errs=errs+[f"empty body {r['id']}" for r in recs if not r["body"]]
+        if errs:
+            raise ValueError("refusing to format invalid capri: "+"; ".join(errs))
+        ids=[r["id"] for r in recs]
+        if len(set(ids))!=len(ids) and any(r.get("supersedes") for r in recs):
+            raise ValueError("cannot renumber duplicate ids with supersedes refs")
+        if renumber:
+            mapping={old:str(i) for i,old in enumerate(ids)}
+            for i,r in enumerate(recs):
+                if r.get("supersedes"):
+                    r["supersedes"]=",".join(mapping.get(t,t)
+                                             for t in str(r["supersedes"]).split(","))
+                r["id"]=str(i)
+        comments=[ln.rstrip() for ln in text.splitlines()
+                  if ln.startswith("#") and not ln.startswith("#capri/")]
+        return ("\n".join(comments)+"\n" if comments else "")+sdk._render(recs,verb)
+    doc=parse("<fmt>",text)
+    if doc.verbatim_errors:
+        raise ValueError("refusing to format: "+"; ".join(m for _,m in doc.verbatim_errors))
+    return _render_legacy(doc,renumber=renumber)
 
 def prune_text(text,drop_stale=False):
+    if _mixed_profile(text):
+        raise ValueError("mixed capri/1 + capri/3 profile; refusing to prune")
     if _is_capri1(text):
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
         import capri_sdk as sdk
-        out,dropped=sdk.prune(text)
-        return out,[{"id":d,"why":"expired/failed/superseded","text":""} for d in dropped]
-    doc=parse("<prune>",text); seen=set(); kept=[]; dropped=[]
+        recs,verb,errs,*_rest=sdk._parse(text.lstrip("\ufeff"))
+        if errs:
+            raise ValueError("refusing to prune invalid capri: "+"; ".join(errs))
+        today=datetime.date.today().isoformat()
+        sup=sdk._superseded_ids(recs,today) if hasattr(sdk,"_superseded_ids") else set()
+        keep=[]; dropped=[]
+        for r in recs:
+            if (r.get("exp") and r["exp"]<today) or r.get("ev")=="failed" \
+                    or str(r["id"]) in sup:
+                dropped.append({"id":r["id"],"why":"expired/failed/superseded","text":""})
+            else:
+                keep.append(r)
+        comments=[ln.rstrip() for ln in text.splitlines()
+                  if ln.startswith("#") and not ln.startswith("#capri/")]
+        out=("\n".join(comments)+"\n" if comments else "")+sdk._render(keep,verb)
+        return out,dropped
+    doc=parse("<prune>",text)
+    if doc.verbatim_errors:
+        raise ValueError("refusing to prune: "+"; ".join(m for _,m in doc.verbatim_errors))
+    seen=set(); keep=set(); dropped=[]
     for r in doc.records:
         h=hashlib.sha1(r.text.lower().encode()).hexdigest()
         why=None
@@ -331,16 +523,8 @@ def prune_text(text,drop_stale=False):
         elif h in seen: why="duplicate-text"
         elif drop_stale and r.stale: why="stale"
         if why: dropped.append({"id":r.id,"why":why,"text":r.text[:80]})
-        else: seen.add(h); kept.append(r)
-    lines=[]
-    if doc.header: lines.append(doc.header)
-    lines+=[f"F{s['idx']} {s['name']} {s['hash']}" for s in doc.sources]
-    for r in kept:  # dropped records take their continuations with them
-        flags=(" ["+",".join(r.flags)+"]") if r.flags else ""
-        lines.append(f"@{r.id} {r.kind} {r.file_idx}:{r.src_line}{flags} {r.text}".rstrip())
-        lines.extend(r.continuations)
-    lines+=[l for _,l in doc.other_lines]
-    return "\n".join(lines)+"\n",dropped
+        else: seen.add(h); keep.add(id(r))
+    return _render_legacy(doc,keep_ids=keep),dropped
 
 # ---------------- legacy capri/3 -> canonical capri/1 migration ----------------
 # Kind letters differ between profiles; map by MEANING, never by letter:
@@ -352,28 +536,73 @@ LEGACY_KIND_MAP = {"n": "f", "r": "r", "g": "r", "s": "t",
 _EVIDENCE_FLAGS = {"verified", "reported", "inferred", "unverified",
                    "waived", "failed"}
 
+_EV_RANK={"failed":0,"waived":1,"unverified":2,"inferred":3,"reported":4,"verified":5}
+_FLAG_EV={"veri":"verified","hist":"waived","historical":"waived",
+          "stale":"waived","superseded":"waived"}
+
 def migrate_text(text):
     """Convert a legacy capri/3 index document to canonical capri/1 text.
 
     Source table entries become src=<name>:<line> provenance; evidence
-    flags become ev=; stale/superseded flags become ev=waived only when
-    no evidence flag is present (never upgrade evidence). Continuation
-    lines are preserved in a verbatim block. Output validates under
-    capri_sdk.validate() (tested in tests/test_lane4.py).
+    flags become ev= (conflicting flags resolve to the WEAKEST evidence,
+    never an upgrade); x<date> flags become exp=; stale/superseded flags
+    become ev=waived only when no evidence flag is present. Duplicate
+    legacy ids are disambiguated with -2/-3 suffixes (output must
+    validate). Comments stay comments; continuation/other lines and any
+    legacy verbatim block are preserved in one verbatim block. Bodies
+    are escaped with the SDK guard so leading metadata-like tokens,
+    triggers and ^refs can never be re-read as metadata.
     """
+    if _mixed_profile(text):
+        raise ValueError("mixed capri/1 + capri/3 profile; refusing to migrate")
     if _is_capri1(text):
         return text if text.endswith("\n") else text + "\n"  # idempotent
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+    import capri_sdk as sdk
     doc = parse("<migrate>", text)
-    sources = {s["idx"]: s["name"] for s in doc.sources}
+    if doc.verbatim_errors:
+        raise ValueError("refusing to migrate: " +
+                         "; ".join(m for _, m in doc.verbatim_errors))
+    sources = {}
+    for src in doc.sources:
+        prev = sources.get(src["idx"])
+        if prev is not None and prev != src["name"]:
+            raise ValueError(f"F{src['idx']} redefined; refusing to migrate")
+        sources[src["idx"]] = src["name"]
+    used = {str(r.id) for r in doc.records}
+    seen = {}
     lines = []
+    rec_lines = {}
     for r in doc.records:
         kind = LEGACY_KIND_MAP.get(r.kind, "f")
-        ev = next((f for f in r.flags if f in _EVIDENCE_FLAGS), None)
+        evs = [f for f in r.flags if f in _EVIDENCE_FLAGS]
+        evs += [_FLAG_EV[f] for f in r.flags if f in _FLAG_EV]
+        ev = min(evs, key=lambda e: _EV_RANK[e]) if evs else None
         if ev is None and r.stale:
             ev = "waived"
-        parts = [f"@{r.id}", kind]
+        exp = next((f[1:] for f in r.flags
+                    if re.fullmatch(r"x\d{4}-\d{2}-\d{2}", f)), None)
+        if exp:
+            try:
+                datetime.date.fromisoformat(exp)
+            except ValueError:
+                raise ValueError(f"@{r.id} expiry flag x{exp} is not a date") from None
+        base_id = str(r.id)
+        count = seen.get(base_id, 0)
+        seen[base_id] = count + 1
+        rid = base_id
+        if count:
+            suffix = count + 1
+            rid = f"{base_id}-{suffix}"
+            while rid in used:
+                suffix += 1
+                rid = f"{base_id}-{suffix}"
+            used.add(rid)
+        parts = [f"@{rid}", kind]
         if ev:
             parts.append(f"ev={ev}")
+        if exp:
+            parts.append(f"exp={exp}")
         src_name = sources.get(r.file_idx)
         if src_name:
             clean_src = re.sub(r"[^A-Za-z0-9._/-]", "_", src_name)
@@ -381,26 +610,76 @@ def migrate_text(text):
         body = " ".join(str(r.text).split())
         if not body:
             body = "(empty legacy record)"  # never emit an invalid record
-        first = body.split(None, 1)[0]
-        if re.fullmatch(r"(ev|exp|src|conf|trust|scope|sup|supersedes|rev|review|tier|cost)=\S+", first) \
-                or first.startswith("!"):
-            body = "\\" + body
-        parts.append(body)
-        lines.append(" ".join(parts))
+        parts.append(sdk._escape_body(body))
+        line = " ".join(parts)
+        if len(line) > sdk.MAX_LINE:
+            raise ValueError(f"@{r.id} exceeds MAX_LINE; split it before migrating")
+        rec_lines[id(r)] = line
+    for kind, payload in doc.items:  # comments keep their place
+        if kind == "record":
+            lines.append(rec_lines[id(payload)])
+        elif kind == "other" and payload.startswith("#") \
+                and not payload.startswith("#capri/"):
+            lines.append(payload)
     out = "\n".join(lines)
     if out:
         out += "\n"
-    cont = [ln for r in doc.records for ln in r.continuations] + \
-           [ln for _, ln in doc.other_lines if ln.startswith("|")]
+    cont = [ln for r in doc.records for ln in r.continuations]
+    cont += [ln for _, ln in doc.other_lines
+             if not ln.startswith("#")]
+    if doc.verbatim:
+        cont += doc.verbatim
     if cont:
-        esc = ["\\" + ln if re.match(r"^\\*===end===$", ln.strip()) else ln
+        esc = [chr(92) + ln if re.match(r"^\\*===end===$", ln.strip()) else ln
                for ln in cont]
         out += "===verbatim===\n" + "\n".join(esc) + "\n===end===\n"
     return out
 
 # ---------------- CLI ----------------
+# Exit codes: 0 ok / clean / hits / identical; 1 validation errors,
+# strict warnings, fmt/prune --check dirty, diff differs, search no hits;
+# 2 usage, missing/non-regular/unreadable/invalid-UTF-8 input, refused
+# transforms. A missing path is never a silent pass.
 def emit(obj,as_json):
     print(json.dumps(obj,indent=2,ensure_ascii=False) if as_json else obj)
+
+def write_atomic(path,text):
+    """Replace path with text atomically: temp file in the same directory,
+    fsync, os.replace. Preserves the target's mode and follows a symlink
+    to its target (the link itself is kept). A crash mid-write can never
+    leave a truncated .capri behind."""
+    target=os.path.realpath(path)
+    st=os.stat(target)
+    if not stat.S_ISREG(st.st_mode):
+        raise OSError(f"not a regular file: {path}")
+    fd,tmp=tempfile.mkstemp(dir=os.path.dirname(target) or ".",
+                            prefix=".capri-",suffix=".tmp")
+    try:
+        with os.fdopen(fd,"w",encoding="utf-8",newline="") as fh:
+            fh.write(text); fh.flush(); os.fsync(fh.fileno())
+        os.chmod(tmp,stat.S_IMODE(st.st_mode))
+        os.replace(tmp,target)
+    except BaseException:
+        try: os.unlink(tmp)
+        except OSError: pass
+        raise
+    try:
+        dfd=os.open(os.path.dirname(target) or ".",os.O_RDONLY)
+        try: os.fsync(dfd)
+        finally: os.close(dfd)
+    except OSError:
+        pass
+
+def _files_or_error(paths):
+    missing=[]; files=collect(paths,missing)
+    if missing:
+        raise _CliError(f"no such path: {', '.join(missing)}")
+    if not files:
+        raise _CliError("no .capri/.capri3 files found")
+    return files
+
+class _CliError(Exception):
+    pass
 
 def main(argv=None):
     ap=argparse.ArgumentParser(prog="capri",description=__doc__)
@@ -414,18 +693,36 @@ def main(argv=None):
     for name in ("validate","doctor","review"):
         p=sub.add_parser(name); p.add_argument("paths",nargs="+")
         p.add_argument("--json",action="store_true"); p.add_argument("--strict",action="store_true")
-    p=sub.add_parser("diff"); p.add_argument("a"); p.add_argument("b"); p.add_argument("--json",action="store_true")
+    p=sub.add_parser("diff",help="exit 1 when the files differ")
+    p.add_argument("a"); p.add_argument("b"); p.add_argument("--json",action="store_true")
     p=sub.add_parser("migrate",help="legacy capri/3 index -> canonical capri/1 (stdout)")
     p.add_argument("path")
     for name in ("fmt","prune"):
-        p=sub.add_parser(name); p.add_argument("path")
-        p.add_argument("--check",action="store_true"); p.add_argument("--write",action="store_true")
+        p=sub.add_parser(name,help="one or more files (pre-commit passes many); "
+                                   "stdout only for a single file")
+        p.add_argument("paths",nargs="+")
+        grp=p.add_mutually_exclusive_group()
+        grp.add_argument("--check",action="store_true")
+        grp.add_argument("--write",action="store_true")
         p.add_argument("--renumber",action="store_true"); p.add_argument("--drop-stale",action="store_true")
         p.add_argument("--json",action="store_true")
     a=ap.parse_args(argv)
+    try:
+        return _run(a)
+    except _CliError as e:
+        print(f"error: {e}",file=sys.stderr); return 2
+    except UnicodeDecodeError as e:
+        print(f"error: input is not valid UTF-8: {e}",file=sys.stderr); return 2
+    except (OSError,ValueError) as e:
+        print(f"error: {e}",file=sys.stderr); return 2
+    except BrokenPipeError:
+        return 2
 
+def _run(a):
     if a.cmd in ("search","explain"):
-        _,recs=load_records(a.paths)
+        if a.k<=0: raise _CliError("-k must be positive")
+        files=_files_or_error(a.paths)
+        recs=[r for f in files for r in parse(f).records]
         hits=Index(recs).search(a.query,k=a.k,kind=a.kind,include_stale=not a.no_stale,
                                 include_failed=a.include_failed,
                                 include_expired=a.include_expired)
@@ -436,67 +733,82 @@ def main(argv=None):
                 print(f"{h['score']:.3f} {h['attribution']} [{r['kind']}] {r['text'][:160]}")
                 if a.cmd=="explain": print(f"      terms={h['terms']} stale={Record(**r).stale}")
             if not hits: print("no hits")
-        return 0
+        return 0 if hits else 1
     if a.cmd=="validate":
-        issues=[i for f in collect(a.paths) for i in validate(parse(f),strict=a.strict)]
+        files=_files_or_error(a.paths)
+        issues=[i for f in files for i in validate(parse(f),strict=a.strict)]
         if a.json: emit(issues,True)
         else:
             for i in issues: print(f"{i['level']:7} {i['path']}:{i['line']} {i['code']} {i['message']}")
             print(f"{len(issues)} issue(s), {sum(i['level']=='error' for i in issues)} error(s)")
         bad=any(i["level"]=="error" for i in issues) or (a.strict and issues)
         return 1 if bad else 0
-    if a.cmd=="doctor":
-        d=doctor(a.paths)
-        if a.json: emit(d,True)
+    if a.cmd in ("doctor","review"):
+        files=_files_or_error(a.paths)
+        docs=[parse(f) for f in files]
+        issues=[i for d in docs for i in validate(d,strict=a.strict)]
+        # doctor() re-collects; compute from already-checked files instead
+        d=doctor(files)
+        errors=sum(i["level"]=="error" for i in issues)
+        if a.cmd=="doctor":
+            if a.json: emit(d,True)
+            else:
+                print(f"files={d['files']} records={d['records']} est_tokens={d['est_tokens']} "
+                      f"versions={d['versions']} kinds={d['kinds']} issues={d['issues']}")
+                for c,v in d["warning_rates"].items():
+                    print(f"  {c:26} n={v['count']:<6} files={v['file_rate']:.1%} per1k-rec={v['per_1000_records']}")
         else:
-            print(f"files={d['files']} records={d['records']} est_tokens={d['est_tokens']} "
-                  f"versions={d['versions']} kinds={d['kinds']} issues={d['issues']}")
-            for c,v in d["warning_rates"].items():
-                print(f"  {c:26} n={v['count']:<6} files={v['file_rate']:.1%} per1k-rec={v['per_1000_records']}")
-        return 1 if (a.strict and d["issues"].get("error")) else 0
-    if a.cmd=="review":
-        # validate + top risks + suggested next action per code; read-only
-        d=doctor(a.paths)
-        sugg={"duplicate-id":"renumber with fmt --renumber after checking refs",
-              "stale-marker":"confirm superseded, then prune --drop-stale (dry-run first)",
-              "possible-contradiction":"human adjudication; mark loser superseded",
-              "possible-secret":"rotate credential, remove from file and history",
-              "long-record":"split record; long records hurt BM25 length norm",
-              "duplicate-text":"prune (dry-run first)"}
-        rev={"summary":d,"actions":[{"code":c,"count":v["count"],
-               "suggestion":sugg.get(c,"inspect; warning only")} for c,v in d["warning_rates"].items()]}
-        if a.json: emit(rev,True)
-        else:
-            print(f"review: {d['files']} files, {d['records']} records, issues={d['issues']}")
-            for x in rev["actions"]: print(f"  {x['code']} x{x['count']}: {x['suggestion']}")
-        return 1 if (a.strict and d["issues"].get("error")) else 0
+            sugg={"duplicate-id":"renumber with fmt --renumber after checking refs",
+                  "stale-marker":"confirm superseded, then prune --drop-stale (dry-run first)",
+                  "possible-contradiction":"human adjudication; mark loser superseded",
+                  "possible-secret":"rotate credential, remove from file and history",
+                  "long-record":"split record; long records hurt BM25 length norm",
+                  "duplicate-text":"prune (dry-run first)"}
+            rev={"summary":d,"actions":[{"code":c,"count":v["count"],
+                   "suggestion":sugg.get(c,"inspect; warning only")} for c,v in d["warning_rates"].items()]}
+            if a.json: emit(rev,True)
+            else:
+                print(f"review: {d['files']} files, {d['records']} records, issues={d['issues']}")
+                for x in rev["actions"]: print(f"  {x['code']} x{x['count']}: {x['suggestion']}")
+        if errors: return 1
+        return 1 if (a.strict and issues) else 0
     if a.cmd=="diff":
+        for f in (a.a,a.b):
+            if not os.path.isfile(f): raise _CliError(f"no such path: {f}")
         d=diff_docs(parse(a.a),parse(a.b))
         if a.json: emit(d,True)
         else:
-            for r in d["added"]: print(f"+ @{r['id']} {r['text'][:120]}")
-            for r in d["removed"]: print(f"- @{r['id']} {r['text'][:120]}")
+            for r in d["added"]: print(f"+ @{r['uid'] if 'uid' in r else r['id']} {r['text'][:120]}")
+            for r in d["removed"]: print(f"- @{r['uid'] if 'uid' in r else r['id']} {r['text'][:120]}")
             for c in d["changed"]: print(f"~ @{c['id']}\n  - {c['before'][:120]}\n  + {c['after'][:120]}")
             print(f"unchanged={d['unchanged']}")
-        return 0
+        return 1 if (d["added"] or d["removed"] or d["changed"]) else 0
     if a.cmd=="migrate":
-        text=open(a.path,encoding="utf-8",errors="replace").read()
-        sys.stdout.write(migrate_text(text))
+        if not os.path.isfile(a.path): raise _CliError(f"no such path: {a.path}")
+        sys.stdout.write(migrate_text(read_text(a.path)))
         return 0
     if a.cmd in ("fmt","prune"):
-        text=open(a.path,encoding="utf-8",errors="replace").read()
-        if a.cmd=="fmt": new,dropped=fmt_text(text,renumber=a.renumber),[]
-        else: new,dropped=prune_text(text,drop_stale=a.drop_stale)
-        changed=new!=text
-        if a.write and changed and not a.check:
-            open(a.path,"w",encoding="utf-8").write(new)
-        if a.json: emit({"path":a.path,"changed":changed,"dropped":dropped,
-                         "written":bool(a.write and changed and not a.check)},True)
-        elif a.check: print(f"{'needs fmt/prune' if changed else 'clean'}: {a.path} dropped={dropped}")
-        elif a.write:
-            print(f"{'wrote' if changed else 'unchanged'}: {a.path} dropped={dropped}")
-        else: sys.stdout.write(new)
-        return 1 if (a.check and changed) else 0
+        if len(a.paths)>1 and not (a.check or a.write):
+            raise _CliError("multiple files need --check or --write")
+        results=[]; any_changed=False
+        for path in a.paths:
+            if not os.path.isfile(path): raise _CliError(f"no such path: {path}")
+            text=read_text(path)
+            if a.cmd=="fmt": new,dropped=fmt_text(text,renumber=a.renumber),[]
+            else: new,dropped=prune_text(text,drop_stale=a.drop_stale)
+            changed=new!=text; any_changed|=changed
+            written=False
+            if a.write and changed:
+                write_atomic(path,new); written=True
+            results.append({"path":path,"changed":changed,"dropped":dropped,
+                            "written":written})
+            if not a.json:
+                if a.check: print(f"{'needs fmt/prune' if changed else 'clean'}: {path} dropped={dropped}")
+                elif a.write: print(f"{'wrote' if changed else 'unchanged'}: {path} dropped={dropped}")
+                else: sys.stdout.write(new)
+        if a.json:
+            emit(results[0] if len(results)==1 else results,True)
+        return 1 if (a.check and any_changed) else 0
     return 2
 
 if __name__=="__main__":

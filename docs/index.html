@@ -73,21 +73,21 @@ the rest stays asleep. Try catching some:</p>
 <h2>⏳ Time travel</h2>
 <p class="mut">Drag time forward. Records past their expiry flag themselves —
 knowledge never goes silently stale.</p>
-<input id="time" type="range" min="2026" max="2028" step="0.25" value="2026" aria-label="year">
+<input id="time" type="range" min="2026" max="2029" step="0.25" value="2026" aria-label="year">
 <p class="meta">year: <b id="year">2026</b></p>
 
 
 <h2>🧬 Anatomy explorer — hover the record</h2>
 <p class="mut">This one is a real inline SVG: hover or tap each part of the
-record and it explains itself. The same file ships as
-<b>assets/anatomy.svg</b> in the repository, where it animates on its own.</p>
+record and it explains itself. A related animated version ships as
+<b>assets/anatomy.svg</b> in the repository (not the same file).</p>
 <svg id="explorer" viewBox="0 0 860 240" role="img" aria-label="Interactive anatomy of a capri record">
  <rect width="860" height="240" rx="14" fill="rgba(14,26,17,.92)" stroke="#1f3324"/>
  <g font-size="19">
   <g class="seg" tabindex="0" data-i="0"><text x="36" y="70" fill="#00fe6b">@1</text></g>
   <g class="seg" tabindex="0" data-i="1"><text x="86" y="70" fill="#2e9bff">g</text></g>
   <g class="seg" tabindex="0" data-i="2"><text x="120" y="70" fill="#7dffb0">ev=verified</text></g>
-  <g class="seg" tabindex="0" data-i="3"><text x="262" y="70" fill="#ffb454">exp=2027-01-23</text></g>
+  <g class="seg" tabindex="0" data-i="3"><text x="262" y="70" fill="#ffb454">exp=2028-01-23</text></g>
   <g class="seg" tabindex="0" data-i="4"><text x="432" y="70" fill="#c792ff">src=rules</text></g>
   <g class="seg" tabindex="0" data-i="5"><text x="538" y="70" fill="#fe003f">!email,send</text></g>
   <g class="seg" tabindex="0" data-i="6"><text x="676" y="70" fill="#eaffef">Never send…</text></g>
@@ -107,7 +107,7 @@ record and it explains itself. The same file ships as
 </svg>
 
 <h2>🧬 Anatomy — tap a record</h2>
-<pre id="anatomy-pre">@1 g ev=verified exp=2027-01-23 src=rules !email,send,approval Never send without approval</pre>
+<pre id="anatomy-pre">@1 g ev=verified exp=2028-01-23 src=rules !email,send,approval Never send without approval</pre>
 <p id="anatomy">Tap any record above and its parts explain themselves here.</p>
 
 <h2>💥 Plant an error</h2>
@@ -117,35 +117,42 @@ record and it explains itself. The same file ships as
 
 <h2>📏 Measured, with denominators</h2>
 <p>
-<span class="stat"><b>37/40</b>recall, 40-query set (20 files)</span>
-<span class="stat"><b>26/28</b>hard paraphrase/typo recall</span>
-<span class="stat"><b>~410</b>avg chars per retrieval hit</span>
-<span class="stat"><b>0.26ms</b>query time, same set</span>
+<span class="stat"><b>1.00</b>recall@3, 50 synthetic labelled tasks (hybrid; legacy BM25 0.60)</span>
+<span class="stat"><b>72</b>avg top-3 body chars, separate 40-question format set</span>
+<span class="stat"><b>35/40</b>eval pass@1 — tied with metadata-carrying Markdown</span>
+<span class="stat"><b>262 vs 880</b>est. tokens/task, separate 59-query synthetic corpus</span>
 </p>
-<p class="mut">Honest limits: author-labelled benchmarks are an upper bound;
-live usefulness is proven by changed outcomes in real use, or the format
-gets demoted. Claims without evidence don't ship.</p>
+<p class="mut">Honest limits: these are separate synthetic, author-labelled
+sets — do not add them together. The metadata mechanism is the win, not
+the extension alone; live usefulness is proven by changed outcomes in
+real use, or the format gets demoted. Older unreproducible numbers are
+demoted in BENCHMARK.capri, not headlined here.</p>
 
 <h2>🚀 Use it</h2>
 <pre>python3 capri_sdk.py selftest
 python3 capri_sdk.py query examples/rules.capri can I send email
 python3 capri_sdk.py validate examples/rules.capri</pre>
 <p class="mut">One dependency-free SDK file: parse · validate · query · convert.
-Full tour in the repository readme; every other document there is stored
-as <b>.capri</b> records.</p>
-<p class="meta">License: MIT, copyright Hamudifr — use granted under MIT terms. See LICENSE.</p>
+Most prose documents in the repository are also stored as <b>.capri</b>
+records; code, config, this page, and assets keep native formats.</p>
+<p><a href="https://github.com/Hamudifr/capri-format">Repository</a> ·
+<a href="https://github.com/Hamudifr/capri-format/blob/main/README.md">README</a> ·
+<a href="https://github.com/Hamudifr/capri-format/blob/main/SPEC.capri">SPEC.capri</a> ·
+<a href="https://github.com/Hamudifr/capri-format/blob/main/BENCHMARK.capri">BENCHMARK.capri</a> ·
+<a href="https://github.com/Hamudifr/capri-format/blob/main/LICENSE">LICENSE</a></p>
+<p class="meta">License: MIT, copyright Hamudifr — use granted under MIT terms.</p>
 </main>
 <script>
 "use strict";
 const RECORDS=[
-{id:1,k:"g",ev:"verified",exp:2027.06,src:"rules",trig:["email","send","approval","permission"],body:"Never send email without explicit approval"},
-{id:2,k:"r",ev:"verified",exp:2027.06,src:"rules",trig:["memory","recall","history","remember"],body:"Search memory before answering history questions"},
-{id:3,k:"s",ev:"verified",exp:2027.06,src:"skills",trig:["optimize","stop","ceiling","iterate"],body:"Enough-ceiling: baseline, marginal gain, stop at noise"},
+{id:1,k:"g",ev:"verified",exp:2028.06,src:"rules",trig:["email","send","approval","permission"],body:"Never send email without explicit approval"},
+{id:2,k:"r",ev:"verified",exp:2028.06,src:"rules",trig:["memory","recall","history","remember"],body:"Search memory before answering history questions"},
+{id:3,k:"s",ev:"verified",exp:2028.06,src:"skills",trig:["optimize","stop","ceiling","iterate"],body:"Enough-ceiling: baseline, marginal gain, stop at noise"},
 {id:4,k:"f",ev:"reported",exp:2026.5,src:"notes",trig:["price","cost","budget"],body:"Prices change — re-check before quoting"},
-{id:5,k:"g",ev:"verified",exp:2028,src:"rules",trig:["license","use","permission","copy"],body:"MIT License — use granted with copyright and permission notices included"},
-{id:6,k:"s",ev:"verified",exp:2027.06,src:"skills",trig:["design","page","layout"],body:"Design: identity, not template; interaction answers questions"},
+{id:5,k:"g",ev:"verified",exp:2028.5,src:"rules",trig:["license","use","permission","copy"],body:"MIT License — use granted with copyright and permission notices included"},
+{id:6,k:"s",ev:"verified",exp:2028.06,src:"skills",trig:["design","page","layout"],body:"Design: identity, not template; interaction answers questions"},
 {id:7,k:"r",ev:"inferred",exp:2026.25,src:"notes",trig:["deploy","ship","release"],body:"Old deploy note — probably stale by now"},
-{id:8,k:"f",ev:"verified",exp:2028,src:"spec",trig:["record","format","grammar"],body:"A record is one retrievable unit with kind, evidence, expiry, triggers"}];
+{id:8,k:"f",ev:"verified",exp:2028.5,src:"spec",trig:["record","format","grammar"],body:"A record is one retrievable unit with kind, evidence, expiry, triggers"}];
 const box=document.getElementById("records"),caughtEl=document.getElementById("caught"),
 fill=document.getElementById("fill"),metertext=document.getElementById("metertext"),
 anatomy=document.getElementById("anatomy"),yearEl=document.getElementById("year");
@@ -157,7 +164,7 @@ function render(caughtIds){
   const expired=year>r.exp;
   if(expired)d.classList.add("expired");
   if(caughtIds){d.classList.add(caughtIds.includes(r.id)?"caught":"asleep");}
-  d.innerHTML='<span class="tag">@'+r.id+" "+r.k+'</span> <span class="meta">ev='+r.ev+" exp="+r.exp.toFixed(2)+" src="+r.src+" !"+r.trig.join(",")+"</span><br>"+r.body+(expired?' <b>⚠ expired</b>':"");
+  d.innerHTML='<span class="tag">@'+r.id+" "+r.k+'</span> <span class="meta">ev='+r.ev+" exp\u2248"+r.exp.toFixed(2)+" src="+r.src+" !"+r.trig.join(",")+"</span><br>"+r.body+(expired?' <b>⚠ expired</b>':"");
   const explain=()=>{anatomy.innerHTML="<b>@"+r.id+"</b> id · <b>"+r.k+"</b> kind · <b>ev="+r.ev+"</b> how well-supported · <b>exp</b> when it goes stale · <b>src="+r.src+"</b> where it came from · <b>!"+r.trig.join(",")+"</b> words that surface it";};
   d.addEventListener("click",explain);d.addEventListener("focus",explain);
   box.appendChild(d);
@@ -182,12 +189,12 @@ document.getElementById("time").addEventListener("input",e=>{
 /* interactive SVG anatomy explorer */
 const PARTS=[
  ["@1 — stable id","cite it anywhere; records are addressable, not buried in prose"],
- ["g — kind","guard / rule / skill / fact: typed, so agents filter by role"],
- ["ev=verified — evidence","how well-supported: verified / reported / inferred / unknown"],
- ["exp=2027-01-23 — expiry","when it goes stale; expiry flags itself, nothing rots silently"],
- ["src=rules — source","provenance on every claim"],
+ ["g — kind","gate / rule / skill / state / pointer / fact / decision / question: typed, so agents filter by role"],
+ ["ev=verified — evidence","how well-supported: verified / reported / inferred / unverified / waived / failed"],
+ ["exp=2028-01-23 — expiry","when it goes stale; expiry flags itself, nothing rots silently"],
+ ["src=rules — source","optional provenance pointer (example value); strict validation requires it for verified/reported"],
  ["!email,send — triggers","the words that surface it, just in time"],
- ["body — the knowledge","one retrievable unit, verbatim block when fidelity matters"]];
+ ["body — the knowledge","one retrievable unit; verbatim block preserves source text when fidelity matters"]];
 const ex=document.getElementById("explorer"),
 et=document.getElementById("exp-title"),eb=document.getElementById("exp-body");
 function showPart(i){
@@ -209,14 +216,13 @@ document.getElementById("plant").addEventListener("click",()=>{
  const v=document.getElementById("verdict"),pre=document.getElementById("anatomy-pre");
  planted=!planted;
  pre.textContent=planted
-  ? "@1 g ev=banana exp=2027-01-23 !email,send,approval Never send without approval"
-  : "@1 g ev=verified exp=2027-01-23 src=rules !email,send,approval Never send without approval";
- // tiny in-page check of the shown record (the real validator is capri_sdk.py)
+  ? "@1 g ev=banana exp=2028-01-23 src=rules !email,send,approval Never send without approval"
+  : "@1 g ev=verified exp=2028-01-23 src=rules !email,send,approval Never send without approval";
+ // tiny in-page check of the shown record's evidence label only (the real validator is capri_sdk.py; plain validate does not require src=, --strict does for verified/reported)
  const ev=(pre.textContent.match(/ev=(\S+)/)||[])[1];
  const errors=[];
  if(!["verified","reported","inferred","unverified","waived","failed"].includes(ev))
    errors.push("unknown evidence label ev="+ev);
- if(ev==="verified"&&!/src=\S+/.test(pre.textContent)) errors.push("verified without src");
  v.classList.remove("glitch");void v.offsetWidth;v.classList.add("glitch");
  v.innerHTML=errors.length
   ? "validator: <b>BLOCK</b> — "+errors.join("; ")+". Nothing shipped. (click again to repair)"

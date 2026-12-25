@@ -117,6 +117,43 @@ def main() -> int:
         FAIL.append(f"conformance fixture mismatch checks={checks} ts={ts_vals} err={tsrun.stderr[:200]}")
     else:
         print(f"ok conformance fixture {sum(checks)}/{len(checks)} core+runtime+ts actual parse/query; go/rust same assertions in CI")
+    # Edge conformance (conformance.json "edge_cases"): same cases asserted
+    # in all four test suites; executed here for python+ts.
+    edge = ("#capri/1\tev=reported\n@1 f !email,-spam Email body\n"
+            "@2 f Second body\n@3 f !café trigger body\n@4 f \\^0 literal\n"
+            "@5 f cost=-5 email\n@6 f cost=0 email\n")
+    from capri_runtime import parse_text as _pt, parse_jsonl as _pj
+    _recs, _verb, _iss, _inc = _pt(edge)
+    _by = {r.id: r for r in _recs}
+    _edge_checks = [
+        _by["1"].ev == "reported" and _by["2"].triggers == ["email"]
+        and _by["2"].neg == ["spam"],
+        _by["3"].triggers == ["café"] and _by["4"].body == "^0 literal",
+        (_by["5"].cost, _by["6"].cost) == (-5, 0),
+        _pj('{"id":"1","kind":"f","body":"x","ev":null}\n')[0] == [],
+        _pj('{"id":"1","kind":"f","body":"\\ud800"}\n')[0] == [],
+        _pj('{"id":"1","kind":"f","body":"x","trust":1e999}\n')[0] == [],
+    ]
+    _ts_edge = _sp.run(["node", "--input-type=module", "-e",
+        "import * as m from './ts/capri.ts';"
+        "const p=m.parse('#capri/1\\tev=reported\\n@1 f !email,-spam Email body\\n"
+        "@2 f Second body\\n@3 f !café trigger body\\n@4 f \\\\^0 literal\\n"
+        "@5 f cost=-5 email\\n@6 f cost=0 email\\n');"
+        "const by=Object.fromEntries(p.records.map(r=>[r.id,r]));"
+        "console.log(JSON.stringify([by['1'].ev,by['2'].triggers,by['2'].neg,"
+        "by['3'].triggers,by['4'].body,by['5'].cost,by['6'].cost,"
+        "m.parseJsonl('{\"id\":\"1\",\"kind\":\"f\",\"body\":\"x\",\"ev\":null}').records.length]))"],
+        cwd=ROOT, capture_output=True, text=True)
+    try:
+        _ts_vals = _json.loads(_ts_edge.stdout.strip().splitlines()[-1])
+    except Exception:
+        _ts_vals = None
+    _edge_checks.append(_ts_vals == ["reported", ["email"], ["spam"], ["café"],
+                                     "^0 literal", -5, 0, 0])
+    if not all(_edge_checks):
+        FAIL.append(f"edge conformance mismatch checks={_edge_checks} ts={_ts_vals} err={_ts_edge.stderr[:200]}")
+    else:
+        print(f"ok edge conformance {sum(_edge_checks)}/{len(_edge_checks)} python+ts actual; go/rust same assertions in CI")
 
     go_tests = len(re.findall(r"^func Test\w+", (ROOT / "go/capri_test.go").read_text(), re.M))
     rust_tests = rust.count("#[test]")

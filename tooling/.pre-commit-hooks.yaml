@@ -1,14 +1,16 @@
+# NOTE: pre-commit only discovers .pre-commit-hooks.yaml at a hook repo's
+# ROOT. This copy lives in tooling/ (lane layout); copy it to the repo
+# root to consume via `repo:`. Entries assume that root layout.
+# fmt/prune/validate all accept the many filenames pre-commit passes.
 - id: capri-validate
   name: capri validate
-  entry: python3 capri.py validate
+  entry: python3 tooling/capri.py validate
   language: system
   types: [file]
-  files: \.capri$
+  files: \.capri3?$
 - id: capri-fmt-check
   name: capri fmt --check
-  entry: python3 capri.py fmt --check
+  entry: python3 tooling/capri.py fmt --check
   language: system
   types: [file]
-  files: \.capri$
-  # note: fmt takes one path; pre-commit passes files one batch — use
-  # require_serial + a wrapper if adopting for many files (see README).
+  files: \.capri3?$

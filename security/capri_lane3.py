@@ -38,24 +38,76 @@ class VersionConflict(Lane3Error): pass
 class IncompatiblePackage(Lane3Error): pass
 class TransactionAborted(Lane3Error): pass
 
+def _is_num(x: Any) -> bool:
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
+
+def _is_int(x: Any) -> bool:
+    return isinstance(x, int) and not isinstance(x, bool)
+
+def _valid_principal(x: Any) -> bool:
+    return isinstance(x, str) and bool(x.strip()) and x == x.strip()
+
+def _valid_namespace(x: Any) -> bool:
+    return _valid_principal(x) and ":" not in x
+
+def _normalize(obj: Any, seen: frozenset = frozenset()) -> Any:
+    """Strict JSON-like normalisation: no default=str type confusion,
+    no NaN/inf, no circular structures, deterministic set order."""
+    if obj is None or isinstance(obj, (bool, str)):
+        return obj
+    if _is_int(obj):
+        return obj
+    if isinstance(obj, float):
+        if not math.isfinite(obj):
+            raise ValueError("non-finite number is not canonicalisable")
+        return obj
+    if isinstance(obj, (list, tuple)):
+        if id(obj) in seen:
+            raise ValueError("circular structure is not canonicalisable")
+        return [_normalize(v, seen | {id(obj)}) for v in obj]
+    if isinstance(obj, (set, frozenset)):
+        if id(obj) in seen:
+            raise ValueError("circular structure is not canonicalisable")
+        items = [_normalize(v, seen | {id(obj)}) for v in obj]
+        return sorted(items, key=lambda v: json.dumps(v, sort_keys=True))
+    if isinstance(obj, dict):
+        if id(obj) in seen:
+            raise ValueError("circular structure is not canonicalisable")
+        out = {}
+        for k, v in obj.items():
+            if not isinstance(k, str):
+                raise TypeError("canonical dict keys must be strings")
+            out[k] = _normalize(v, seen | {id(obj)})
+        return out
+    raise TypeError(f"value of type {type(obj).__name__} is not canonicalisable")
+
 def canonical(obj: Any) -> str:
-    return json.dumps(obj, sort_keys=True, separators=(",", ":"), default=str)
+    return json.dumps(_normalize(obj), sort_keys=True, separators=(",", ":"))
 
 def sha256_hex(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 # ---------------------------------------------------------------- secrets
 _SECRET_PATTERNS: list[tuple[str, re.Pattern, str]] = [
-    ("private_key", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"), "critical"),
+    ("private_key", re.compile(r"-----BEGIN (?:[A-Z0-9 ]* )?PRIVATE KEY(?: BLOCK)?-----"), "critical"),
+    ("slack_token", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b"), "critical"),
+    ("google_api_key", re.compile(r"\bAIza[A-Za-z0-9_-]{35}\b"), "critical"),
+    ("gitlab_token", re.compile(r"\bglpat-[A-Za-z0-9_-]{20,}\b"), "critical"),
+    ("npm_token", re.compile(r"\bnpm_[A-Za-z0-9]{36}\b"), "critical"),
+    ("pypi_token", re.compile(r"\bpypi-[A-Za-z0-9_-]{20,}\b"), "critical"),
+    ("stripe_key", re.compile(r"\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{16,}\b"), "critical"),
+    ("basic_auth", re.compile(r"(?i)\bauthorization\s*:\s*basic\s+[A-Za-z0-9+/=]{8,}"), "high"),
     ("aws_access_key", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b"), "critical"),
     ("github_token", re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b|\bgithub_pat_[A-Za-z0-9_]{20,}\b"), "critical"),
     ("openai_key", re.compile(r"\bsk-(?:proj-)?[A-Za-z0-9_-]{20,}\b"), "critical"),
     ("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b"), "high"),
     ("bearer_token", re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._\-]{16,}"), "high"),
     ("credential_assignment", re.compile(
-        r"(?i)\b(?:api[_ -]?key|secret|password|passwd|access[_-]?token|auth[_-]?token)['\"]?\s*[:=]\s*['\"]?[^\s'\",}]{4,}"), "high"),
+        r"(?i)\b(?:[a-z0-9]+[_-])*(?:api[_ -]?key|secret(?:[_-]?key)?|password|passwd|pwd|"
+        r"client[_-]?secret|private[_-]?key|credential|access[_-]?token|auth[_-]?token|"
+        r"refresh[_-]?token|session[_-]?token)['\"]?\s*[:=]\s*['\"]?[^\s'\",}]{4,}"), "high"),
     ("token_assignment", re.compile(
-        r"(?i)\btoken['\"]?\s*[:=]\s*['\"]?(?=[^\s'\",}]*[A-Za-z])[^\s'\",}]{8,}"), "high"),
+        r"(?i)\btoken['\"]?\s*[:=]\s*['\"]?[^\s'\",}]{8,}"), "high"),
     ("url_credentials", re.compile(r"\b[a-z][a-z0-9+.-]*://[^\s/:@]+:[^\s/@]{4,}@"), "high"),
 ]
 
@@ -113,22 +165,45 @@ def redact_secrets(text: str) -> str:
     out.append(text[last:])
     return "".join(out)
 
+_SECRET_KEY_RE = re.compile(
+    r"(?:^|[_\- ])(?:api[_ -]?key|secret(?:[_ -]?key)?|password|passwd|pwd|"
+    r"credential|private[_ -]?key)(?:$|[_\- ])|"
+    r"(?:^|[_\- ])(?:access|auth|refresh|session|bearer)[_ -]?token(?:$|[_\- ])|"
+    r"^token$", re.IGNORECASE)
+
 def contains_secret(obj: Any) -> list[SecretFinding]:
-    # Structured walk: a secret-named KEY with any non-empty string value
-    # is a finding even when the value alone looks innocuous.
-    findings = scan_secrets(obj if isinstance(obj, str) else canonical(obj))
-    def walk(o):
-        if isinstance(o, dict):
+    """Structured, circular-safe walk. A secret-named KEY with any
+    non-trivial scalar value is a finding even when the value alone
+    looks innocuous; keys themselves and bytes are scanned too."""
+    findings: list[SecretFinding] = []
+    seen: set[int] = set()
+    stack: list[Any] = [obj]
+    while stack:
+        o = stack.pop()
+        if isinstance(o, str):
+            findings.extend(scan_secrets(o))
+        elif isinstance(o, (bytes, bytearray)):
+            findings.extend(scan_secrets(bytes(o).decode("utf-8", "ignore")))
+        elif isinstance(o, dict):
+            if id(o) in seen:
+                continue
+            seen.add(id(o))
             for k, v in o.items():
-                if isinstance(k, str) and re.search(
-                        r"(?i)api[_ -]?key|secret|password|passwd|access[_-]?token|auth[_-]?token", k) \
-                        and isinstance(v, str) and len(v) >= 4 \
-                        and v.lower() not in ("redacted", "example", "placeholder"):
-                    findings.append(SecretFinding("credential_key", "high", 0, 0, _mask(v)))
-                walk(v)
-        elif isinstance(o, (list, tuple)):
-            for v in o: walk(v)
-    walk(obj)
+                if isinstance(k, str):
+                    findings.extend(scan_secrets(k))
+                    if _SECRET_KEY_RE.search(k) and v is not None \
+                            and not isinstance(v, (dict, list, tuple, set, frozenset)) \
+                            and str(v).lower() not in ("", "redacted", "example",
+                                                       "placeholder", "none", "null") \
+                            and len(str(v)) >= 4:
+                        findings.append(SecretFinding("credential_key", "high", 0, 0,
+                                                      _mask(str(v))))
+                stack.append(v)
+        elif isinstance(o, (list, tuple, set, frozenset)):
+            if id(o) in seen:
+                continue
+            seen.add(id(o))
+            stack.extend(o)
     return findings
 
 # ---------------------------------------------------------------- poisoning
@@ -158,6 +233,12 @@ def score_poisoning(text: str, *, source_trust: float = 0.5,
     mention (e.g. quoting an attack in a report) is not zero, but stays
     below quarantine unless combined with low trust / no corroboration.
     """
+    if not isinstance(text, str):
+        return PoisonVerdict(1.0, "quarantine", ("invalid_type",))
+    if not _is_num(source_trust):
+        source_trust = 0.0
+    corroborators = corroborators if _is_int(corroborators) and corroborators > 0 else 0
+    duplicate_count = duplicate_count if _is_int(duplicate_count) and duplicate_count > 0 else 0
     score, reasons = 0.0, []
     if isinstance(text, str):
         for pat, weight, name in _INJECTION:
@@ -182,10 +263,14 @@ def _tokens(text: str) -> set[str]:
     return set(re.findall(r"[a-z0-9]+", text.lower()))
 
 def near_duplicate_count(text: str, corpus: Iterable[str], threshold: float = 0.85) -> int:
+    if not isinstance(text, str) or not _is_num(threshold) or not 0.0 <= threshold <= 1.0:
+        raise ValueError("near_duplicate_count needs text and threshold in 0..1")
     t = _tokens(text)
     if not t: return 0
     n = 0
     for other in corpus:
+        if not isinstance(other, str):
+            continue
         o = _tokens(other)
         if o and len(t & o) / len(t | o) >= threshold:
             n += 1
@@ -229,7 +314,11 @@ class Record:
     def content_hash(self) -> str:
         return sha256_hex(canonical({
             "namespace": self.namespace, "key": self.key, "value": self.value,
-            "author": self.origin_author or self.author, "kind": self.kind}))
+            "author": self.origin_author or self.author, "kind": self.kind,
+            "visibility": self.visibility,
+            "provenance": list(self.provenance) if isinstance(
+                self.provenance, (list, tuple)) else [],
+            "modality": self.modality}))
 
     def size_bytes(self) -> int:
         return len(canonical(self.value).encode()) + len(self.key) + 128
@@ -245,6 +334,117 @@ def parse_qualified(qkey: str) -> tuple[str, str]:
         raise ValueError(f"not a qualified key: {qkey!r}")
     return ns, key
 
+_KINDS = ("observation", "assertion", "instruction")
+_VISIBILITIES = ("private", "namespace", "public")
+
+def _validate_acl(value: Any, name: str) -> frozenset:
+    # A bare string is NOT an ACL: "b" in "bob" would be a substring grant.
+    if isinstance(value, (str, bytes)) or not isinstance(
+            value, (set, frozenset, list, tuple)):
+        raise ValueError(f"{name} must be a collection of principal names")
+    out = frozenset(value)
+    if any(not _valid_principal(x) for x in out):
+        raise ValueError(f"{name} entries must be non-empty principal names")
+    return out
+
+def _validate_str_seq(value: Any, name: str) -> tuple:
+    if isinstance(value, (str, bytes)) or not isinstance(value, (list, tuple, set, frozenset)):
+        raise ValueError(f"{name} must be a sequence of strings")
+    out = tuple(value)
+    if any(not _valid_principal(x) for x in out):
+        raise ValueError(f"{name} entries must be non-empty strings")
+    return out
+
+def _validate_refs_field(value: Any) -> tuple:
+    if isinstance(value, (str, bytes)) or not isinstance(value, (list, tuple)):
+        raise ValueError("refs must be a list/tuple of CrossRef/dict")
+    out = []
+    for ref in value:
+        if isinstance(ref, dict):
+            if set(ref) - {"target_id", "modality", "relation", "sha256"} or \
+                    not {"target_id", "modality", "relation"} <= set(ref):
+                raise ValueError("ref dict needs target_id/modality/relation only")
+            ref = CrossRef(ref["target_id"], ref["modality"], ref["relation"],
+                           ref.get("sha256"))
+        if not isinstance(ref, CrossRef):
+            raise ValueError("refs entries must be CrossRef or dict")
+        if not all(_valid_principal(x) for x in (ref.target_id, ref.modality, ref.relation)):
+            raise ValueError("ref target_id/modality/relation must be non-empty strings")
+        if ref.sha256 is not None and not _valid_principal(ref.sha256):
+            raise ValueError("ref sha256 must be a non-empty string or None")
+        out.append(ref)
+    return tuple(out)
+
+def _validate_record_fields(rec: Any) -> Record:
+    """Full type/finite validation; returns a normalised copy.
+    Every write path (put/delta/federation/package/txn) goes through
+    this so type confusion cannot enter through a side door."""
+    if not isinstance(rec, Record):
+        raise ValueError("expected a Record")
+    if not _valid_principal(rec.id):
+        raise ValueError("record id must be a non-empty string")
+    if not _valid_namespace(rec.namespace):
+        raise ValueError("namespace must be non-empty without ':'")
+    if not isinstance(rec.key, str) or not rec.key:
+        raise ValueError("key must be a non-empty string")
+    if not _valid_principal(rec.author):
+        raise ValueError("author must be a non-empty string")
+    if rec.kind not in _KINDS:
+        raise ValueError(f"bad kind {rec.kind!r}")
+    if rec.visibility not in _VISIBILITIES:
+        raise ValueError(f"bad visibility {rec.visibility!r}")
+    for num, name in ((rec.trust, "trust"), (rec.importance, "importance")):
+        if not _is_num(num) or not 0.0 <= num <= 1.0:
+            raise ValueError(f"{name} must be a finite number in 0..1")
+    if rec.expires_at is not None and not _is_num(rec.expires_at):
+        raise ValueError("expires_at must be finite or None")
+    if not _is_num(rec.created_at) or rec.created_at < 0:
+        raise ValueError("created_at must be a finite number >= 0")
+    if not _is_int(rec.version) or rec.version < 1:
+        raise ValueError("version must be an integer >= 1")
+    if not _is_int(rec.lamport) or rec.lamport < 0:
+        raise ValueError("lamport must be an integer >= 0")
+    if not _is_int(rec.access_count) or rec.access_count < 0:
+        raise ValueError("access_count must be an integer >= 0")
+    for flag in ("tombstone", "revoked", "quarantined", "pinned", "legal_hold"):
+        if not isinstance(getattr(rec, flag), bool):
+            raise ValueError(f"{flag} must be a bool")
+    if rec.origin_author is not None and not _valid_principal(rec.origin_author):
+        raise ValueError("origin_author must be None or a non-empty string")
+    if rec.origin_namespace is not None and not _valid_namespace(rec.origin_namespace):
+        raise ValueError("origin_namespace must be None or a valid namespace")
+    if not _valid_principal(rec.modality):
+        raise ValueError("modality must be a non-empty string")
+    try:
+        _normalize(rec.value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"record value is not storable: {exc}") from exc
+    return replace(rec, acl_read=_validate_acl(rec.acl_read, "acl_read"),
+                   acl_write=_validate_acl(rec.acl_write, "acl_write"),
+                   provenance=_validate_str_seq(rec.provenance, "provenance"),
+                   refs=_validate_refs_field(rec.refs), vv=_check_vv(rec.vv))
+
+def _record_secret_findings(rec: Record) -> list:
+    """Secrets hide in metadata too: id/key/author/namespace/origin/
+    ACL/provenance/refs/modality are all scanned, not just value."""
+    meta = [rec.id, rec.namespace, rec.key, rec.author, rec.origin_author,
+            rec.origin_namespace, rec.modality,
+            *rec.acl_read, *rec.acl_write, *rec.provenance]
+    for ref in rec.refs:
+        meta += [ref.target_id, ref.modality, ref.relation]
+    findings = contains_secret(rec.value)
+    for item in meta:
+        if isinstance(item, str):
+            findings.extend(scan_secrets(item))
+    return findings
+
+def _check_now(now: Optional[float]) -> float:
+    if now is None:
+        return time.time()
+    if not _is_num(now):
+        raise ValueError("now must be a finite number")
+    return float(now)
+
 # ---------------------------------------------------------------- store
 @dataclass
 class Lease:
@@ -257,8 +457,14 @@ class Store:
     """Namespaced record store with ACLs, grants, leases, revocation log."""
 
     def __init__(self, admins: Iterable[str] = ()):
+        if isinstance(admins, (str, bytes)):
+            raise ValueError("admins must be a collection of principal names")
+        admins = set(admins)
+        if any(not _valid_principal(a) for a in admins):
+            raise ValueError("admins must be non-empty principal names")
         self.records: dict[str, Record] = {}
-        self.admins = set(admins)
+        self.admins = admins
+        self.revoked_ids: set[str] = set()  # ids revoked before arrival
         self.grants: dict[str, list[dict]] = {}   # principal -> [{ns,action,expires}]
         self.revoked_principals: set[str] = set()
         self.revocation_log: list[dict] = []       # replayable, seq-ordered
@@ -279,7 +485,7 @@ class Store:
         grant(action="admin", namespace="*"). Namespace-scoped admin
         grants confer read/write in that namespace only, never global
         admin operations. Revoked principals are never admins."""
-        if not principal or principal in self.revoked_principals:
+        if not _valid_principal(principal) or principal in self.revoked_principals:
             return False
         return principal in self.admins or self._has_grant(principal, "*", "admin")
 
@@ -291,8 +497,10 @@ class Store:
         if self.admins or any(g["action"] == "admin" and g["namespace"] == "*"
                               for gs in self.grants.values() for g in gs):
             raise PermissionDenied("admins already exist; bootstrap closed")
+        if not _valid_principal(principal):
+            raise ValueError("principal must be a non-empty string")
         if principal in self.revoked_principals:
-            raise PermissionDenied(f"{principal!r} is revoked")
+            raise PermissionDenied("principal is revoked")
         self.admins.add(principal)
 
     def _require_admin(self, by: Optional[str]) -> None:
@@ -303,7 +511,15 @@ class Store:
               expires_at: Optional[float] = None, by: Optional[str] = None) -> None:
         if action not in ("read", "write", "admin"):
             raise ValueError(f"bad action {action!r}")
+        if not _valid_principal(principal):
+            raise ValueError("principal must be a non-empty string")
+        if namespace != "*" and not _valid_namespace(namespace):
+            raise ValueError("namespace must be '*' or a valid namespace")
+        if expires_at is not None and not _is_num(expires_at):
+            raise ValueError("expires_at must be finite or None")
         self._require_admin(by)
+        if principal in self.revoked_principals:
+            raise PermissionDenied("cannot grant to a revoked principal")
         if action == "admin" and principal == by and self.admins:
             raise PermissionDenied("admins cannot self-grant admin (circular trust)")
         self.grants.setdefault(principal, []).append(
@@ -313,19 +529,28 @@ class Store:
 
     def _has_grant(self, principal: str, namespace: str, action: str,
                    now: Optional[float] = None) -> bool:
-        now = time.time() if now is None else now
+        if not _valid_principal(principal) or principal in self.revoked_principals:
+            return False
+        now = _check_now(now)
         for g in self.grants.get(principal, []):
             if g["namespace"] in (namespace, "*") and g["action"] in (action, "admin"):
-                if g["expires_at"] is None or g["expires_at"] > now:
+                exp = g["expires_at"]
+                if exp is None or (_is_num(exp) and exp > now):
                     return True
         return False
 
+    @staticmethod
+    def _in_acl(acl: Any, principal: str) -> bool:
+        # Defensive: a string ACL must never act as a substring grant,
+        # even for records injected directly into store.records.
+        return isinstance(acl, (set, frozenset, list, tuple)) and principal in acl
+
     def can_read(self, rec: Record, principal: str, now: Optional[float] = None) -> bool:
-        if principal in self.revoked_principals:
+        if not _valid_principal(principal) or principal in self.revoked_principals:
             return False
         if self.is_admin(principal) or principal == rec.author:
             return True
-        if principal in rec.acl_read:
+        if self._in_acl(rec.acl_read, principal):
             return True
         if rec.visibility == "public":
             return True
@@ -334,24 +559,39 @@ class Store:
         return self._has_grant(principal, rec.namespace, "read", now) and rec.visibility != "private"
 
     def can_write(self, rec: Record, principal: str, now: Optional[float] = None) -> bool:
-        if principal in self.revoked_principals:
+        if not _valid_principal(principal) or principal in self.revoked_principals:
             return False
         return (self.is_admin(principal) or principal == rec.author
-                or principal in rec.acl_write
+                or self._in_acl(rec.acl_write, principal)
                 or self._has_grant(principal, rec.namespace, "write", now))
 
     # -- leases -----------------------------------------------------------
+    def _lease_authorised(self, qkey: str, holder: str, now: float) -> bool:
+        """A lease is a write lock: acquiring one needs write authority
+        over the namespace/record, else anyone can DoS any key."""
+        ns, _key = parse_qualified(qkey)
+        if self.is_admin(holder) or ns == holder or \
+                self._has_grant(holder, ns, "write", now):
+            return True
+        existing = next((r for r in self.records.values()
+                         if r.qualified_key == qkey and not r.tombstone), None)
+        return existing is not None and self.can_write(existing, holder, now)
+
     def acquire_lease(self, qkey: str, holder: str, ttl: float = 30.0,
                       now: Optional[float] = None) -> Lease:
+        if not isinstance(qkey, str):
+            raise ValueError("qkey must be a string")
         parse_qualified(qkey)
-        if not holder or holder in self.revoked_principals:
+        if not _valid_principal(holder) or holder in self.revoked_principals:
             raise PermissionDenied("lease holder must be a live principal")
-        if not (isinstance(ttl, (int, float)) and ttl == ttl and 0 < ttl <= 86400):
-            raise ValueError("ttl must be in (0, 86400]")
-        now = time.time() if now is None else now
+        if not _is_num(ttl) or not 0 < ttl <= 86400:
+            raise ValueError("ttl must be finite and in (0, 86400]")
+        now = _check_now(now)
+        if not self._lease_authorised(qkey, holder, now):
+            raise PermissionDenied("holder has no write authority for this key")
         cur = self.leases.get(qkey)
         if cur and cur.expires_at > now and cur.holder != holder:
-            raise LeaseHeld(f"{qkey} leased by {cur.holder} until {cur.expires_at}")
+            raise LeaseHeld("key is leased by another holder")
         self._fencing += 1
         lease = Lease(qkey, holder, self._fencing, now + ttl)
         self.leases[qkey] = lease
@@ -359,6 +599,8 @@ class Store:
         return lease
 
     def release_lease(self, qkey: str, holder: str, fencing_token: int) -> bool:
+        if not _is_int(fencing_token):
+            return False
         cur = self.leases.get(qkey)
         if cur and cur.holder == holder and cur.fencing_token == fencing_token:
             del self.leases[qkey]
@@ -367,84 +609,131 @@ class Store:
 
     def _check_lease(self, rec: Record, principal: str,
                      fencing_token: Optional[int], now: Optional[float]) -> None:
-        now = time.time() if now is None else now
+        now = _check_now(now)
         cur = self.leases.get(rec.qualified_key)
-        seen = self._fencing_seen.get(rec.qualified_key, 0)
-        if fencing_token is not None and fencing_token < seen:
-            raise StaleFencingToken(
-                f"token {fencing_token} < highest issued {seen} for {rec.qualified_key}")
-        if fencing_token is not None and cur and fencing_token < cur.fencing_token:
-            raise StaleFencingToken(
-                f"token {fencing_token} < current {cur.fencing_token} for {rec.qualified_key}")
+        if fencing_token is not None:
+            # A presented token must be the CURRENT lease, held by the
+            # writer, unexpired. Forged/future/released/expired tokens
+            # and tokens for another holder are all stale.
+            if not _is_int(fencing_token) or cur is None \
+                    or cur.holder != principal \
+                    or cur.fencing_token != fencing_token \
+                    or cur.expires_at <= now:
+                raise StaleFencingToken("fencing token is not the current lease")
+            return
         if cur and cur.expires_at > now and cur.holder != principal:
-            raise LeaseHeld(f"{rec.qualified_key} leased by {cur.holder}")
+            raise LeaseHeld("key is leased by another holder")
 
     # -- write path ---------------------------------------------------------
     def _validate_put(self, rec: Record, principal: str,
                       fencing_token: Optional[int] = None,
                       now: Optional[float] = None,
-                      expected_version: Optional[int] = None) -> PoisonVerdict:
-        if rec.kind not in ("observation", "assertion", "instruction"):
-            raise ValueError(f"bad kind {rec.kind!r}")
-        if rec.visibility not in ("private", "namespace", "public"):
-            raise ValueError(f"bad visibility {rec.visibility!r}")
-        if not rec.id or not isinstance(rec.id, str) or not principal:
-            raise ValueError("record id and principal must be non-empty strings")
-        for num, name in ((rec.trust, "trust"), (rec.importance, "importance")):
-            if not (isinstance(num, (int, float)) and not isinstance(num, bool)
-                    and num == num and 0.0 <= num <= 1.0):
-                raise ValueError(f"{name} must be a finite number in 0..1")
-        if rec.expires_at is not None and not (
-                isinstance(rec.expires_at, (int, float))
-                and rec.expires_at == rec.expires_at):
-            raise ValueError("expires_at must be finite or None")
-        parse_qualified(rec.qualified_key)
-        existing0 = self.records.get(rec.id)
-        if existing0 is not None:
-            # Overwrite: rights are checked against the EXISTING record,
-            # not the attacker-supplied replacement (author spoofing).
-            if existing0.revoked or existing0.tombstone:
-                raise PermissionDenied(f"{rec.id} is revoked/tombstoned; no resurrection")
-            if not self.can_write(existing0, principal, now):
-                raise PermissionDenied(f"{principal} cannot overwrite {rec.id}")
-        if not self.can_write(rec, principal, now):
-            raise PermissionDenied(f"{principal} cannot write {rec.qualified_key}")
-        self._check_lease(rec, principal, fencing_token, now)
-        findings = contains_secret(rec.value) + contains_secret(
-            {"key": rec.key, "provenance": list(rec.provenance)})
+                      expected_version: Optional[int] = None,
+                      _trusted_origin: bool = False,
+                      _qkey_replace: bool = False,
+                      _planned_deletes: frozenset = frozenset(),
+                      _staged: Optional[dict] = None) -> PoisonVerdict:
+        rec = _validate_record_fields(rec)
+        if not _valid_principal(principal):
+            raise ValueError("principal must be a non-empty string")
+        now = _check_now(now)
+        if expected_version is not None and (not _is_int(expected_version)
+                                             or expected_version < 0):
+            raise ValueError("expected_version must be an integer >= 0")
+        findings = _record_secret_findings(rec)
         if findings:
             raise SecretDetected(
-                f"secret in {rec.qualified_key}: {[f.kind for f in findings]}")
+                f"secret in record metadata/value: {[f.kind for f in findings]}")
+        if rec.tombstone or rec.revoked:
+            raise PermissionDenied("put cannot create tombstone/revoked records")
+        if rec.id in self.revoked_ids:
+            raise PermissionDenied("record id was revoked; no resurrection")
+        admin = self.is_admin(principal)
+        # Authorship is not self-declared: a non-admin writes only as
+        # themselves. acl_write on the NEW record confers nothing.
+        if rec.author != principal and not admin:
+            raise PermissionDenied("author must be the writing principal")
+        if not _trusted_origin and not admin:
+            if rec.origin_author not in (None, rec.author) or \
+                    rec.origin_namespace not in (None, rec.namespace):
+                raise PermissionDenied("origin attribution cannot be claimed on put")
         existing = self.records.get(rec.id)
+        if existing is not None:
+            # Overwrite: rights + immutable identity checked against the
+            # EXISTING record, not the attacker-supplied replacement.
+            if existing.revoked or existing.tombstone:
+                raise PermissionDenied("record is revoked/tombstoned; no resurrection")
+            if not self.can_write(existing, principal, now):
+                raise PermissionDenied("principal cannot overwrite this record")
+            if not admin and (existing.namespace != rec.namespace
+                              or existing.key != rec.key
+                              or existing.author != rec.author
+                              or existing.kind != rec.kind):
+                raise PermissionDenied(
+                    "namespace/key/author/kind are immutable on overwrite")
+            if existing.quarantined and not rec.quarantined and not admin:
+                raise PermissionDenied("only an admin can clear quarantine")
+            if not admin and principal != existing.author and (
+                    existing.visibility != rec.visibility
+                    or set(existing.acl_read) != set(rec.acl_read)
+                    or set(existing.acl_write) != set(rec.acl_write)):
+                raise PermissionDenied(
+                    "only the author/admin can change visibility or ACLs")
+        elif not admin and principal != rec.author:
+            raise PermissionDenied("author must be the writing principal")
+        # Qualified-key resurrection / squatting: a different id may not
+        # take over a tombstoned/revoked qkey, nor a live qkey the
+        # writer has no write rights over.
+        for other in self.records.values():
+            if other.id == rec.id or other.qualified_key != rec.qualified_key:
+                continue
+            if other.id in _planned_deletes:
+                continue
+            if other.revoked or other.id in self.revoked_ids:
+                raise PermissionDenied("qualified key was revoked; no resurrection")
+            if other.tombstone and not _qkey_replace:
+                raise PermissionDenied("qualified key is tombstoned; no resurrection")
+            if not other.tombstone and not _qkey_replace and not admin \
+                    and not self.can_write(other, principal, now) \
+                    and other.author != principal:
+                raise PermissionDenied("qualified key is held by another author")
+        if not self.can_write(rec, principal, now):
+            raise PermissionDenied("principal cannot write this record")
+        self._check_lease(rec, principal, fencing_token, now)
         if expected_version is not None:
             cur_v = existing.version if existing else 0
             if cur_v != expected_version:
-                raise VersionConflict(f"{rec.id} at v{cur_v}, expected v{expected_version}")
-        # Circular trust: provenance acyclic, never self-referential.
-        # Walk only rec's ancestor chain via direct record lookups —
-        # O(ancestors), no full-graph rebuild per write (was O(n)/put).
+                raise VersionConflict(f"record at v{cur_v}, expected v{expected_version}")
+        # Circular trust + revoked provenance: walk ancestors through
+        # store and any staged (transaction) records.
         if rec.id in rec.provenance:
             raise ValueError("record cannot cite itself as provenance")
+        staged = _staged or {}
         seen, stack = set(), list(rec.provenance)
         while stack:
             cur = stack.pop()
             if cur == rec.id:
                 raise ValueError("circular provenance chain")
+            if cur in self.revoked_ids:
+                raise PermissionDenied("provenance includes a revoked record")
             if cur not in seen:
                 seen.add(cur)
-                parent = self.records.get(cur)
+                parent = staged.get(cur) or self.records.get(cur)
                 if parent is not None:
+                    if parent.revoked:
+                        raise PermissionDenied("provenance includes a revoked record")
                     stack.extend(parent.provenance)
         text = rec.value if isinstance(rec.value, str) else canonical(rec.value)
+        # Duplicate flooding counts across authors: sybil authors each
+        # posting the same poison once is still flooding.
         dups = near_duplicate_count(text, [
             r.value for r in self.records.values()
-            if r.author == rec.author and isinstance(r.value, str) and r.id != rec.id])
-        # Never trust self-declared rec.trust: derive from store state.
+            if isinstance(r.value, str) and r.id != rec.id])
         return score_poisoning(text, source_trust=self.effective_trust(rec, principal),
                                duplicate_count=dups)
 
     def effective_trust(self, rec: Record, principal: str) -> float:
-        if principal in self.revoked_principals:
+        if not _valid_principal(principal) or principal in self.revoked_principals:
             return 0.0
         if self.is_admin(principal):
             return 0.9
@@ -456,17 +745,39 @@ class Store:
 
     def put(self, rec: Record, principal: str, fencing_token: Optional[int] = None,
             now: Optional[float] = None,
-            expected_version: Optional[int] = None) -> Record:
-        verdict = self._validate_put(rec, principal, fencing_token, now, expected_version)
-        stored = copy.deepcopy(rec)
-        stored.quarantined = rec.quarantined or verdict.action == "quarantine"
-        stored.lamport = self.tick()
+            expected_version: Optional[int] = None,
+            _trusted_origin: bool = False, _qkey_replace: bool = False,
+            _planned_deletes: frozenset = frozenset(),
+            _staged: Optional[dict] = None,
+            _preserve_vv: bool = False) -> Record:
+        rec = _validate_record_fields(rec)
+        verdict = self._validate_put(rec, principal, fencing_token, now,
+                                     expected_version, _trusted_origin,
+                                     _qkey_replace, _planned_deletes, _staged)
+        now = _check_now(now)
         existing = self.records.get(rec.id)
-        stored.version = (existing.version + 1) if existing else max(1, rec.version)
-        stored.vv = dict(rec.vv)
+        stored = copy.deepcopy(rec)
+        stored.quarantined = bool(rec.quarantined or verdict.action == "quarantine"
+                                  or (existing and existing.quarantined))
+        stored.lamport = self.tick()
+        stored.version = (existing.version + 1) if existing else 1
+        # Self-declared trust is capped by store-derived trust; vv,
+        # access_count, created_at and protection flags cannot be
+        # spoofed on a plain put.
+        stored.trust = min(rec.trust, self.effective_trust(rec, principal)
+                           if not _trusted_origin else 0.5)
+        if _preserve_vv:
+            stored.vv = dict(rec.vv)
+        elif existing is not None:
+            stored.vv = dict(existing.vv)
+        else:
+            stored.vv = {}
         stored.vv[principal] = stored.vv.get(principal, 0) + 1
-        if not stored.created_at:
-            stored.created_at = time.time() if now is None else now
+        stored.access_count = existing.access_count if existing else 0
+        stored.created_at = existing.created_at if existing else now
+        if not self.is_admin(principal):
+            stored.pinned = existing.pinned if existing else False
+            stored.legal_hold = existing.legal_hold if existing else False
         self.records[rec.id] = stored
         self.journal.append({"op": "put", "id": rec.id, "by": principal,
                               "quarantined": stored.quarantined,
@@ -476,12 +787,15 @@ class Store:
     # -- permission-aware retrieval ---------------------------------------
     def get(self, record_id: str, principal: str, now: Optional[float] = None,
             include_quarantined: bool = False) -> Optional[Record]:
+        if not isinstance(record_id, str) or not _valid_principal(principal):
+            return None
+        now = _check_now(now)
         rec = self.records.get(record_id)
         if rec is None or rec.tombstone or rec.revoked:
             return None
         if rec.quarantined and not (include_quarantined and self.is_admin(principal)):
             return None
-        if rec.expires_at is not None and (time.time() if now is None else now) >= rec.expires_at:
+        if rec.expires_at is not None and now >= rec.expires_at:
             return None
         if not self.can_read(rec, principal, now):
             return None  # indistinguishable from absent: no existence leak
@@ -498,6 +812,15 @@ class Store:
         Observations are excluded by default kind handling only when the
         caller asks for a kind; callers wanting facts pass kind='assertion'.
         """
+        if not isinstance(query, str) or not _valid_principal(principal):
+            raise ValueError("query must be a string and principal a name")
+        if limit is not None and not _is_int(limit):
+            raise ValueError("limit must be an integer or None")
+        if namespace is not None and not _valid_namespace(namespace):
+            raise ValueError("namespace filter must be a valid namespace")
+        if kind is not None and kind not in _KINDS:
+            raise ValueError("kind filter is invalid")
+        now = _check_now(now)
         q = query.strip().lower()
         if not q:
             return {"results": [], "total": 0}  # empty search matches nothing
@@ -509,7 +832,7 @@ class Store:
                 continue
             if kind and rec.kind != kind:
                 continue
-            if rec.expires_at is not None and (time.time() if now is None else now) >= rec.expires_at:
+            if rec.expires_at is not None and now >= rec.expires_at:
                 continue
             if not self.can_read(rec, principal, now):
                 continue
@@ -517,7 +840,9 @@ class Store:
                                     else canonical(rec.value))).lower()
             if q in hay:
                 visible.append(rec)
-        visible.sort(key=lambda r: (-min(r.trust, 0.9 if self.is_admin(r.author) else 0.6), -r.lamport, r.id))
+        visible.sort(key=lambda r: (-min(r.trust if _is_num(r.trust) else 0.0,
+                                         0.9 if self.is_admin(r.author) else 0.6),
+                                    -(r.lamport if _is_int(r.lamport) else 0), r.id))
         if limit is None or limit <= 0:
             return {"results": [], "total": len(visible)}
         page = visible[:limit]
@@ -532,13 +857,16 @@ class Store:
         while changed:
             changed = False
             for rec in self.records.values():
-                if rec.id not in affected and affected & set(rec.provenance):
+                prov = rec.provenance if isinstance(
+                    rec.provenance, (list, tuple, set, frozenset)) else ()
+                if rec.id not in affected and affected & set(prov):
                     affected.add(rec.id); changed = True
         return affected
 
     def _apply_revocation(self, affected: set[str], reason: str, by: str) -> list[str]:
         done = []
         for rid in sorted(affected):
+            self.revoked_ids.add(rid)
             rec = self.records.get(rid)
             if rec and not rec.revoked:
                 rec.revoked = True; rec.tombstone = True; done.append(rid)
@@ -548,12 +876,18 @@ class Store:
         return done
 
     def revoke_record(self, record_id: str, *, reason: str = "", by: Optional[str] = None) -> list[str]:
-        """Revoke a record and everything derived from it (BFS provenance)."""
+        """Revoke a record and everything derived from it (BFS provenance).
+        Unknown ids are remembered in revoked_ids so a later sync of
+        that id cannot resurrect it."""
         self._require_admin(by)
+        if not _valid_principal(record_id) or not isinstance(reason, str):
+            raise ValueError("record_id must be a name and reason a string")
         return self._apply_revocation(self._descendants({record_id}), reason, by)
 
     def revoke_source(self, author: str, *, reason: str = "", by: Optional[str] = None) -> list[str]:
         self._require_admin(by)
+        if not _valid_principal(author) or not isinstance(reason, str):
+            raise ValueError("author must be a name and reason a string")
         roots = {r.id for r in self.records.values()
                  if r.author == author or r.origin_author == author}
         return self._apply_revocation(self._descendants(roots), reason or f"source:{author}", by)
@@ -563,6 +897,8 @@ class Store:
         """Cut access: grants, leases, future reads/writes. Records stay
         (attribution/history) unless revoke_source is also called."""
         self._require_admin(by)
+        if not _valid_principal(principal):
+            raise ValueError("principal must be a non-empty string")
         live_admins = {a for a in self.admins if a not in self.revoked_principals}
         if principal in live_admins and len(live_admins) <= 1:
             raise PermissionDenied("cannot revoke the last admin")
@@ -582,35 +918,61 @@ class Store:
 
         Returns {"applied": [...], "errors": [{"entry":..,"error":..}]}.
         An entry is in applied ONLY if it actually took effect: entries
-        by non-admins / revoked admins are errors, never false success,
-        and one bad entry never aborts the rest of the replay."""
+        by non-admins / revoked admins, malformed entries, duplicate
+        seqs and ambiguous entries are per-entry errors, never false
+        success, and one bad entry never aborts the rest of the replay.
+        Unknown record ids are remembered (revoked_ids) so the record
+        cannot resurrect when it later syncs in."""
         applied, errors = [], []
-        entries = list(entries)
-        seqs = [e.get("seq") for e in entries if isinstance(e, dict)]
-        if len(seqs) != len(set(seqs)):
-            errors.append({"entry": None, "error": "duplicate seq in revocation log"})
-            return {"applied": [], "errors": errors}
-        for e in sorted(entries, key=lambda x: x.get("seq", 0) if isinstance(x, dict) else 0):
+        try:
+            entries = list(entries)
+        except TypeError:
+            return {"applied": [], "errors": [{"entry": None,
+                                               "error": "entries must be iterable"}]}
+        seen_seqs: set[int] = set()
+        def seq_of(e):
+            return e.get("seq") if isinstance(e, dict) and _is_int(e.get("seq")) else 0
+        for e in sorted(entries, key=seq_of):
             try:
                 if not isinstance(e, dict):
-                    raise ValueError(f"bad log entry {e!r}")
+                    raise ValueError("bad log entry type")
+                seq = e.get("seq")
+                if not _is_int(seq) or seq < 1:
+                    raise ValueError("seq must be an integer >= 1")
+                if seq in seen_seqs:
+                    raise ValueError("duplicate seq in revocation log")
+                seen_seqs.add(seq)
                 if not self.is_admin(e.get("by")):
-                    raise PermissionDenied(f"{e.get('by')!r} is not an admin")
-                if e.get("principal"):
+                    raise PermissionDenied("entry author is not an admin")
+                if "reason" in e and not isinstance(e["reason"], str):
+                    raise ValueError("reason must be a string")
+                has_principal = e.get("principal") is not None
+                has_record = e.get("record_id") is not None
+                if has_principal == has_record:
+                    raise ValueError("entry needs exactly one of principal/record_id")
+                if has_principal:
+                    if not _valid_principal(e["principal"]):
+                        raise ValueError("principal must be a non-empty string")
                     if e["principal"] in self.revoked_principals:
                         continue  # already applied: idempotent no-op
                     self.revoke_principal(e["principal"], by=e.get("by"))
                     applied.append(f"principal:{e['principal']}")
-                elif e.get("record_id"):
+                else:
+                    if not _valid_principal(e["record_id"]):
+                        raise ValueError("record_id must be a non-empty string")
                     for rid in sorted(self._descendants({e["record_id"]})):
                         rec = self.records.get(rid)
+                        already = rid in self.revoked_ids and (rec is None or rec.revoked)
+                        self.revoked_ids.add(rid)
                         if rec and not rec.revoked:
                             rec.revoked = True; rec.tombstone = True
                             applied.append(rid)
                             self.revocation_log.append(
                                 dict(e, record_id=rid, seq=len(self.revocation_log) + 1))
-                else:
-                    raise ValueError(f"log entry has neither principal nor record_id: {e!r}")
+                        elif rec is None and not already:
+                            applied.append(rid)  # pre-revocation took effect
+                            self.revocation_log.append(
+                                dict(e, record_id=rid, seq=len(self.revocation_log) + 1))
             except Exception as exc:  # per-entry containment, by design
                 errors.append({"entry": e, "error": f"{type(exc).__name__}: {exc}"})
         return {"applied": applied, "errors": errors}
@@ -623,18 +985,23 @@ class Store:
 class Transaction:
     """Atomic multi-record write: validate everything, then apply all.
 
-    Any failure (permission, secret, version, lease) aborts with zero
-    records applied. Optimistic concurrency via expected_version.
-    """
+    Any failure (permission, secret, version, lease, duplicate id/qkey,
+    staged provenance cycle, unknown delete) aborts with zero records
+    applied and the full store state restored. Optimistic concurrency
+    via expected_version."""
 
     def __init__(self, store: Store, principal: str):
+        if not _valid_principal(principal):
+            raise ValueError("principal must be a non-empty string")
         self.store, self.principal = store, principal
         self.staged: list[tuple[Record, Optional[int]]] = []
         self.deletes: list[str] = []
         self.state = "open"
 
     def put(self, rec: Record, expected_version: Optional[int] = None) -> "Transaction":
-        self.staged.append((rec, expected_version)); return self
+        # Deepcopy at staging: caller mutation before commit cannot
+        # smuggle unvalidated content into the transaction.
+        self.staged.append((copy.deepcopy(rec), expected_version)); return self
 
     def delete(self, record_id: str) -> "Transaction":
         self.deletes.append(record_id); return self
@@ -642,39 +1009,71 @@ class Transaction:
     def rollback(self) -> None:
         self.staged, self.deletes, self.state = [], [], "rolled_back"
 
+    def _snapshot(self):
+        st = self.store
+        return (copy.deepcopy(st.records), copy.deepcopy(st.journal),
+                copy.deepcopy(st.grants), set(st.admins),
+                set(st.revoked_principals), set(st.revoked_ids),
+                copy.deepcopy(st.revocation_log), copy.deepcopy(st.leases),
+                dict(st._fencing_seen), copy.deepcopy(st.conflict_queue),
+                st._lamport, st._fencing)
+
+    def _restore(self, snap) -> None:
+        st = self.store
+        (st.records, st.journal, st.grants, st.admins, st.revoked_principals,
+         st.revoked_ids, st.revocation_log, st.leases, st._fencing_seen,
+         st.conflict_queue, st._lamport, st._fencing) = snap
+
     def commit(self, now: Optional[float] = None) -> list[Record]:
         if self.state != "open":
             raise TransactionAborted(f"transaction is {self.state}")
-        # Phase 1: validate all (incl. duplicate ids inside the txn).
+        now = _check_now(now)
         ids = [r.id for r, _ in self.staged]
-        if len(ids) != len(set(ids)):
-            self.state = "aborted"
-            raise TransactionAborted("duplicate record id in transaction")
         try:
+            if any(not _valid_principal(i) for i in ids):
+                raise ValueError("staged record ids must be non-empty strings")
+            if len(ids) != len(set(ids)):
+                raise ValueError("duplicate record id in transaction")
+            if any(not _valid_principal(d) for d in self.deletes):
+                raise ValueError("delete ids must be non-empty strings")
+            if len(self.deletes) != len(set(self.deletes)):
+                raise ValueError("duplicate delete in transaction")
+            staged = {r.id: _validate_record_fields(r) for r, _ in self.staged}
+            qkeys = [r.qualified_key for r in staged.values()]
+            if len(qkeys) != len(set(qkeys)):
+                raise ValueError("duplicate qualified key in transaction")
+            planned = frozenset(self.deletes)
             for rec, ev in self.staged:
-                self.store._validate_put(rec, self.principal, now=now, expected_version=ev)
+                self.store._validate_put(rec, self.principal, now=now,
+                                         expected_version=ev,
+                                         _planned_deletes=planned,
+                                         _staged=staged)
             for rid in self.deletes:
                 rec = self.store.records.get(rid)
-                if rec and not self.store.can_write(rec, self.principal, now):
-                    raise PermissionDenied(f"{self.principal} cannot delete {rid}")
+                if rec is None and rid not in staged:
+                    raise ValueError(f"cannot delete unknown record {rid!r}")
+                if rec is not None:
+                    if not self.store.can_write(rec, self.principal, now):
+                        raise PermissionDenied("principal cannot delete this record")
+                    self.store._check_lease(rec, self.principal, None, now)
         except Exception as exc:
             self.state = "aborted"
             raise TransactionAborted(str(exc)) from exc
-        # Phase 2: apply all under a snapshot; any failure restores the
-        # store exactly (records, journal, clocks) — truly atomic.
-        snapshot = (copy.deepcopy(self.store.records),
-                    copy.deepcopy(self.store.journal),
-                    self.store._lamport, self.store._fencing)
+        snapshot = self._snapshot()
         try:
-            applied = [self.store.put(rec, self.principal, now=now, expected_version=ev)
+            applied = [self.store.put(rec, self.principal, now=now,
+                                      expected_version=ev,
+                                      _planned_deletes=frozenset(self.deletes),
+                                      _staged=staged)
                        for rec, ev in self.staged]
             for rid in self.deletes:
+                if rid in staged:
+                    continue  # put+delete same id = update, already applied
                 rec = self.store.records.get(rid)
                 if rec:
                     rec.tombstone = True
         except Exception as exc:
-            (self.store.records, self.store.journal,
-             self.store._lamport, self.store._fencing) = snapshot
+            self._restore(snapshot)
             self.state = "aborted"
             raise TransactionAborted(str(exc)) from exc
         self.store.journal.append({"op": "txn_commit", "by": self.principal,
@@ -702,14 +1101,47 @@ class Claim:
     valid_to: float = math.inf
     numeric_tolerance: float = 0.0
 
+def _validate_claims(claims: list[Claim]) -> list[Claim]:
+    try:
+        claims = list(claims)
+    except TypeError as exc:
+        raise ValueError("claims must be iterable") from exc
+    for c in claims:
+        if not isinstance(c, Claim):
+            raise ValueError("claims must be Claim objects")
+        if not all(_valid_principal(x) for x in (c.subject, c.predicate, c.author)):
+            raise ValueError("claim subject/predicate/author must be names")
+        if not _valid_namespace(c.namespace):
+            raise ValueError("claim namespace is invalid")
+        if not _is_num(c.trust) or not 0.0 <= c.trust <= 1.0:
+            raise ValueError("claim trust must be finite in 0..1")
+        if not isinstance(c.polarity, bool):
+            raise ValueError("claim polarity must be a bool")
+        if not _is_num(c.valid_from) or not (c.valid_to == math.inf or _is_num(c.valid_to)):
+            raise ValueError("claim validity window must be finite (valid_to may be inf)")
+        if c.valid_to <= c.valid_from:
+            raise ValueError("claim validity window is empty")
+        if not _is_num(c.numeric_tolerance) or c.numeric_tolerance < 0:
+            raise ValueError("numeric_tolerance must be finite and >= 0")
+        try:
+            _normalize(c.obj)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"claim object is not storable: {exc}") from exc
+        if isinstance(c.obj, bool):
+            raise ValueError("claim object must not be a bool (1/True confusion)")
+    return claims
+
+def _obj_key(obj: Any) -> Any:
+    return canonical(obj) if isinstance(obj, (dict, list, tuple, set)) else obj
+
 def _claims_conflict(a: Claim, b: Claim) -> Optional[str]:
     if a.subject != b.subject or a.predicate != b.predicate:
         return None
     if a.valid_from >= b.valid_to or b.valid_from >= a.valid_to:
         return None  # disjoint validity windows: both can be true
-    if a.polarity != b.polarity and a.obj == b.obj:
+    if a.polarity != b.polarity and _obj_key(a.obj) == _obj_key(b.obj):
         return "polarity_flip"
-    if a.polarity and b.polarity and a.obj != b.obj:
+    if a.polarity and b.polarity and _obj_key(a.obj) != _obj_key(b.obj):
         if (isinstance(a.obj, (int, float)) and isinstance(b.obj, (int, float))
                 and abs(a.obj - b.obj) <= max(a.numeric_tolerance, b.numeric_tolerance)):
             return None
@@ -718,47 +1150,51 @@ def _claims_conflict(a: Claim, b: Claim) -> Optional[str]:
 
 def _effective_weights(claims: list[Claim], now: Optional[float] = None) -> dict[Any, float]:
     """Trust weight per distinct object, capped per author and per
-    namespace so a sybil flood cannot outvote an established source."""
+    namespace so a sybil flood cannot outvote an established source.
+    One author claiming many namespaces counts once (first namespace);
+    cross-namespace corroboration adds at most +0.15 total, so minting
+    namespaces cannot linearly outvote an established value."""
+    if now is not None and not _is_num(now):
+        raise ValueError("now must be finite")
     per_author: dict[tuple, float] = {}
+    author_ns: dict[str, str] = {}
     negated: dict[Any, float] = {}
     for c in claims:
         if now is not None and not (c.valid_from <= now < c.valid_to):
-            continue  # expired / not-yet-valid claims carry no weight
-        trust = c.trust if isinstance(c.trust, (int, float)) and c.trust == c.trust else 0.0
-        trust = max(0.0, min(1.0, trust))
-        obj = c.obj if not isinstance(c.obj, (dict, list)) else canonical(c.obj)
+            continue
+        author_ns.setdefault(c.author, c.namespace)
+        if c.namespace != author_ns[c.author]:
+            continue  # same author, extra claimed namespaces: sybil shape
+        obj = _obj_key(c.obj)
         if not c.polarity:
-            negated[obj] = max(negated.get(obj, 0.0), trust)
+            negated[obj] = max(negated.get(obj, 0.0), c.trust)
             continue
         k = (obj, c.author)
-        per_author[k] = max(per_author.get(k, 0.0), trust)  # repeats add nothing
-    # Per (object, namespace): strongest author counts in full, extra
-    # authors in the same namespace add only a small corroboration bonus,
-    # capped at 1.0. Independent namespaces each contribute, so real
-    # cross-agent corroboration beats a same-namespace sybil flood.
-    # Per (object, namespace): strongest author full, extra authors in
-    # the same namespace a small bonus. Across namespaces corroboration
-    # counts but with diminishing returns (30% of each extra namespace,
-    # capped), so minting sybil namespaces cannot linearly outvote an
-    # established source, while real cross-agent agreement still wins.
-    author_ns = {}
-    for c in claims:
-        author_ns.setdefault(c.author, c.namespace)
+        per_author[k] = max(per_author.get(k, 0.0), c.trust)
     by_obj_ns: dict[tuple, list[float]] = {}
     for (obj, author), w in per_author.items():
-        by_obj_ns.setdefault((obj, author_ns.get(author, "default")), []).append(w)
+        by_obj_ns.setdefault((obj, author_ns[author]), []).append(w)
     per_obj: dict[Any, list[float]] = {}
     for (obj, _ns), ws in by_obj_ns.items():
         per_obj.setdefault(obj, []).append(min(1.0, max(ws) + 0.05 * (len(ws) - 1)))
     weights: dict[Any, float] = {}
     for obj, contribs in per_obj.items():
         contribs.sort(reverse=True)
-        weights[obj] = contribs[0] + min(0.3, 0.3 * sum(contribs[1:]))
-        if obj in negated:  # a negated claim actively discounts its object
+        weights[obj] = contribs[0] + min(0.15, 0.3 * sum(contribs[1:]))
+        if obj in negated:
             weights[obj] = max(0.0, weights[obj] - negated[obj])
     return {k: v for k, v in weights.items() if v > 0}
 
 def detect_contradictions(claims: list[Claim]) -> list[dict]:
+    claims = _validate_claims(claims)
+    # Dedupe sybil repeats before pair enumeration (output flooding).
+    best: dict[tuple, Claim] = {}
+    for c in claims:
+        k = (c.subject, c.predicate, c.author, _obj_key(c.obj), c.polarity,
+             c.valid_from, c.valid_to)
+        if k not in best or c.trust > best[k].trust:
+            best[k] = c
+    claims = list(best.values())
     out = []
     for i, a in enumerate(claims):
         for b in claims[i + 1:]:
@@ -774,28 +1210,31 @@ def resolve_contradiction(claims: list[Claim], now: Optional[float] = None) -> d
     """Resolve one subject/predicate group. Adversarial = a low-weight
     challenger against a well-established value; close calls need review
     instead of a silent coin flip."""
+    claims = _validate_claims(claims)
+    groups = {(c.subject, c.predicate) for c in claims}
+    if len(groups) > 1:
+        raise ValueError("resolve_contradiction needs one subject/predicate group")
     weights = _effective_weights(claims, now=now)
     if not weights:
         return {"winner": None, "confidence": 0.0, "needs_review": True,
                 "adversarial": False, "weights": {}}
+    # Map canonical keys back to a representative object.
+    reps = {_obj_key(c.obj): c.obj for c in claims}
     ranked = sorted(weights.items(), key=lambda kv: -kv[1])
-    winner, top = ranked[0]
+    winner_key, top = ranked[0]
+    winner = reps.get(winner_key, winner_key)
     second = ranked[1][1] if len(ranked) > 1 else 0.0
     total = sum(weights.values())
     confidence = top / total if total else 0.0
-    # Adversarial shape: many low-trust challengers against an established
-    # value, or a negligible-weight challenger. Effective weight alone
-    # hides the flood because the sybil cap already discounted it.
-    def _group(obj):
-        cs = [c for c in claims if c.polarity and
-              (c.obj if not isinstance(c.obj, (dict, list)) else canonical(c.obj)) == obj]
+    def _group(obj_key):
+        cs = [c for c in claims if c.polarity and _obj_key(c.obj) == obj_key]
         authors = {c.author for c in cs}
         avg_trust = (sum(max(x.trust for x in cs if x.author == a) for a in authors)
                      / len(authors)) if authors else 0.0
         return authors, avg_trust
     adversarial = bool(second and second < 0.35 * top and top >= 0.8)
     if len(ranked) > 1:
-        win_authors, win_trust = _group(winner)
+        win_authors, win_trust = _group(winner_key)
         chal_authors, chal_trust = _group(ranked[1][0])
         if (len(chal_authors) >= 3 * max(1, len(win_authors))
                 and chal_trust < 0.6 * win_trust):
@@ -809,6 +1248,8 @@ def resolve_contradiction(claims: list[Claim], now: Optional[float] = None) -> d
 class AgentRegistry:
     """HMAC attestation keys per agent (prototype; real deployment: PKI)."""
     def __init__(self, admin_key: Optional[str] = None):
+        if admin_key is not None and not (isinstance(admin_key, str) and admin_key):
+            raise ValueError("admin_key must be a non-empty string or None")
         self._keys: dict[str, bytes] = {}
         self._admin_key = admin_key.encode() if admin_key else None
 
@@ -817,6 +1258,11 @@ class AgentRegistry:
         """First registration is first-come (or admin-gated if admin_key set);
         an existing name can never be overwritten without proving the current
         key (rotation) or the admin key — no forging another agent's quorum."""
+        if not _valid_principal(agent) or not (isinstance(key, str) and key):
+            raise ValueError("agent and key must be non-empty strings")
+        for extra in (registrar_key, current_key):
+            if extra is not None and not isinstance(extra, str):
+                raise ValueError("registrar/current keys must be strings")
         if agent in self._keys:
             ok_admin = self._admin_key and registrar_key and hmac.compare_digest(
                 self._admin_key, registrar_key.encode())
@@ -831,7 +1277,7 @@ class AgentRegistry:
         self._keys[agent] = key.encode()
 
     def sign(self, agent: str, record: Record) -> dict:
-        if agent not in self._keys:
+        if not _valid_principal(agent) or agent not in self._keys:
             raise PermissionDenied(f"unregistered agent {agent}")
         msg = f"{record.id}:{record.content_hash()}".encode()
         sig = hmac.new(self._keys[agent], msg, hashlib.sha256).hexdigest()
@@ -839,7 +1285,12 @@ class AgentRegistry:
                 "content_hash": record.content_hash(), "signature": sig}
 
     def verify(self, attestation: dict, record: Record) -> bool:
+        if not isinstance(attestation, dict) or not isinstance(record, Record):
+            return False
         agent = attestation.get("agent")
+        if not _valid_principal(agent) or not isinstance(
+                attestation.get("signature"), str):
+            return False
         if agent not in self._keys:
             return False
         if attestation.get("record_id") != record.id:
@@ -854,13 +1305,24 @@ def verify_quorum(registry: AgentRegistry, record: Record,
     """k distinct non-author agents must attest to the exact content."""
     if isinstance(k, bool) or not isinstance(k, int) or k < 1:
         raise ValueError("quorum k must be an integer >= 1")
-    valid, seen = [], set()
+    try:
+        attestations = list(attestations)
+    except TypeError as exc:
+        raise ValueError("attestations must be iterable") from exc
+    valid, seen, seen_keys = [], set(), set()
     for att in attestations:
+        if not isinstance(att, dict):
+            continue
         agent = att.get("agent")
         if agent in seen or agent == record.author or agent == record.origin_author:
             continue  # self-attestation and duplicates never count
+        # Same HMAC key registered under many names is one attestor.
+        key_fp = hashlib.sha256(registry._keys.get(agent, b"")).hexdigest() \
+            if _valid_principal(agent) and agent in registry._keys else None
+        if key_fp is None or key_fp in seen_keys:
+            continue
         if registry.verify(att, record):
-            seen.add(agent); valid.append(agent)
+            seen.add(agent); seen_keys.add(key_fp); valid.append(agent)
     return {"ok": len(valid) >= k, "valid_attestors": sorted(valid),
             "needed": k, "have": len(valid)}
 
@@ -873,8 +1335,12 @@ def promote_observation(store: Store, registry: AgentRegistry, record_id: str,
     obs = store.records.get(record_id)
     if obs is None or obs.kind != "observation":
         raise ValueError(f"{record_id} is not an observation")
-    if obs.quarantined or obs.revoked or obs.tombstone:
+    if obs.quarantined or obs.revoked or obs.tombstone or obs.id in store.revoked_ids:
         raise PermissionDenied("quarantined/revoked observation cannot be promoted")
+    if obs.author in store.revoked_principals:
+        raise PermissionDenied("observation author is revoked")
+    if obs.id + ":asserted" in store.records:
+        raise VersionConflict("observation already promoted")
     verdict = verify_quorum(registry, obs, attestations, k)
     if not verdict["ok"]:
         raise PermissionDenied(
@@ -883,7 +1349,8 @@ def promote_observation(store: Store, registry: AgentRegistry, record_id: str,
                         provenance=(obs.id,), quarantined=False, vv=dict(obs.vv))
     # Through put(): permission, lease, secret and poisoning screens apply
     # and the lamport clock ticks — no direct store.records write.
-    stored = store.put(assertion, obs.author)
+    stored = store.put(assertion, obs.author, _trusted_origin=True,
+                       _preserve_vv=True)
     store.journal.append({"op": "promote", "from": obs.id,
                           "attestors": verdict["valid_attestors"]})
     return stored
@@ -893,6 +1360,10 @@ def arbitrate_conflict(local: Record, remote: Record, policy: str = "lww",
                        store: Optional[Store] = None) -> dict:
     """Pick a winner for two versions of one qualified key.
     Policies: lww (lamport, then author tiebreak), trust, manual (queue)."""
+    _validate_record_fields(local)   # validate, but return originals:
+    _validate_record_fields(remote)  # callers identity-check the winner
+    if policy not in ("lww", "trust", "manual"):
+        raise ValueError(f"unknown policy {policy!r}")
     if local.qualified_key != remote.qualified_key:
         raise ValueError("conflict arbitration needs the same qualified key")
     if local.content_hash() == remote.content_hash():
@@ -900,7 +1371,7 @@ def arbitrate_conflict(local: Record, remote: Record, policy: str = "lww",
     if policy == "manual":
         entry = {"qkey": local.qualified_key, "local": local.id,
                  "remote": remote.id, "reason": "manual_arbitration"}
-        if store is not None:
+        if store is not None and entry not in store.conflict_queue:
             store.conflict_queue.append(entry)
         return {"winner": None, "policy": policy, "conflict": True, "queued": entry}
     if policy == "trust":
@@ -908,10 +1379,8 @@ def arbitrate_conflict(local: Record, remote: Record, policy: str = "lww",
             winner = local if local.trust > remote.trust else remote
         else:
             winner = local if (local.lamport, local.author) >= (remote.lamport, remote.author) else remote
-    elif policy == "lww":
+    else:  # lww
         winner = local if (local.lamport, local.author) >= (remote.lamport, remote.author) else remote
-    else:
-        raise ValueError(f"unknown policy {policy!r}")
     return {"winner": winner, "policy": policy, "conflict": True,
             "loser": remote if winner is local else local}
 
@@ -920,49 +1389,94 @@ def import_federated(store: Store, remote: Record, *, into_namespace: str,
                      now: Optional[float] = None) -> dict:
     """Import a peer record: namespace remapped, attribution preserved,
     observation stays observation, secrets/poison still screened, and
-    write permission in the target namespace is required."""
+    write permission in the target namespace is required. Claimed
+    origin/ACL/trust/lamport from the peer confer nothing; a private
+    local record cannot be tombstoned by a namespace grant alone;
+    failure leaves the store exactly as it was."""
+    if not _valid_namespace(into_namespace) or not _valid_principal(principal):
+        raise ValueError("into_namespace/principal are invalid")
+    if policy not in ("lww", "trust", "manual"):
+        raise ValueError(f"unknown policy {policy!r}")
+    now = _check_now(now)
+    remote = _validate_record_fields(remote)
+    if remote.tombstone or remote.revoked or remote.id in store.revoked_ids:
+        raise PermissionDenied("federated tombstone/revoked record cannot import live")
+    admin = store.is_admin(principal)
     local = replace(remote, namespace=into_namespace,
-                    origin_author=remote.origin_author or remote.author,
-                    origin_namespace=remote.origin_namespace or remote.namespace,
-                    author=principal)
-    # Screen before anything lands, even if it will lose arbitration.
-    findings = contains_secret(local.value)
+                    # Attribution is the peer record's own author/ns,
+                    # never a claimed origin (root-spoofing).
+                    origin_author=remote.author if not admin else
+                    (remote.origin_author or remote.author),
+                    origin_namespace=remote.namespace if not admin else
+                    (remote.origin_namespace or remote.namespace),
+                    author=principal,
+                    acl_read=frozenset() if not admin else remote.acl_read,
+                    acl_write=frozenset() if not admin else remote.acl_write,
+                    pinned=False, legal_hold=False, access_count=0)
+    findings = _record_secret_findings(local)
     if findings:
         raise SecretDetected(f"federated record carries secret: {[f.kind for f in findings]}")
-    # Stricter than a local put: importing into a namespace needs an
-    # explicit write grant (or admin, or one's own namespace), because
-    # local.author is rewritten to the importer for the write path.
-    if not (store.is_admin(principal) or into_namespace == principal
+    if not (admin or into_namespace == principal
             or store._has_grant(principal, into_namespace, "write", now)):
-        raise PermissionDenied(f"{principal} cannot import into {into_namespace}")
+        raise PermissionDenied("principal cannot import into this namespace")
     local = replace(local, trust=min(local.trust, 0.5))  # unattested trust cap
+    same_id = store.records.get(local.id)
+    if same_id is not None and (same_id.namespace != into_namespace
+                                or same_id.key != local.key):
+        raise PermissionDenied("record id already exists under another qualified key")
     existing = next((r for r in store.records.values()
                      if r.qualified_key == local.qualified_key and not r.tombstone), None)
-    if existing is not None and existing.id == local.id \
-            and existing.content_hash() != local.content_hash():
-        verdict = arbitrate_conflict(existing, local, policy, store)
-        if verdict["winner"] is None:
-            return {"status": "queued", **{k: v for k, v in verdict.items() if k != "winner"}}
-        if verdict["winner"] is existing:
+    dead_qkey = next((r for r in store.records.values()
+                      if r.qualified_key == local.qualified_key
+                      and (r.revoked or r.id in store.revoked_ids)), None)
+    if dead_qkey is not None:
+        raise PermissionDenied("qualified key was revoked; no resurrection")
+    # Snapshot for atomicity: tombstoning the loser must not survive a
+    # failed put (lease/secret/poison/permission).
+    snapshot = (copy.deepcopy(store.records), copy.deepcopy(store.journal),
+                copy.deepcopy(store.conflict_queue), store._lamport)
+    try:
+        replace_qkey = False
+        if existing is not None and existing.content_hash() != \
+                replace(local, author=existing.author).content_hash():
+            if not admin and existing.visibility == "private" \
+                    and principal != existing.author \
+                    and not store._in_acl(existing.acl_write, principal):
+                raise PermissionDenied(
+                    "private local record cannot be replaced by federation")
+            # Peer lamport is a claim: cap it near the local clock so a
+            # far-future stamp cannot always win LWW.
+            capped = replace(local, lamport=min(local.lamport, existing.lamport + 1))
+            verdict = arbitrate_conflict(existing, capped, policy, store)
+            if verdict["winner"] is None:
+                return {"status": "queued",
+                        **{k: v for k, v in verdict.items() if k != "winner"}}
+            if verdict["winner"] is existing:
+                return {"status": "kept_local", "winner_id": existing.id}
+            store.records[existing.id].tombstone = True
+            replace_qkey = True
+            if existing.id == local.id:
+                local = replace(local, id=local.id + ":fed")
+        elif existing is not None and existing.id == local.id:
             return {"status": "kept_local", "winner_id": existing.id}
-        existing.tombstone = True
-        local = replace(local, id=local.id + ":fed")
-    elif existing is not None and existing.id != local.id:
-        verdict = arbitrate_conflict(existing, local, policy, store)
-        if verdict["winner"] is None:
-            return {"status": "queued", **{k: v for k, v in verdict.items() if k != "winner"}}
-        if verdict["winner"] is existing:
-            return {"status": "kept_local", "winner_id": existing.id}
-        existing.tombstone = True
-    stored = store.put(local, principal, now=now)
+        stored = store.put(local, principal, now=now, _trusted_origin=True,
+                           _qkey_replace=replace_qkey, _preserve_vv=True)
+    except Exception:
+        (store.records, store.journal, store.conflict_queue,
+         store._lamport) = snapshot
+        raise
     return {"status": "imported", "record": stored,
             "attribution": (stored.origin_author, stored.origin_namespace)}
 
 # ---------------------------------------------------------------- CRDT-ish sync
 def _check_vv(vv: dict) -> dict:
+    if vv is None:
+        return {}
+    if not isinstance(vv, dict):
+        raise ValueError("version vector must be a dict")
     out = {}
-    for k, v in (vv or {}).items():
-        if isinstance(v, bool) or not isinstance(v, int) or v < 0:
+    for k, v in vv.items():
+        if not _valid_principal(k) or not _is_int(v) or v < 0:
             raise ValueError(f"bad version vector entry {k!r}: {v!r}")
         out[k] = v
     return out
@@ -972,7 +1486,8 @@ def vv_merge(a: dict, b: dict) -> dict:
     return {k: max(a.get(k, 0), b.get(k, 0)) for k in set(a) | set(b)}
 
 def vv_dominates(a: dict, b: dict) -> bool:
-    """a >= b componentwise and strictly greater somewhere (or equal)."""
+    """a >= b componentwise (equal counts as dominating)."""
+    a, b = _check_vv(a), _check_vv(b)
     return all(a.get(k, 0) >= v for k, v in b.items())
 
 def vv_concurrent(a: dict, b: dict) -> bool:
@@ -985,6 +1500,9 @@ class LWWRegister:
     author: str = ""
 
     def set(self, value: Any, lamport: int, author: str) -> "LWWRegister":
+        if not _is_int(lamport) or lamport < 0 or not _valid_principal(author):
+            raise ValueError("lamport/author are invalid")
+        _normalize(value)
         # Deterministic tiebreak on canonical value: merge order cannot
         # change the outcome even for same (lamport, author).
         if (lamport, author, canonical(value)) > \
@@ -993,6 +1511,12 @@ class LWWRegister:
         return self
 
     def merge(self, other: "LWWRegister") -> "LWWRegister":
+        if not isinstance(other, LWWRegister):
+            raise ValueError("can only merge LWWRegister")
+        for r in (self, other):
+            if not _is_int(r.lamport) or r.lamport < 0 or not isinstance(r.author, str):
+                raise ValueError("register lamport/author are invalid")
+            _normalize(r.value)
         key = lambda r: (r.lamport, r.author, canonical(r.value))
         winner = self if key(self) >= key(other) else other
         return LWWRegister(copy.deepcopy(winner.value), winner.lamport, winner.author)
@@ -1004,6 +1528,10 @@ class ORSet:
         self.removed_dots: set = set()
 
     def add(self, elem: Any, dot: tuple) -> None:
+        if not (isinstance(dot, tuple) and len(dot) == 2
+                and _valid_principal(dot[0]) and _is_int(dot[1]) and dot[1] >= 0):
+            raise ValueError("dot must be (principal, int >= 0)")
+        hash(elem)  # elements must be hashable
         self.adds.setdefault(elem, set()).add(dot)
 
     def remove(self, elem: Any) -> None:
@@ -1013,6 +1541,8 @@ class ORSet:
         return {e for e, dots in self.adds.items() if dots - self.removed_dots}
 
     def merge(self, other: "ORSet") -> "ORSet":
+        if not isinstance(other, ORSet):
+            raise ValueError("can only merge ORSet")
         out = ORSet()
         for src in (self, other):
             for e, dots in src.adds.items():
@@ -1022,113 +1552,208 @@ class ORSet:
 
 class GCounter:
     def __init__(self, counts: Optional[dict] = None):
+        if counts is not None and not isinstance(counts, dict):
+            raise ValueError("counts must be a dict")
         self.counts = {}
         for agent, n in (counts or {}).items():
-            if isinstance(n, bool) or not isinstance(n, int) or n < 0:
+            if not _valid_principal(agent) or not _is_int(n) or n < 0:
                 raise ValueError("G-counter counts must be non-negative ints")
             self.counts[agent] = n
 
     def increment(self, agent: str, by: int = 1) -> None:
-        if by < 0: raise ValueError("G-counter only grows")
+        if not _valid_principal(agent) or not _is_int(by) or by < 1:
+            raise ValueError("G-counter increment needs a principal and int >= 1")
         self.counts[agent] = self.counts.get(agent, 0) + by
 
     def value(self) -> int:
         return sum(self.counts.values())
 
     def merge(self, other: "GCounter") -> "GCounter":
+        if not isinstance(other, GCounter):
+            raise ValueError("can only merge GCounter")
         return GCounter(vv_merge(self.counts, other.counts))
 
 def compute_delta(records: Iterable[Record], peer_vv: dict) -> list[Record]:
     """Incremental sync: only records the peer's version vector lacks.
     Tombstones/revocations travel too, or deletes would resurrect."""
-    return [r for r in records if not vv_dominates(peer_vv, r.vv) or r.tombstone]
+    peer_vv = _check_vv(peer_vv)
+    out = []
+    for r in records:
+        r = _validate_record_fields(r)
+        if not vv_dominates(peer_vv, r.vv) or r.tombstone:
+            out.append(r)
+    return out
 
 def apply_delta(store: Store, delta: list[Record], *, principal: str,
-                policy: str = "lww") -> dict:
+                policy: str = "lww", now: Optional[float] = None) -> dict:
     """Merge a peer delta. Idempotent: re-applying changes nothing.
-    Every record is screened first (permission for principal, secrets,
-    poisoning with store-derived trust, self-declared trust capped);
-    a secret or permission failure aborts the whole delta unapplied."""
-    if principal in store.revoked_principals:
-        raise PermissionDenied(f"{principal} is revoked")
-    screened = []
-    for remote in delta:
-        # Permission derives ONLY from the authenticated principal's
-        # own rights (admin / own namespace / write grant). Record
-        # fields the peer controls (author, origin_author, trust)
-        # confer NOTHING — author-spoofing must not open namespaces.
-        if not (store.is_admin(principal)
-                or remote.namespace == principal
-                or store._has_grant(principal, remote.namespace, "write")):
-            raise PermissionDenied(
-                f"{principal} cannot sync into {remote.namespace}")
-        findings = contains_secret(remote.value)
+
+    Atomic validation: EVERY record is validated (fields, secrets in
+    value+metadata, permission, lease, duplicate id/qkey, cross-
+    namespace id collision, private-record protection) before any
+    record is applied; a failure aborts the whole delta unapplied,
+    and an apply-time failure restores the store snapshot.
+
+    Permission derives ONLY from the authenticated principal's own
+    rights. Peer-controlled fields (author, origin, trust, ACL,
+    lamport) confer nothing: ACLs/origin are stripped for non-admin
+    sync, trust is capped, lamport is capped near the local clock,
+    and a private record of another author cannot be overwritten or
+    made public by a namespace grant. Tombstoned/revoked ids and
+    qualified keys never resurrect under a new id."""
+    if not _valid_principal(principal) or principal in store.revoked_principals:
+        raise PermissionDenied("sync principal is not a live principal")
+    if policy not in ("lww", "trust", "manual"):
+        raise ValueError(f"unknown policy {policy!r}")
+    now = _check_now(now)
+    try:
+        delta = list(delta)
+    except TypeError as exc:
+        raise ValueError("delta must be iterable") from exc
+    admin = store.is_admin(principal)
+    # ---- phase 1: validate + screen everything, mutate nothing
+    screened: list[Record] = []
+    seen_ids: set[str] = set()
+    seen_qkeys: dict[str, str] = {}
+    for raw in delta:
+        remote = _validate_record_fields(raw)
+        if remote.id in seen_ids:
+            raise ValueError("duplicate record id in delta")
+        seen_ids.add(remote.id)
+        if remote.qualified_key in seen_qkeys:
+            raise ValueError("duplicate qualified key in delta")
+        seen_qkeys[remote.qualified_key] = remote.id
+        if not (admin or remote.namespace == principal
+                or store._has_grant(principal, remote.namespace, "write", now)):
+            raise PermissionDenied("principal cannot sync into this namespace")
+        findings = _record_secret_findings(remote)
         if findings:
             raise SecretDetected(
-                f"delta record {remote.id} carries secret: {[f.kind for f in findings]}")
-        if remote.kind not in ("observation", "assertion", "instruction") \
-                or remote.visibility not in ("private", "namespace", "public") \
-                or not remote.id or not remote.author:
-            raise ValueError(f"delta record {remote.id!r} has invalid fields")
-        _check_vv(remote.vv)
-        if not (isinstance(remote.trust, (int, float))
-                and remote.trust == remote.trust and 0.0 <= remote.trust <= 1.0):
-            raise ValueError(f"delta record {remote.id} has invalid trust")
-        lease = store.leases.get(remote.qualified_key)
-        if lease and lease.expires_at > time.time() and lease.holder != principal:
-            raise LeaseHeld(f"{remote.qualified_key} leased by {lease.holder}")
-        text = remote.value if isinstance(remote.value, str) else canonical(remote.value)
-        verdict = score_poisoning(
-            text, source_trust=store.effective_trust(remote, principal))
-        screened.append(replace(
-            remote, trust=min(remote.trust, store.effective_trust(remote, principal)),
-            quarantined=remote.quarantined or verdict.action == "quarantine"))
-    delta = screened
-    applied, skipped, queued = [], [], []
-    for remote in delta:
+                f"delta record carries secret: {[f.kind for f in findings]}")
         existing = store.records.get(remote.id)
-        if existing is None:
-            by_key = next((r for r in store.records.values()
-                            if r.qualified_key == remote.qualified_key
-                            and not r.tombstone), None)
-            if by_key is not None:
-                verdict = arbitrate_conflict(by_key, remote, policy, store)
+        if existing is not None and (existing.namespace != remote.namespace
+                                     or existing.key != remote.key
+                                     or existing.author != remote.author
+                                     or existing.kind != remote.kind):
+            raise PermissionDenied(
+                "delta record id collides with a different local record")
+        # Private records: only author/admin/acl_write may overwrite,
+        # and visibility/ACL cannot be loosened by a grant holder.
+        for local in (existing, next(
+                (r for r in store.records.values()
+                 if r.qualified_key == remote.qualified_key and r.id != remote.id
+                 and not r.tombstone), None)):
+            if local is not None and not admin \
+                    and local.visibility == "private" \
+                    and principal != local.author \
+                    and not store._in_acl(local.acl_write, principal):
+                raise PermissionDenied(
+                    "private local record cannot be overwritten by sync")
+        lease = store.leases.get(remote.qualified_key)
+        if lease and lease.expires_at > now and lease.holder != principal:
+            raise LeaseHeld("key is leased by another holder")
+        text = remote.value if isinstance(remote.value, str) else canonical(remote.value)
+        dup_texts = [r.value for r in store.records.values()
+                     if isinstance(r.value, str) and r.id != remote.id]
+        dup_texts += [r.value for r in screened if isinstance(r.value, str)]
+        verdict = score_poisoning(
+            text, source_trust=store.effective_trust(remote, principal),
+            duplicate_count=near_duplicate_count(text, dup_texts))
+        screened.append(replace(
+            remote,
+            trust=min(remote.trust, store.effective_trust(remote, principal)),
+            quarantined=remote.quarantined or verdict.action == "quarantine",
+            acl_read=remote.acl_read if (admin or remote.author == principal)
+            else frozenset(),
+            acl_write=remote.acl_write if (admin or remote.author == principal)
+            else frozenset(),
+            origin_author=remote.origin_author if admin else remote.author,
+            origin_namespace=remote.origin_namespace if admin else remote.namespace,
+            pinned=remote.pinned if admin else False,
+            legal_hold=remote.legal_hold if admin else False,
+            access_count=existing.access_count if existing else 0,
+            lamport=min(remote.lamport,
+                        max([store._lamport]
+                            + [r.lamport for r in store.records.values()
+                               if r.qualified_key == remote.qualified_key]) + 1)))
+    # ---- phase 2: apply under snapshot
+    snapshot = (copy.deepcopy(store.records), copy.deepcopy(store.journal),
+                copy.deepcopy(store.conflict_queue), set(store.revoked_ids),
+                store._lamport)
+    applied, skipped, queued = [], [], []
+    try:
+        for remote in screened:
+            if remote.id in store.revoked_ids and not remote.tombstone:
+                skipped.append(remote.id); continue
+            existing = store.records.get(remote.id)
+            if existing is None:
+                by_key = next((r for r in store.records.values()
+                                if r.qualified_key == remote.qualified_key), None)
+                if by_key is not None and (by_key.revoked or by_key.tombstone
+                                           or by_key.id in store.revoked_ids):
+                    if remote.tombstone:
+                        store.records[remote.id] = copy.deepcopy(remote)
+                        if remote.revoked:
+                            store.revoked_ids.add(remote.id)
+                        applied.append(remote.id)
+                    else:
+                        skipped.append(remote.id)  # qkey resurrection refused
+                    continue
+                if by_key is not None:
+                    verdict = arbitrate_conflict(by_key, remote, policy, store)
+                    if verdict["winner"] is None:
+                        queued.append(remote.qualified_key); continue
+                    if verdict["winner"] is by_key:
+                        skipped.append(remote.id); continue
+                    store.records[by_key.id].tombstone = True
+                store.records[remote.id] = copy.deepcopy(remote)
+                if remote.revoked:
+                    store.revoked_ids.add(remote.id)
+                applied.append(remote.id)
+                continue
+            if vv_dominates(existing.vv, remote.vv) \
+                    and existing.content_hash() == remote.content_hash() \
+                    and existing.tombstone == remote.tombstone:
+                skipped.append(remote.id); continue
+            if vv_concurrent(existing.vv, remote.vv):
+                verdict = arbitrate_conflict(existing, remote, policy, store)
                 if verdict["winner"] is None:
                     queued.append(remote.qualified_key); continue
-                if verdict["winner"] is by_key:
-                    skipped.append(remote.id); continue
-                by_key.tombstone = True
-            store.records[remote.id] = copy.deepcopy(remote)
-            applied.append(remote.id)
-            continue
-        if vv_dominates(existing.vv, remote.vv) and existing.content_hash() == remote.content_hash():
-            skipped.append(remote.id); continue
-        if vv_concurrent(existing.vv, remote.vv):
-            verdict = arbitrate_conflict(existing, remote, policy, store)
-            if verdict["winner"] is None:
-                queued.append(remote.qualified_key); continue
-            winner = verdict["winner"]
-            merged = replace(winner, vv=vv_merge(existing.vv, remote.vv),
-                             tombstone=existing.tombstone or remote.tombstone,
-                             revoked=existing.revoked or remote.revoked)
-            store.records[remote.id] = merged
-            applied.append(remote.id)
-        elif vv_dominates(remote.vv, existing.vv):
-            store.records[remote.id] = replace(
-                remote, tombstone=existing.tombstone or remote.tombstone,
-                revoked=existing.revoked or remote.revoked)
-            applied.append(remote.id)
-        else:
-            skipped.append(remote.id)
+                winner = verdict["winner"]
+                merged = replace(winner, vv=vv_merge(existing.vv, remote.vv),
+                                 tombstone=existing.tombstone or remote.tombstone,
+                                 revoked=existing.revoked or remote.revoked,
+                                 quarantined=existing.quarantined or remote.quarantined)
+                store.records[remote.id] = merged
+                if merged.revoked:
+                    store.revoked_ids.add(remote.id)
+                applied.append(remote.id)
+            elif vv_dominates(remote.vv, existing.vv):
+                store.records[remote.id] = replace(
+                    remote, tombstone=existing.tombstone or remote.tombstone,
+                    revoked=existing.revoked or remote.revoked,
+                    quarantined=existing.quarantined or remote.quarantined)
+                if remote.revoked:
+                    store.revoked_ids.add(remote.id)
+                applied.append(remote.id)
+            else:
+                skipped.append(remote.id)
+    except Exception:
+        (store.records, store.journal, store.conflict_queue,
+         store.revoked_ids, store._lamport) = snapshot
+        raise
     return {"applied": applied, "skipped": skipped, "queued": queued}
 
 # ---------------------------------------------------------------- transfer pkg
 LOCAL_SCHEMA = "1.2"
 _KNOWN_FIELDS = {"id", "namespace", "key", "value", "author", "kind",
                  "visibility", "trust", "provenance", "modality",
-                 "origin_author", "origin_namespace", "importance"}
+                 "origin_author", "origin_namespace", "importance",
+                 "quarantined"}
 
 def _parse_version(v: str) -> tuple[int, int, int]:
+    if not isinstance(v, str) or not re.fullmatch(r"\d+(\.\d+){0,2}", v):
+        raise IncompatiblePackage(f"bad schema version {v!r}")
     parts = (v.split(".") + ["0", "0", "0"])[:3]
     return tuple(int(p) for p in parts)  # type: ignore[return-value]
 
@@ -1148,20 +1773,43 @@ def check_compatibility(pkg_version: str, local_version: str = LOCAL_SCHEMA) -> 
                 "reason": f"package minor {pmin} < local {lmin}: fill defaults"}
     return {"status": "ok", "reason": "exact schema match"}
 
+def _valid_capabilities(caps: Any, name: str = "capabilities") -> list:
+    if isinstance(caps, (str, bytes)):
+        raise IncompatiblePackage(f"{name} must be a list of strings")
+    try:
+        caps = list(caps)
+    except TypeError as exc:
+        raise IncompatiblePackage(f"{name} must be a list of strings") from exc
+    if any(not _valid_principal(c) for c in caps):
+        raise IncompatiblePackage(f"{name} entries must be non-empty strings")
+    return caps
+
 def export_package(records: list[Record], *, schema_version: str = LOCAL_SCHEMA,
                    capabilities: Iterable[str] = (),
                    signing_key: Optional[str] = None, signer: Optional[str] = None) -> dict:
+    _parse_version(schema_version)
+    capabilities = _valid_capabilities(capabilities)
+    if signing_key is not None and not (isinstance(signing_key, str) and signing_key):
+        raise ValueError("signing_key must be a non-empty string")
+    if signer is not None and not _valid_principal(signer):
+        raise ValueError("signer must be a non-empty string")
+    records = [_validate_record_fields(r) for r in records]
+    ids = [r.id for r in records]
+    if len(ids) != len(set(ids)):
+        raise ValueError("duplicate record id in export")
+    for r in records:  # never export a secret, even in metadata
+        findings = _record_secret_findings(r)
+        if findings:
+            raise SecretDetected(f"refusing to export: secret present "
+                                 f"{[f.kind for f in findings]}")
     payload = [{
         "id": r.id, "namespace": r.namespace, "key": r.key, "value": r.value,
         "author": r.author, "kind": r.kind, "visibility": r.visibility,
         "trust": r.trust, "provenance": list(r.provenance),
         "modality": r.modality, "origin_author": r.origin_author,
         "origin_namespace": r.origin_namespace, "importance": r.importance,
+        "quarantined": r.quarantined,
     } for r in records if not r.tombstone and not r.revoked]
-    for item in payload:  # never export a secret, even by accident
-        findings = contains_secret(item["value"])
-        if findings:
-            raise SecretDetected(f"refusing to export {item['id']}: secret present")
     # Tombstones travel in packages too, or package peers resurrect deletes.
     tombstones = [{"id": r.id, "namespace": r.namespace, "key": r.key,
                    "author": r.author, "kind": r.kind, "vv": dict(r.vv),
@@ -1190,17 +1838,41 @@ def import_package(pkg: dict, *, local_version: str = LOCAL_SCHEMA,
                    into_namespace: Optional[str] = None,
                    verify_key: Optional[str] = None,
                    require_signature: bool = False) -> dict:
-    manifest, payload = pkg.get("manifest", {}), pkg.get("records", [])
+    """Validate a transfer package fully before returning any record:
+    structure/types, checksum (records+tombstones; legacy records-only
+    checksums are refused so tombstones cannot be stripped), signature,
+    counts, capabilities, duplicate id/qkey, secrets in value+metadata
+    +unknown fields, and poisoning (quarantine travels / is re-scored,
+    duplicate flooding across sybil authors counts). Unattested
+    trust/origin claims are capped/reset."""
+    if not isinstance(pkg, dict):
+        raise IncompatiblePackage("package must be a dict")
+    if into_namespace is not None and not _valid_namespace(into_namespace):
+        raise IncompatiblePackage("into_namespace is invalid")
+    if verify_key is not None and not (isinstance(verify_key, str) and verify_key):
+        raise IncompatiblePackage("verify_key must be a non-empty string")
+    if require_signature and not verify_key:
+        raise IncompatiblePackage(
+            "require_signature needs verify_key (any signature would pass)")
+    manifest = pkg.get("manifest")
+    payload = pkg.get("records")
     tombstones = pkg.get("tombstones", [])
+    if not isinstance(manifest, dict) or not isinstance(payload, list) \
+            or not isinstance(tombstones, list):
+        raise IncompatiblePackage("package needs manifest dict and records/tombstones lists")
     compat = check_compatibility(manifest.get("schema_version", "0.0"), local_version)
     if compat["status"] == "reject":
         raise IncompatiblePackage(compat["reason"])
-    # Accept new checksum (records+tombstones) and legacy (records only).
-    if manifest.get("checksum") not in (
-            sha256_hex(canonical({"records": payload, "tombstones": tombstones})),
-            sha256_hex(canonical(payload))):
+    try:
+        expected_checksum = sha256_hex(canonical(
+            {"records": payload, "tombstones": tombstones}))
+    except (TypeError, ValueError) as exc:
+        raise IncompatiblePackage(f"package payload is not canonical: {exc}") from exc
+    if manifest.get("checksum") != expected_checksum:
         raise IncompatiblePackage("checksum mismatch: package corrupted or tampered")
     signed = bool(manifest.get("signature"))
+    if signed and not isinstance(manifest.get("signature"), str):
+        raise IncompatiblePackage("signature must be a string")
     if require_signature and not signed:
         raise IncompatiblePackage("unsigned package rejected (require_signature)")
     if signed and verify_key:
@@ -1213,63 +1885,117 @@ def import_package(pkg: dict, *, local_version: str = LOCAL_SCHEMA,
         if not hmac.compare_digest(expected, manifest["signature"]):
             raise IncompatiblePackage("signature mismatch: forged or tampered package")
     attested = signed and bool(verify_key)
-    if manifest.get("record_count", len(payload)) != len(payload):
-        raise IncompatiblePackage("record_count mismatch")
-    if manifest.get("tombstone_count", len(tombstones)) != len(tombstones):
-        raise IncompatiblePackage("tombstone_count mismatch")
-    if require_signature and not verify_key:
-        raise IncompatiblePackage(
-            "require_signature needs verify_key (any signature would pass)")
-    seen_ids, seen_qkeys = set(), set()
-    for item in payload:
-        if not isinstance(item, dict) or not all(
-                isinstance(item.get(f), str) and item.get(f)
-                for f in ("id", "namespace", "key", "author")):
-            raise IncompatiblePackage("package record missing id/namespace/key/author")
-        if item.get("kind", "assertion") not in ("observation", "assertion", "instruction"):
-            raise IncompatiblePackage(f"bad kind in package record {item['id']}")
-        if item.get("visibility", "private") not in ("private", "namespace", "public"):
-            raise IncompatiblePackage(f"bad visibility in package record {item['id']}")
-        trust = item.get("trust", 0.5)
-        if not (isinstance(trust, (int, float)) and not isinstance(trust, bool)
-                and trust == trust and 0.0 <= trust <= 1.0):
-            raise IncompatiblePackage(f"bad trust in package record {item['id']}")
-        qkey = f"{into_namespace or item['namespace']}:{item['key']}"
-        if item["id"] in seen_ids or qkey in seen_qkeys:
-            raise IncompatiblePackage(f"duplicate id/qkey in package: {item['id']}")
-        seen_ids.add(item["id"]); seen_qkeys.add(qkey)
-    missing_caps = set(manifest.get("capabilities", [])) - set(supported_capabilities)
+    for field_name, actual in (("record_count", len(payload)),
+                               ("tombstone_count", len(tombstones))):
+        declared = manifest.get(field_name, actual)
+        if not _is_int(declared) or declared != actual:
+            raise IncompatiblePackage(f"{field_name} mismatch")
+    caps = _valid_capabilities(manifest.get("capabilities", []))
+    missing_caps = set(caps) - set(_valid_capabilities(
+        supported_capabilities, "supported_capabilities"))
     if missing_caps:
         raise IncompatiblePackage(f"unsupported capabilities: {sorted(missing_caps)}")
-    records, stripped = [], []
+    # Validate every record/tombstone before constructing anything.
+    seen_ids, seen_qkeys = set(), set()
     for item in payload:
-        unknown = set(item) - _KNOWN_FIELDS
-        if unknown:
-            stripped.append({"id": item.get("id"), "fields": sorted(unknown)})
-        clean = {k: v for k, v in item.items() if k in _KNOWN_FIELDS}
-        findings = contains_secret(clean.get("value"))
+        if not isinstance(item, dict) or "value" not in item or not all(
+                isinstance(item.get(f), str) and item.get(f)
+                for f in ("id", "namespace", "key", "author")):
+            raise IncompatiblePackage("package record missing id/namespace/key/author/value")
+        if not _valid_namespace(item["namespace"]) or not _valid_principal(item["id"]) \
+                or not _valid_principal(item["author"]):
+            raise IncompatiblePackage("package record identity fields are invalid")
+        if item.get("kind", "assertion") not in _KINDS:
+            raise IncompatiblePackage("bad kind in package record")
+        if item.get("visibility", "private") not in _VISIBILITIES:
+            raise IncompatiblePackage("bad visibility in package record")
+        for num_field in ("trust", "importance"):
+            v = item.get(num_field, 0.5)
+            if not _is_num(v) or not 0.0 <= v <= 1.0:
+                raise IncompatiblePackage(f"bad {num_field} in package record")
+        if not isinstance(item.get("quarantined", False), bool):
+            raise IncompatiblePackage("bad quarantined flag in package record")
+        if not _valid_principal(item.get("modality", "text")):
+            raise IncompatiblePackage("bad modality in package record")
+        for origin_field in ("origin_author", "origin_namespace"):
+            v = item.get(origin_field)
+            if v is not None and not _valid_principal(v):
+                raise IncompatiblePackage(f"bad {origin_field} in package record")
+        if item.get("origin_namespace") is not None and \
+                not _valid_namespace(item["origin_namespace"]):
+            raise IncompatiblePackage("bad origin_namespace in package record")
+        try:
+            _validate_str_seq(item.get("provenance", ()), "provenance")
+        except ValueError as exc:
+            raise IncompatiblePackage(str(exc)) from exc
+        qkey = f"{into_namespace or item['namespace']}:{item['key']}"
+        if item["id"] in seen_ids or qkey in seen_qkeys:
+            raise IncompatiblePackage("duplicate id/qkey in package")
+        seen_ids.add(item["id"]); seen_qkeys.add(qkey)
+        findings = contains_secret(item)  # incl. unknown fields + metadata
         if findings:
-            raise SecretDetected(f"package record {clean.get('id')} carries a secret")
-        records.append(Record(
-            id=clean["id"], namespace=into_namespace or clean["namespace"],
-            key=clean["key"], value=clean["value"], author=clean["author"],
-            kind=clean.get("kind", "assertion"),
-            visibility=clean.get("visibility", "private"),
-            # Self-declared trust/author are unattested unless HMAC-verified.
-            trust=clean.get("trust", 0.5) if attested else min(clean.get("trust", 0.5), 0.5),
-            provenance=tuple(clean.get("provenance", ())),
-            modality=clean.get("modality", "text"),
-            origin_author=clean.get("origin_author") or clean["author"],
-            origin_namespace=clean.get("origin_namespace") or clean["namespace"],
-            importance=clean.get("importance", 0.5)))
+            raise SecretDetected(f"package record carries a secret: "
+                                 f"{[f.kind for f in findings]}")
     for t in tombstones:
         if not isinstance(t, dict) or not all(
                 isinstance(t.get(f), str) and t.get(f)
                 for f in ("id", "namespace", "key")):
             raise IncompatiblePackage("package tombstone missing id/namespace/key")
-        _check_vv(t.get("vv", {}))
+        if not _valid_namespace(t["namespace"]) or not _valid_principal(t["id"]):
+            raise IncompatiblePackage("package tombstone identity is invalid")
+        if t.get("kind", "assertion") not in _KINDS:
+            raise IncompatiblePackage("bad kind in package tombstone")
+        if not isinstance(t.get("revoked", False), bool):
+            raise IncompatiblePackage("bad revoked flag in package tombstone")
+        if t.get("author") is not None and not _valid_principal(t["author"]):
+            raise IncompatiblePackage("bad author in package tombstone")
+        try:
+            _check_vv(t.get("vv", {}))
+        except ValueError as exc:
+            raise IncompatiblePackage(str(exc)) from exc
+        qkey = f"{into_namespace or t['namespace']}:{t['key']}"
+        if t["id"] in seen_ids or qkey in seen_qkeys:
+            raise IncompatiblePackage("tombstone duplicates a live record id/qkey")
+        seen_ids.add(t["id"]); seen_qkeys.add(qkey)
+        if contains_secret(t):
+            raise SecretDetected("package tombstone carries a secret")
+    records, stripped = [], []
+    texts = [canonical(i["value"]) if not isinstance(i["value"], str)
+             else i["value"] for i in payload]
+    for idx, item in enumerate(payload):
+        unknown = set(item) - _KNOWN_FIELDS
+        if unknown:
+            stripped.append({"id": item.get("id"), "fields": sorted(unknown)})
+        clean = {k: v for k, v in item.items() if k in _KNOWN_FIELDS}
+        trust = clean.get("trust", 0.5) if attested else min(clean.get("trust", 0.5), 0.5)
+        verdict = score_poisoning(
+            texts[idx], source_trust=trust,
+            duplicate_count=near_duplicate_count(
+                texts[idx], texts[:idx] + texts[idx + 1:]))
+        origin_author = clean.get("origin_author") or clean["author"]
+        origin_ns = clean.get("origin_namespace") or clean["namespace"]
+        if not attested:
+            # Unattested origin claims reset to the record's own
+            # author/namespace (no root attribution spoofing).
+            if origin_author != clean["author"]:
+                origin_author = clean["author"]
+            if origin_ns != clean["namespace"]:
+                origin_ns = clean["namespace"]
+        records.append(Record(
+            id=clean["id"], namespace=into_namespace or clean["namespace"],
+            key=clean["key"], value=copy.deepcopy(clean["value"]),
+            author=clean["author"],
+            kind=clean.get("kind", "assertion"),
+            visibility=clean.get("visibility", "private"),
+            trust=trust,
+            provenance=tuple(clean.get("provenance", ())),
+            modality=clean.get("modality", "text"),
+            origin_author=origin_author, origin_namespace=origin_ns,
+            importance=clean.get("importance", 0.5),
+            quarantined=bool(clean.get("quarantined", False)
+                             or verdict.action == "quarantine")))
     dead = [Record(id=t["id"], namespace=into_namespace or t["namespace"],
-                   key=t["key"], value=None, author=t.get("author", ""),
+                   key=t["key"], value=None, author=t.get("author") or "unknown",
                    kind=t.get("kind", "assertion"), tombstone=True,
                    revoked=bool(t.get("revoked")), vv=dict(t.get("vv", {})))
             for t in tombstones]
@@ -1300,39 +2026,70 @@ _ALLOWED_RELATIONS = {
 
 def validate_refs(record: Record, registry: dict[str, dict]) -> list[dict]:
     """registry: id -> {modality, sha256, refs:[target_ids]}.
-    Reports dangling refs, hash mismatches, illegal modality relations,
-    and reference cycles reachable from this record."""
-    problems = []
-    for ref in record.refs:
-        r = ref if isinstance(ref, CrossRef) else CrossRef(**ref)
-        target = registry.get(r.target_id)
+    Reports malformed refs/registry entries, dangling refs, hash
+    mismatches (including a claimed hash the registry cannot verify),
+    illegal modality relations, and reference cycles reachable from
+    this record. Iterative DFS: deep graphs cannot RecursionError."""
+    problems: list[dict] = []
+    if not isinstance(record, Record) or not isinstance(registry, dict):
+        return [{"kind": "malformed", "target": None}]
+    try:
+        refs = _validate_refs_field(record.refs)
+    except ValueError:
+        return [{"kind": "malformed_ref", "target": None}]
+    for ref in refs:
+        target = registry.get(ref.target_id)
         if target is None:
-            problems.append({"kind": "dangling", "target": r.target_id}); continue
-        if target.get("modality") != r.modality:
-            problems.append({"kind": "modality_mismatch", "target": r.target_id,
-                             "expected": r.modality, "actual": target.get("modality")})
-        if r.sha256 and target.get("sha256") and r.sha256 != target["sha256"]:
-            problems.append({"kind": "hash_mismatch", "target": r.target_id})
-        allowed = _ALLOWED_RELATIONS.get((record.modality, r.modality), set())
-        if r.relation not in allowed:
-            problems.append({"kind": "illegal_relation", "target": r.target_id,
-                             "relation": r.relation,
+            problems.append({"kind": "dangling", "target": ref.target_id}); continue
+        if not isinstance(target, dict):
+            problems.append({"kind": "malformed_registry", "target": ref.target_id})
+            continue
+        if target.get("modality") != ref.modality:
+            problems.append({"kind": "modality_mismatch", "target": ref.target_id,
+                             "expected": ref.modality, "actual": target.get("modality")})
+        if ref.sha256:
+            if not target.get("sha256"):
+                problems.append({"kind": "hash_unverifiable", "target": ref.target_id})
+            elif ref.sha256 != target["sha256"]:
+                problems.append({"kind": "hash_mismatch", "target": ref.target_id})
+        allowed = _ALLOWED_RELATIONS.get((record.modality, ref.modality), set())
+        if ref.relation not in allowed:
+            problems.append({"kind": "illegal_relation", "target": ref.target_id,
+                             "relation": ref.relation,
                              "from_modality": record.modality,
-                             "to_modality": r.modality})
-    # Cycle detection over the registry graph, starting at this record.
-    graph = {rid: list(info.get("refs", [])) for rid, info in registry.items()}
-    graph[record.id] = [r.target_id if isinstance(r, CrossRef) else r["target_id"]
-                        for r in record.refs]
-    visiting, done = set(), set()
-    def dfs(node: str, path: list[str]) -> None:
-        if node in done: return
-        if node in visiting:
-            problems.append({"kind": "cycle", "path": path + [node]}); return
-        visiting.add(node)
-        for nxt in graph.get(node, []):
-            dfs(nxt, path + [node])
-        visiting.discard(node); done.add(node)
-    dfs(record.id, [])
+                             "to_modality": ref.modality})
+    graph: dict[str, list[str]] = {}
+    for rid, info in registry.items():
+        if not isinstance(rid, str) or not isinstance(info, dict):
+            problems.append({"kind": "malformed_registry", "target": rid})
+            continue
+        raw_refs = info.get("refs", [])
+        if isinstance(raw_refs, (str, bytes)) or not isinstance(raw_refs, (list, tuple)) \
+                or any(not isinstance(x, str) for x in raw_refs):
+            problems.append({"kind": "malformed_registry", "target": rid})
+            graph[rid] = []
+        else:
+            graph[rid] = list(raw_refs)
+    graph[record.id] = [r.target_id for r in refs]
+    # Iterative cycle detection from this record.
+    WHITE, GREY, BLACK = 0, 1, 2
+    color = {record.id: GREY}
+    stack: list[tuple[str, int]] = [(record.id, 0)]
+    path = [record.id]
+    while stack:
+        node, idx = stack[-1]
+        neighbours = graph.get(node, [])
+        if idx >= len(neighbours):
+            color[node] = BLACK
+            stack.pop(); path.pop()
+            continue
+        stack[-1] = (node, idx + 1)
+        nxt = neighbours[idx]
+        if color.get(nxt, WHITE) == GREY:
+            problems.append({"kind": "cycle", "path": path + [nxt]})
+        elif color.get(nxt, WHITE) == WHITE:
+            color[nxt] = GREY
+            stack.append((nxt, 0)); path.append(nxt)
     return problems
 
 # ---------------------------------------------------------------- economics
@@ -1349,9 +2106,17 @@ class RetentionItem:
 
     @property
     def protected(self) -> bool:
-        return self.pinned or self.legal_hold or self.sole_provenance
+        return bool(self.pinned or self.legal_hold or self.sole_provenance)
 
     def value(self) -> float:
+        if not _valid_principal(self.id) or not _is_int(self.size_bytes) \
+                or self.size_bytes < 0 or not _is_num(self.age_days) \
+                or self.age_days < 0 or not _is_int(self.access_count) \
+                or self.access_count < 0 or not _is_num(self.importance) \
+                or not 0.0 <= self.importance <= 1.0 \
+                or not all(isinstance(f, bool) for f in
+                           (self.pinned, self.legal_hold, self.sole_provenance)):
+            raise ValueError("retention item fields are invalid")
         recency = math.exp(-self.age_days / 180.0)
         return self.importance * (1.0 + math.log1p(self.access_count)) * (0.3 + 0.7 * recency)
 
@@ -1361,6 +2126,19 @@ def retention_plan(items: list[RetentionItem], budget_bytes: int,
     are always kept (and flagged if they alone bust the budget); the rest
     are archived (valuable but cold) or deleted (low value), large cold
     items are compaction candidates first."""
+    try:
+        items = list(items)
+    except TypeError as exc:
+        raise ValueError("items must be iterable") from exc
+    if not _is_int(budget_bytes) or budget_bytes < 0:
+        raise ValueError("budget_bytes must be an integer >= 0")
+    if not _is_num(cost_per_gb_month) or cost_per_gb_month < 0:
+        raise ValueError("cost_per_gb_month must be finite and >= 0")
+    ids = [i.id if isinstance(i, RetentionItem) else None for i in items]
+    if any(i is None for i in ids) or len(ids) != len(set(ids)):
+        raise ValueError("retention items need unique ids")
+    for i in items:
+        i.value()  # validates every field, fail-closed
     protected = [i for i in items if i.protected]
     rest = sorted((i for i in items if not i.protected),
                   key=lambda i: -(i.value() / max(1, i.size_bytes)))
@@ -1412,6 +2190,10 @@ _FAILURE_RULES: list[tuple[str, re.Pattern, bool, str, str]] = [
 ]
 
 def classify_failure(message: str, *, status: Optional[int] = None) -> dict:
+    if not isinstance(message, str):
+        raise ValueError("message must be a string")
+    if status is not None and not _is_int(status):
+        raise ValueError("status must be an integer or None")
     text = f"{status} {message}" if status is not None else message
     for category, pat, retryable, severity, action in _FAILURE_RULES:
         if pat.search(text):
@@ -1421,6 +2203,7 @@ def classify_failure(message: str, *, status: Optional[int] = None) -> dict:
             "severity": "medium", "action": "capture_evidence_and_escalate"}
 
 def summarize_failures(messages: list[str]) -> dict:
+    messages = list(messages)
     counts: dict[str, int] = {}
     for m in messages:
         c = classify_failure(m)["category"]
@@ -1438,6 +2221,14 @@ class Proposal:
     requires_approval: bool
     guardrail: str
 
+    def __post_init__(self):
+        if not _valid_principal(self.title) or not isinstance(self.evidence, str) \
+                or not _is_num(self.expected_gain) or not 0.0 <= self.expected_gain <= 1.0 \
+                or not _is_num(self.risk) or not 0.0 <= self.risk <= 1.0 \
+                or not isinstance(self.requires_approval, bool) \
+                or not isinstance(self.guardrail, str):
+            raise ValueError("proposal fields are invalid")
+
     @property
     def score(self) -> float:
         return round(self.expected_gain / (0.1 + self.risk), 4)
@@ -1446,44 +2237,64 @@ def propose_optimizations(metrics: dict) -> list[Proposal]:
     """Evidence-gated proposals only. Never applies anything, never
     proposes weakening auth/validation/secret scanning, and stays silent
     (one collect-metrics proposal) when samples are too few to conclude."""
+    if not isinstance(metrics, dict):
+        raise ValueError("metrics must be a dict")
     samples = metrics.get("samples", 0)
+    # Fail closed: NaN/string/bool samples or out-of-range metrics are
+    # insufficient evidence, never a silent "no proposals".
+    def _metric(name, lo, hi):
+        v = metrics.get(name)
+        return v if _is_num(v) and lo <= v <= hi else None
+    invalid = [name for name, lo, hi in (
+        ("cache_hit_rate", 0, 1), ("duplicate_ratio", 0, 1),
+        ("index_miss_rate", 0, 1), ("cold_ratio", 0, 1),
+        ("error_rate", 0, 1), ("quarantine_rate", 0, 1),
+        ("p95_latency_ms", 0, float("inf")),
+        ("storage_cost_monthly", 0, float("inf")))
+        if name in metrics and _metric(name, lo, hi) is None]
+    if not _is_int(samples) or samples < 0 or invalid:
+        return [Proposal("collect_more_metrics",
+                         "metrics missing/invalid/non-finite: no conclusion is safe",
+                         0.1, 0.05, False, "no change until evidence threshold met")]
     if samples < 100:
         return [Proposal("collect_more_metrics",
                          f"only {samples} samples (<100): no conclusion is safe",
                          0.1, 0.05, False, "no change until evidence threshold met")]
     proposals: list[Proposal] = []
-    hit = metrics.get("cache_hit_rate")
+    hit = _metric("cache_hit_rate", 0, 1)
     if hit is not None and hit < 0.5:
         proposals.append(Proposal(
             "enlarge_or_warm_cache", f"cache_hit_rate={hit:.2f} over {samples} samples",
             round(0.5 - hit, 3), 0.2, False,
             "cache stays permission-keyed; no cross-principal sharing"))
-    dup = metrics.get("duplicate_ratio", 0)
+    dup = _metric("duplicate_ratio", 0, 1) or 0
     if dup > 0.15:
         proposals.append(Proposal(
             "dedupe_records", f"duplicate_ratio={dup:.2f}",
             round(dup * 0.8, 3), 0.35, True,
             "keep provenance of merged records; dry-run manifest first"))
-    p95 = metrics.get("p95_latency_ms", 0)
-    if p95 > 500 and metrics.get("index_miss_rate", 0) > 0.3:
+    p95 = _metric("p95_latency_ms", 0, float("inf")) or 0
+    if p95 > 500 and (_metric("index_miss_rate", 0, 1) or 0) > 0.3:
         proposals.append(Proposal(
             "add_index", f"p95={p95}ms index_miss_rate={metrics['index_miss_rate']:.2f}",
             0.4, 0.25, False,
             "index built over permission-filtered fields only"))
-    cold = metrics.get("cold_ratio", 0)
-    if cold > 0.6 and metrics.get("storage_cost_monthly", 0) > 0:
+    cold = _metric("cold_ratio", 0, 1) or 0
+    if cold > 0.6 and (_metric("storage_cost_monthly", 0, float("inf")) or 0) > 0:
         proposals.append(Proposal(
             "tier_cold_records", f"cold_ratio={cold:.2f} cost=${metrics['storage_cost_monthly']}/mo",
             round(cold * 0.5, 3), 0.3, True,
             "protected/pinned/legal-hold records never tiered or deleted"))
-    err = metrics.get("error_rate", 0)
+    err = _metric("error_rate", 0, 1) or 0
     if err > 0.05:
         dominant = metrics.get("dominant_failure", "unknown")
+        if dominant not in {r[0] for r in _FAILURE_RULES} | {"unknown"}:
+            dominant = "unknown"  # never interpolate untrusted text into titles
         proposals.append(Proposal(
             f"fix_dominant_failure:{dominant}", f"error_rate={err:.3f} dominant={dominant}",
             round(min(0.6, err * 4), 3), 0.3, dominant in ("auth", "permission", "secret_leak"),
             "fix cause; do not retry harder against 429/auth failures"))
-    quar = metrics.get("quarantine_rate", 0)
+    quar = _metric("quarantine_rate", 0, 1) or 0
     if quar > 0.1:
         proposals.append(Proposal(
             "review_poisoning_sources", f"quarantine_rate={quar:.2f}",

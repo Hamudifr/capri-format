@@ -8,9 +8,11 @@
   "kind",
   "body"
  ],
+ "additionalProperties": false,
  "properties": {
   "id": {
-   "type": "string"
+   "type": "string",
+   "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
   },
   "kind": {
    "enum": [
@@ -25,7 +27,8 @@
    ]
   },
   "body": {
-   "type": "string"
+   "type": "string",
+   "minLength": 1
   },
   "ev": {
    "enum": [
@@ -39,24 +42,53 @@
   },
   "exp": {
    "type": "string",
-   "format": "date"
+   "format": "date",
+   "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+  },
+  "rev": {
+   "type": "string",
+   "format": "date",
+   "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
   },
   "src": {
-   "type": "string"
+   "type": "string",
+   "minLength": 1,
+   "pattern": "^\\S+$"
   },
   "conf": {
    "type": "number",
    "minimum": 0,
    "maximum": 1
   },
+  "trust": {
+   "enum": [
+    "system",
+    "repo",
+    "user",
+    "external"
+   ]
+  },
   "scope": {
-   "type": "string"
+   "type": "string",
+   "pattern": "^[\\w./*-]+$"
   },
   "supersedes": {
-   "type": "array",
-   "items": {
-    "type": "string"
-   }
+   "oneOf": [
+    {
+     "type": "array",
+     "minItems": 1,
+     "uniqueItems": true,
+     "items": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*$"
+     }
+    },
+    {
+     "type": "string",
+     "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]*(,[A-Za-z0-9][A-Za-z0-9_-]*)*$"
+    }
+   ],
+   "description": "Array in typed JSON; comma-joined string in capri_sdk.parse output. Both accepted."
   },
   "tier": {
    "enum": [
@@ -66,19 +98,41 @@
    ]
   },
   "cost": {
-   "type": "integer",
-   "minimum": 0
+   "oneOf": [
+    {
+     "type": "integer",
+     "minimum": 0
+    },
+    {
+     "type": "string",
+     "pattern": "^\\d+$"
+    }
+   ],
+   "description": "Integer in typed JSON; digit string in capri_sdk.parse output."
   },
   "triggers": {
    "type": "array",
+   "uniqueItems": true,
    "items": {
-    "type": "string"
+    "type": "string",
+    "pattern": "^[\\w\\-äöüß]+$"
    }
+  },
+  "neg": {
+   "type": "array",
+   "uniqueItems": true,
+   "items": {
+    "type": "string",
+    "pattern": "^[\\w\\-äöüß]+$"
+   }
+  },
+  "verbatim": {
+   "type": "string"
   },
   "line": {
    "type": "integer",
-   "minimum": 0
+   "minimum": 1
   }
  },
- "description": "Canonical wire fields: supersedes/conf/tier=hot|warm|cold. Aliases sup/numeric trust/tier=L1..L4 accepted on parse, normalized on emit. Unknown leading field= tokens are validation errors."
+ "description": "Canonical wire fields: supersedes/conf/tier=hot|warm|cold. Aliases sup/review/numeric trust/tier=L1..L4 accepted on parse, normalized on emit. Unknown leading field= tokens are validation errors."
 }

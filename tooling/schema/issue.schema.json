@@ -1,5 +1,38 @@
-{"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"capri/issue",
- "title":"capri validate --json issue","type":"object",
- "required":["level","code","line","message","path"],
- "properties":{"level":{"enum":["error","warning"]},"code":{"type":"string"},
-   "line":{"type":"integer","minimum":0},"message":{"type":"string"},"path":{"type":"string"}}}
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "capri/issue",
+ "title": "capri validate --json issue",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "level",
+  "code",
+  "line",
+  "message",
+  "path"
+ ],
+ "properties": {
+  "level": {
+   "enum": [
+    "error",
+    "warning"
+   ]
+  },
+  "code": {
+   "type": "string",
+   "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$"
+  },
+  "line": {
+   "type": "integer",
+   "minimum": 0
+  },
+  "message": {
+   "type": "string",
+   "minLength": 1
+  },
+  "path": {
+   "type": "string",
+   "minLength": 1
+  }
+ }
+}

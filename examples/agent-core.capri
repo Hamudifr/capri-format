@@ -1,5 +1,7 @@
-@1 g ev=verified src=example !email,send,approval Never send email without explicit approval
-@2 r ev=verified src=example !memory,history,recall Search memory before answering history questions
-@3 s ev=verified src=example !optimize,stop,ceiling Enough-ceiling: baseline, marginal gain, stop at noise
-@4 f ev=reported src=example exp=2027-01-23 !capri,format .capri query returns small top-k record slices
-@5 d ev=verified src=example !format,core .capri records carry evidence, expiry and triggers
+#capri/1
+# example: core agent rules as records
+@1 g ev=verified src=examples/agent-core.capri !email,send,approval Never send email without explicit approval
+@2 r ev=verified src=examples/agent-core.capri !memory,history,recall Search memory before answering history questions
+@3 s ev=verified src=examples/agent-core.capri !optimize,stop,ceiling Enough-ceiling: baseline, marginal gain, stop at noise
+@4 f ev=reported src=examples/agent-core.capri exp=2028-01-23 !capri,format .capri query returns small top-k record slices
+@5 d ev=verified src=examples/agent-core.capri !format,core .capri records can carry evidence, expiry and triggers

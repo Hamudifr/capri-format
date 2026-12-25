@@ -25,17 +25,43 @@ waived failed`. Header defaults apply to following records until replaced.
 
 - **parse** — records, `===verbatim===` blocks, header defaults, `#include`
   listing (only Python resolves includes; TS/Go/Rust list them for the caller).
+  Core semantics where feasible: header is first/once with known fields only
+  (tab after `#capri/1` ok, `eol=`/`sha=` checked against the verbatim block),
+  triggers inherit under a `#capri/1` header until changed (`!-` clears),
+  negative triggers `!email,-spam`, escaped leading body tokens (`\ev=x`,
+  `\!email`, `\^0`), duplicate meta is an error (first wins), meta-like
+  unknown fields stay in the body, empty field values (`ev=`) are body text,
+  verbatim is byte-exact (`\===end===` escape; unterminated/multiple blocks
+  are errors, first block wins). Explicit `cost=0`/negative is preserved and
+  flagged by validate (Rust `cost` is `i64`); non-finite/underscored numbers
+  (`conf=nan`, `conf=1_0`) are parse errors. `trust=<keyword>`
+  (system/repo/user/external) is the core trust tier, separate from numeric
+  conf; external records never retire others.
 - **validate** — dup ids, kind/evidence/tier, trust range, cost, empty body,
   scope shape, expiry format + expired warning, verified-without-src warning,
   secret-like body warning (redacted, never echoed), self-supersede,
   supersedes-missing warning, supersedes cycles.
 - **query/retrieve** — BM25-lite + trigger boost, weighted by trust × evidence
-  × tier; filters: scope (prefix, `global` always matches), max tier,
-  superseded excluded, expired excluded; packed greedily by score/cost into a
-  char **budget** or **budget tier** (`tiny` 500 / `small` 2000 / `medium`
+  × tier; filters: scope (prefix, `global` always matches), max tier
+  (`L1`..`L4` aliases ok), superseded excluded, expired/failed excluded
+  unless `includeExpired`/`includeFailed`; query negation `-term` and
+  negative triggers suppress; packed greedily by score/cost into a char
+  **budget** or **budget tier** (`tiny` 500 / `small` 2000 / `medium`
   8000 / `large` 32000). Nothing fitting the budget returns empty — no silent
-  overflow.
-- **JSONL** — parse + serialize, one flat record object per line.
+  overflow. Invalid options (negative/non-integer k or budget, unknown
+  budget tier/max tier, bad `today`) raise in Python and return empty in
+  TS/Go/Rust; Go distinguishes explicit zero via `HasK`/`HasBudget`.
+  Tokenizer is Unicode letters/numbers (≥2 chars, stopwords removed) in all
+  four. Cycle/supersedes work is iterative O(N+E) — long chains do not
+  recurse or blow up quadratically.
+- **JSONL** — parse + serialize, one flat record object per line. Missing
+  fields get defaults (trust 0.5, ev unverified, scope global, tier warm,
+  cost estimate); `null` is only allowed for exp/src/rev/trust_tier, other
+  nulls are errors. Aliases `conf`/`sup`/`review` and tier `L1`..`L4` are
+  accepted; supersedes/triggers/neg accept a comma string or string array;
+  unknown fields are ignored (nested values included). Invalid JSON,
+  trailing data, lone surrogates, and non-finite numbers in known fields
+  are errors; empty id/kind/body are preserved for validate to flag.
 
 ## Python runtime (`python/capri_runtime.py`, stdlib only)
 
@@ -67,19 +93,17 @@ records ≤ 100k; secret-like bodies flagged redacted in validation.
 ./run_tests.sh
 ```
 
-| SDK | Command | Status on this box (2026-12-24) |
+| SDK | Command | Status on this box (2026-12-25) |
 |---|---|---|
-| Python | `python3 -m unittest test_runtime` | ✅ 17/17 pass |
-| TypeScript | `node test.ts` (Node 24 type-stripping) + `bun build` | ✅ 8/8 pass; `tsc` typecheck unverified (no tsc installed, no network install) |
-| Go | `go test ./...` | ⚠️ **blocked: no Go toolchain** (`go: command not found`, none in /usr/local, /opt, ~/.cargo) — 5 tests declared, compile unverified |
-| Rust | `cargo test` | ⚠️ **blocked: no rustc/cargo** — 5 tests declared, compile unverified |
+| Python | `python3 -m unittest test_runtime` | ✅ 23/23 pass |
+| TypeScript | `node test.ts` (Node 24 type-stripping) | ✅ 12/12 pass; `tsc` typecheck unverified (no tsc installed, no network install) |
+| Go | `go test ./...` | ⚠️ **blocked: no Go toolchain** (`go: command not found`, none in /usr/local, /opt, ~/.cargo) — 11 tests declared, compile unverified |
+| Rust | `cargo test` | ⚠️ **blocked: no rustc/cargo** — 12 tests declared, compile unverified |
 
 Go/Rust fallback: `check_syntax.py` verifies delimiter balance
 (string/comment-aware), API parity across all 4 SDKs (12 concepts), declared
 test counts, and no-network/no-dependency invariants. That is a structural
 check, **not** a compile — first run on a Go/Rust machine is the real proof.
-Known Rust std-only quirk: no date source without deps, so `QueryOpts.today`
-must be passed by the caller (default keeps everything).
 
 ## Files
 

@@ -1,10 +1,10 @@
 #capri/2 disposition
 @1 f ev=verified !done Core v2 scope supersedes trust budget tiers review fmt prune include header sidecar JSONL frontmatter abstention MCP 3 tools coding example: sdk/ tooling/ capri_sdk.py mcp_server.py
-@2 f ev=verified !done TS micro-SDK 6/6 tests, Python runtime 12/12: sdk/
-@3 f ev=unverified !blocker Go 5 tests and Rust 5 tests declared, compile unverified, no toolchain on this machine: sdk/
-@4 f ev=verified !prototype Intelligence 18/18 tests: embeddings-L4 hashing/TFIDF sufficiency regret counterfactual simulation diagnostics predictive hierarchy compression decomposition inheritance uncertainty causal boundaries open-questions calibration dependency observability: intelligence/
-@5 f ev=verified !prototype Security/multi-agent 78/78 tests: poisoning revocation permission secret adversarial transactions federation attribution leases verification sync transfer cross-modal economics failure-taxonomy autonomous-proposals: security/
-@6 f ev=verified !prototype Eval/tooling 19/19 tests: open benchmark ablations messy rates CLI schemas editor LSP merge-driver precommit test-generator: tooling/
-@7 f ev=unverified !blocker CI workflow file present .github/workflows/ci.yml, push may 403 workflow permission; local equivalent steps pass
+@2 f ev=reported !done Declared tests in-tree: TypeScript 8, Python runtime 17: sdk/ (declared counts, not a local all-pass claim)
+@3 f ev=unverified !blocker Go 7 tests and Rust 8 tests declared, CI-configured, compile unverified locally (no toolchain on this machine): sdk/
+@4 f ev=reported !prototype Intelligence 18 tests declared: embeddings-L4 hashing/TFIDF sufficiency regret counterfactual simulation diagnostics predictive hierarchy compression decomposition inheritance uncertainty causal boundaries open-questions calibration dependency observability: intelligence/
+@5 f ev=reported !prototype Security/multi-agent 92 tests declared: poisoning revocation permission secret adversarial transactions federation attribution leases verification sync transfer cross-modal economics failure-taxonomy autonomous-proposals: security/
+@6 f ev=reported !prototype Eval/tooling 27 tests declared in tooling/tests: open benchmark ablations messy rates CLI schemas editor LSP merge-driver precommit test-generator: tooling/
+@7 f ev=unverified !blocker CI workflow present .github/workflows/ci.yml (python/ts/go/rust, check_docs, bench, validate list); green-run evidence not recorded here, do not claim CI passes from this file
 @8 f ev=verified !conflict License changed to MIT copyright Hamudifr per maintainer explicit override; use granted under MIT terms
 @9 f ev=unverified !limit Synthetic benchmarks only; real changed-outcome, learned trust, true semantic embeddings, visual editor GUI, cumulative cross-agent learning at scale remain unproven prototypes or blockers above

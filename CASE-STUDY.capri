@@ -1,7 +1,7 @@
-#capri/1 src=CASE-STUDY
-@1 f ev=verified !before,after,case-study Before: whole knowledge files loaded per task, 880 tokens per task on the labelled set
-@2 f ev=verified !after,slices,tokens After: trigger plus BM25 slices, 262 tokens per task, same 50 labelled tasks
-@3 f ev=verified !recall,mrr Recall at 3 rose 0.60 to 1.00 and MRR 0.413 to 1.000 across 5 retrieval architectures on identical 50 tasks
-@4 f ev=verified !latency,query Query time 0.26 ms on the 20-file, 40-query set; average slice about 410 chars per hit
-@5 f ev=verified !stale,expiry,catch Expired records flagged by validate and excluded from queries by default; planted schema errors caught 5 of 5
+#capri/1
+@1 f ev=verified src=tooling/results/benchmark.capri !tokens,whole-file,slices Tooling corpus (seed 42, 12 files, 336 records, 59 queries): estimated tokens per task 262 with capri top-10 slices vs 880 whole-file, chars/4; recall@5 0.290 by construction, many gold per topic
+@2 f ev=verified src=benchmarks/bench.py !recall,mrr,architecture Separate architecture set (50 labelled tasks: 20 adversarial, 10 plain, 20 stale): recall@3 0.60 to 1.00 and MRR 0.413 to 1.000, hybrid vs legacy BM25; not the token corpus above
+@3 f ev=verified src=benchmarks/evals/README.capri !eval,tie,metadata Eval harness (40 frozen tasks, simulated agent): capri_slice ties markdown_meta_rag with same metadata 35/40 pass@1 stale 0/10; mechanism win, not format alone
+@4 f ev=reported src=benchmarks/REAL-REPO.capri !real,dogfood,reported Real-file dogfood reported, sources not shipped: mean slice 401 vs 3180 chars hits 5/6 and 1703 vs 15813 hits 6/6
+@5 f ev=verified src=examples/coding-assistant.capri !stale,expiry,catch Expired records flagged by validate and excluded from queries by default; coding-assistant example carries one intentionally expired record
 @6 f ev=inferred !limits,synthetic Synthetic author-labelled tasks are an upper bound; real-world changed-outcome proof remains open

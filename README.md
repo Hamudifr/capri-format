@@ -13,15 +13,25 @@ trigger-indexed records an agent can query in small slices.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Hamudifr/capri-format/v0.1.1/install.sh | sh
-# pinned to the v0.1.1 tag (never mutable main); CAPRI_SHA256=<hex> verifies
+# pinned to the v0.1.1 tag (never mutable main). This installs only
+# capri_sdk.py + a `capri` wrapper; checksum is verified only if you
+# set CAPRI_SHA256=<hex> from a trusted source.
 # or: pip install git+https://github.com/Hamudifr/capri-format@v0.1.1
+# (pip installs capri_sdk + mcp_server modules and the `capri` script;
+#  the MCP server itself is run from a clone, below)
 ```
 
-**MCP quickstart** — three tools only (`capri_query`, `capri_validate`,
-`capri_propose`); no match abstains instead of guessing:
+**MCP quickstart** (from a clone; not installed by `install.sh`) —
+exactly three tools: `capri_query` (required `q`, plus workspace-scoped
+`path` preferred or inline `text`; no match returns `abstain: true`,
+hits with no verified/reported record return `NO_VERIFIED_RULES`),
+`capri_validate` (`path` or `text` → `errors` list), and
+`capri_propose` (`kind` + `body` → an `ev=unverified` proposal,
+`written: false`, never writes). Results return as MCP text content
+plus `structuredContent`:
 
 ```bash
-python3 mcp_server.py   # stdio JSON-RPC; capri_query takes a workspace-scoped path (preferred) or inline text, returns MCP content blocks
+python3 mcp_server.py   # stdio JSON-RPC; paths must stay under CAPRI_MCP_ROOT (default: cwd)
 ```
 
 Copy-paste client config (replace `/path/to/capri-format` with your clone):
@@ -63,10 +73,13 @@ Copy-paste client config (replace `/path/to/capri-format` with your clone):
 
 | Language | Path | Status |
 |---|---|---|
-| Python | `capri_sdk.py`, `sdk/python/` | selftest PASS, 17/17 runtime tests |
-| TypeScript | `sdk/ts/` | 8/8 tests pass |
-| Go | `sdk/go/` | 7 tests declared; compile/test evidence from CI (`go vet` + `go test`) |
-| Rust | `sdk/rust/` | 8 tests declared; compile/test evidence from CI (`cargo test`) |
+| Python | `capri_sdk.py`, `sdk/python/` | 17 runtime tests declared (`sdk/python/test_runtime.py`) |
+| TypeScript | `sdk/ts/` | 8 tests declared (`sdk/ts/test.ts`) |
+| Go | `sdk/go/` | 7 tests declared; CI is configured to run `go vet` + `go test` — not locally compile-verified |
+| Rust | `sdk/rust/` | 8 tests declared; CI is configured to run `cargo test` — not locally compile-verified |
+
+Counts are declared tests in-tree, not a claim that every suite passed
+on this machine; Go/Rust compile evidence comes only from a green CI run.
 
 [What it is](#what-it-is) · [Try it](#try-it) · [Anatomy](#anatomy-of-a-record) ·
 [Grammar](#grammar) · [Capabilities](#capabilities) · [SDK](#sdk) ·
@@ -75,9 +88,10 @@ Copy-paste client config (replace `/path/to/capri-format` with your clone):
 
 </div>
 
-> This is the one explanatory page. Everything else in the repository is
-> stored as `.capri` records — including a canonical copy of this readme
-> ([README.capri](README.capri)).
+> This is the one explanatory page. Most prose documents in the
+> repository are also stored as `.capri` records — including a canonical
+> copy of this readme ([README.capri](README.capri)). Code, config, the
+> HTML site, assets, and platform-required files are not `.capri`.
 
 ## What it is
 
@@ -126,7 +140,7 @@ Returns the matching records only — the rest of the file stays unloaded.
 
 ```bash
 python3 capri_sdk.py validate examples/skill.capri
-# valid
+# examples/skill.capri: valid
 ```
 
 Planted schema errors (duplicate ids, unknown evidence, bad expiry) are
@@ -141,12 +155,15 @@ caught and named line by line.
 python3 capri_sdk.py convert notes.md
 ```
 
-Common note formats convert into records; records convert back out to
-JSON. Demo: `python3 demos/demo_convert.py`.
+Markdown (`.md`), JSON (`.json`), and a flat YAML subset convert into
+records via the CLI; the Python API also converts back out to JSON/JSONL
+and Markdown. Converted records default to `ev=unverified` — prose
+keywords never auto-upgrade evidence. Demo: `python3 demos/demo_convert.py`.
 
 </details>
 
-> **Live demo:** open [docs/index.html](docs/index.html) — the records
+> **Interactive demo:** open [docs/index.html](docs/index.html) from a
+> clone (a self-contained page; no hosted URL is claimed here) — the records
 > drift like shards and notice your pointer. Catch a slice with a query,
 > time-travel until records expire, tap one to see its anatomy, plant an
 > error and watch validation glitch-block it.
@@ -158,7 +175,7 @@ JSON. Demo: `python3 demos/demo_convert.py`.
 ## Anatomy of a record
 
 ```text
-@3 s ev=verified exp=2027-01-23 !optimize,stop,ceiling Enough-ceiling: stop at noise
+@3 s ev=verified exp=2028-01-23 !optimize,stop,ceiling Enough-ceiling: stop at noise
 │  │ │           │               │                        └─ body: the knowledge itself
 │  │ │           │               └─ triggers: when this record should surface
 │  │ │           └─ expiry: re-verify after this date
@@ -170,38 +187,59 @@ JSON. Demo: `python3 demos/demo_convert.py`.
 ## Grammar
 
 ```text
-@<id> <kind> [ev=<evidence>] [exp=<YYYY-MM-DD>] [src=<pointer>] [!trig,trig] body
+@<id> <kind> [ev=<evidence>] [exp=<YYYY-MM-DD>] [src=<pointer>]
+             [conf=0..1] [scope=<name>] [supersedes=<id,...>] [rev=<date>]
+             [tier=hot|warm|cold] [cost=<int>] [!trig,trig] body
 ```
+
+Metadata is recognised only as leading tokens before the body, in any
+order, at most once each. All metadata is optional: a bare
+`@1 r body` parses, with confidence defaulting as if `unverified`
+(the label itself is not invented).
 
 | Field | Meaning |
 |---|---|
 | `id` | Unique inside the file; stable handle for citation and updates |
 | `kind` | `r` rule · `g` gate · `s` skill · `t` state · `p` pointer · `f` fact · `d` decision · `q` question |
-| `ev=` | Evidence: `verified` · `reported` · `inferred` · `unverified` · `waived` · `failed` — never upgraded silently |
-| `exp=` | After this date the record is stale; validators flag it, agents re-verify |
-| `src=` | Provenance pointer (file:line, URL, message id) — claims without `src` are unverified |
-| `!triggers` | Surfacing keywords; a task-start audit matches these before work begins (`!-` clears inherited triggers, `!email,-spam` suppresses on spam) |
+| `ev=` | Optional evidence: `verified` · `reported` · `inferred` · `unverified` · `waived` · `failed` — never upgraded silently; converters default to `unverified` |
+| `exp=` | Expiry date: once today is past it, `validate` flags `expired` and query excludes the record by default |
+| `src=` | Optional provenance pointer (file:line, URL, message id). Plain `validate` does not require it; `--strict` requires it for `verified`/`reported` records |
+| `!triggers` | Surfacing keywords. Inheritance (`!-` clears) applies only in compact/header form; in headerless files triggers do not carry to the next record. `!email,-spam` suppresses on spam |
 | `conf=` | Optional explicit confidence 0..1 (default: from evidence stage) |
 | `scope=` | Optional scope name; unscoped records are global |
-| `supersedes=` | Optional id(s) this record retires (authorized superseders only: verified/reported, same-kind for gates/rules) |
+| `supersedes=` | Optional id(s) this record retires. Only authorized superseders retire: `verified`/`reported`, at least as strong as the target, same kind for gates/rules, never `trust=external`, no cross-scope retirement |
 | `rev=` | Optional review-by date |
 | `tier=` | Optional `hot`/`warm`/`cold` retrieval tier |
 | `cost=` | Optional relative retrieval cost |
 | `trust=` | Legacy dual alias: numeric → `conf=`, keyword (`system`/`repo`/`user`/`external`) → trust tier; external records cannot retire others |
-| `body` | One claim or rule per record. One record = one retrievable unit. A metadata-like first body token is escaped `\ev=...` so body text can never spoof metadata |
+| `body` | One claim or rule per record. One record = one retrievable unit. A metadata-like first body token is escaped `\ev=...` so body text can never spoof metadata; ordinary `field=value` body text (e.g. `timeout=30`) stays body |
 
 Unknown kinds/evidence are validation errors, never silently accepted.
-A `#capri/1` header may carry defaults (`ev= exp= src= conf= scope=
-tier= cost= rev=`) applied to records that omit them.
+Metadata-like unknown fields (`confidence=`, `expires=`, …) are errors;
+other leading `field=value` text is body, not metadata. A `#capri/1`
+header may carry defaults (`ev= exp= src= conf= scope= tier= cost=
+rev= trust=`) applied to records that omit them, plus compact-form
+`eol=`/`sha=` (verbatim drift check). Compact form: body `^<n>`
+references verbatim line `n` instead of duplicating it, and triggers
+inherit until changed.
 
 **Verbatim block:** `===verbatim===` … `===end===` preserves source
 text byte-exact for round-trip.
 
 **Conformance levels:**
 
-- **L1 parse** — records + verbatim block readable
-- **L2 validate** — unique ids, known kind/evidence, expiry format, non-empty body
-- **L3 query** — BM25/triggers return top-k slices; expired records excluded or flagged
+- **L1 parse** — records + verbatim block readable, header defaults and
+  compact `^<n>` refs resolved
+- **L2 validate** — unique ids, known kind/evidence, valid expiry/review
+  dates, non-empty body, authorized supersedes, no supersedes cycles
+  (`--strict` adds evidence/triggers/provenance/unique-body requirements)
+- **L3 query** — hybrid BM25 + trigger boost, gates first by default;
+  failed, expired/invalid-expiry, and superseded records excluded by
+  default; empty query returns no hits
+
+Shared fixture `sdk/conformance.capri` (+ `sdk/conformance.json`
+expectations) is asserted by the Python, TypeScript, Go, and Rust test
+suites as declared in-tree; Go/Rust execution evidence is CI-only.
 
 Full spec: [SPEC.capri](SPEC.capri).
 
@@ -219,8 +257,8 @@ Demo: `python3 demos/demo_query.py`
 <details>
 <summary><b>Records that know how sure they are</b></summary>
 
-Each record carries an evidence label — `verified`, `reported`,
-`inferred`, `unverified` — so an agent can tell a checked fact from a
+Each record can carry an evidence label — `verified`, `reported`,
+`inferred`, `unverified`, `waived`, `failed` — so an agent can tell a checked fact from a
 guess at read time, not by vibes.
 Example: [examples/memory.capri](examples/memory.capri)
 
@@ -265,8 +303,9 @@ Demo: `python3 demos/demo_validate.py`
 <details>
 <summary><b>Bring your notes, keep your notes</b></summary>
 
-The SDK converts common note formats into records and back out to JSON,
-and the verbatim block preserves source text byte-exact.
+The SDK converts Markdown, JSON, and a flat YAML subset into records
+(and back out to JSON/JSONL/Markdown from Python), and the verbatim
+block preserves source text byte-exact.
 Demo: `python3 demos/demo_convert.py`
 
 </details>
@@ -306,42 +345,63 @@ Guide: [USAGE.capri](USAGE.capri).
 - [examples/agent-core.capri](examples/agent-core.capri) — core rules as records
 - [examples/skill.capri](examples/skill.capri) — a skill as records
 - [examples/memory.capri](examples/memory.capri) — evidence-labelled memory
-- [examples/rules.capri](examples/rules.capri) — trigger-surfaced guardrails
+- [examples/rules.capri](examples/rules.capri) — trigger-surfaced gates and rules
 - [examples/project.capri](examples/project.capri) — project state records
+- [examples/coding-assistant.capri](examples/coding-assistant.capri) — working
+  knowledge, including one intentionally expired record (`validate` must flag it)
+- [examples/skill-rich.capri](examples/skill-rich.capri) — skill with
+  conditions, failure modes, outcomes, and review cadence
 - [demos/](demos/) — runnable: query, validate, expiry, convert
   (index: [demos/README.capri](demos/README.capri))
-- [benchmarks/](benchmarks/) — reproducible mini-benchmark
-  (index: [benchmarks/README.capri](benchmarks/README.capri))
+- [benchmarks/](benchmarks/) — reproducible synthetic benchmarks plus
+  reported real-file dogfood (index: [benchmarks/README.capri](benchmarks/README.capri),
+  [benchmarks/REAL-REPO.capri](benchmarks/REAL-REPO.capri),
+  [benchmarks/evals/README.capri](benchmarks/evals/README.capri))
 
 ## Measured
 
-On a real agent knowledge base (details and denominators in
-[BENCHMARK.capri](BENCHMARK.capri)):
+Separate sets, separate claims — do not add them together. All are
+synthetic/author-labelled unless marked reported; real-world
+changed-outcome proof is still open.
 
-| Metric | Result |
+**Reproducible in this repo** (`python3 benchmarks/bench.py`):
+
+| Set | Result |
 |---|---|
-| Recall, 40-query set (20 files) | 37/40 |
-| Recall, hard queries (typos, paraphrase, compounds) | 26/28 |
-| Query time | 0.26 ms |
-| Average retrieval slice | ~410 chars per hit |
-| Planted schema errors caught | 5/5 |
-| SDK storage vs source text | 1.052× (body stored once) |
-| Verbatim round-trip | byte-exact |
+| Architecture comparison, 50 labelled tasks (20 adversarial + 10 plain + 20 stale) | hybrid recall@3 1.00, MRR 1.000 vs legacy BM25 recall@3 0.60, MRR 0.413 |
+| Format comparison, same 40 adversarial+stale questions | `.capri` hybrid recall@3 1.00, avg top-3 **body** chars 72; 280-char RAG chunks also recall@3 1.00, avg top-3 chunk chars 513 |
+| Typo questions, 20 adversarial topics | default recall@3 0.00; optional `fuzzy=True` recall@3 0.80 |
 
-Same 50 labelled tasks, retrieval architectures compared head to head
-(`benchmarks/bench.py`, synthetic): recall@3 0.60 → 1.00 and MRR
-0.413 → 1.000 for the hybrid ranker vs legacy BM25. Note the asymmetry:
-the hybrid ranker uses authored triggers/evidence metadata that plain
-Markdown lines do not carry — the win is the metadata mechanism, not
-the file extension. On the separate 40-question format comparison,
-`.capri` top-3 slices averaged 72 body chars at recall@3 1.00
-(280-char RAG chunks also reached recall@3 1.00, at 513 chars).
-Case-study token cost: 262 with slices vs 880 loading whole files
-(author-labelled set, see CASE-STUDY.capri).
-Stale-rule catch: expired records are flagged by `validate` and excluded
-from queries by default (see `examples/coding-assistant.capri`).
-Full before/after: [CASE-STUDY.capri](CASE-STUDY.capri). Synthetic
-labelled tasks — real-world changed-outcome proof is still open.
+Asymmetry in the format comparison, stated plainly: the Markdown/JSON/
+YAML baselines embed kind/evidence/triggers in their chunk text and are
+charged full chunk chars, while `.capri` is charged body chars only and
+ranks with authored trigger/evidence metadata. The win shown is the
+metadata mechanism plus slice accounting, not the file extension alone.
+
+**Reproducible eval harness** (`benchmarks/evals/`, 40 frozen tasks,
+simulated salience agent — not an LLM): `capri_slice` and
+`markdown_meta_rag` with the same evidence/expiry/supersedes metadata
+tie at 35/40 pass@1, stale violations 0/10 each; `.capri` used 46.2 vs
+64.8 tokens/task. Again: expiry/supersession mechanism, not format magic.
+
+**Different synthetic corpus** (`tooling/benchmark.py`, seed 42, 12 files,
+336 records, 59 queries): 262 vs 880 estimated tokens/task (top-10
+context, chars/4) for `.capri` slices vs whole-file loading. This is
+*not* the 50-task set above and its recall@5 is 0.290 by construction
+(many gold records per topic) — see [CASE-STUDY.capri](CASE-STUDY.capri).
+
+**Reported, not reproducible from this repo alone:** real-file dogfood
+via `benchmarks/real_repo.py` on files that are not shipped here
+(AGENTS-style file: mean slice 401 vs 3180 whole-file chars, hits 5/6;
+larger memory file: 1703 vs 15813, hits 6/6) — see
+[benchmarks/REAL-REPO.capri](benchmarks/REAL-REPO.capri). Older
+knowledge-base numbers (37/40 recall, 0.26 ms, 1.052x storage, …) had
+no shipped corpus or script, so they are demoted to a historical note
+in [BENCHMARK.capri](BENCHMARK.capri), not headline claims.
+
+Stale-rule catch is mechanical, not a benchmark: expired records are
+flagged by `validate` and excluded from queries by default (see
+`examples/coding-assistant.capri`).
 
 ## Adoption
 
@@ -358,17 +418,17 @@ proposals only, evidence never auto-upgrades. `audit` is the task-start
 check: gate-first slice, expired/failed report, contradiction candidates,
 explicit `NO_VERIFIED_RULES` abstention.
 
-Compact form, measured on this README (2026-12-25): 17,712 chars of
-Markdown becomes 20,940 chars of `.capri` (1.182x — storage is *not*
-the win; verbatim preservation costs bytes). The win is retrieval:
-a 3-record slice for one query is ~205 body chars instead of the
-whole file. (The 1.052x SDK-storage figure above is a different
-corpus — an agent knowledge base, not this README.)
+Compact form is *not* a storage win: [README.capri](README.capri)
+carries this page verbatim plus a record index, so it is larger than
+`README.md` (exact sizes change with every edit — compare the two
+files, don't quote a frozen ratio). The win is retrieval: one query
+against `examples/rules.capri` (646 chars) returns a 60-char gate body
+instead of the whole file.
 
 In layers, each useful on its own:
 
 1. **Generated index** — build `.capri` records from existing documents
-   (done at scale: 3,874 files indexed).
+   (the converter is the shipped tool; no at-scale file count is claimed here).
 2. **SDK vendoring** — one stdlib file; any agent runtime embeds
    parse/validate/query/convert.
 3. **Agent-native authoring** — agents write records directly, with
@@ -441,19 +501,22 @@ More: [FAQ.capri](FAQ.capri).
   `tier=hot|warm|cold`. Aliases `sup=`, `tier=L1..L4`, and legacy
   `trust=` (numeric `trust=0..1` -> `conf`; keyword
   `trust=system|repo|user|external` -> trust tier — do not author it)
-  are accepted and normalized; unknown leading `field=` tokens are
-  validation errors, never silently folded into the body. Gates rank
+  are accepted and normalized; metadata-like unknown fields
+  (`confidence=`, `expires=`, …) are validation errors, while ordinary
+  `field=value` body text (`timeout=30`) remains body. Gates rank
   first by default. Shared fixture: `sdk/conformance.capri`.
 - A format becomes core only when runtimes adopt it — that is earned
   through use, not declared.
 - The YAML converter covers a flat subset only.
-- Two profiles share the extension: canonical **capri/1** (this SDK;
-  `g` gate, `s` skill, `t` state, `p` pointer) and the legacy **capri/3**
+- Profiles share the extension: canonical **capri/1** (this SDK;
+  `g` gate, `s` skill, `t` state, `p` pointer), the legacy **capri/3**
   generated-index profile parsed by `tooling/` (`g` guidance, `s` state,
-  `t` task, `p` procedure). Same letters, different meanings — the SDK
-  rejects `#capri/3` headers instead of misreading them, and
-  `python3 tooling/capri.py migrate <file>` converts legacy records to
-  canonical capri/1 by meaning.
+  `t` task, `p` procedure), and a `#capri/2` disposition/report profile
+  used by some lane reports in this repo. Same letters can mean
+  different things across profiles — the SDK rejects `#capri/2` and
+  `#capri/3` headers instead of misreading them, and
+  `python3 tooling/capri.py migrate <file>` converts legacy capri/3
+  records to canonical capri/1 by meaning.
 
 ## Repository contents
 
@@ -467,9 +530,9 @@ More: [FAQ.capri](FAQ.capri).
 | [ADOPTION.capri](ADOPTION.capri) | Layered adoption path |
 | [FAQ.capri](FAQ.capri) | Common questions |
 | [capri_sdk.py](capri_sdk.py) | Single-file stdlib SDK |
-| [examples/](examples/) | Agent core, skill, memory, rules, project |
+| [examples/](examples/) | Agent core, skill, skill-rich, memory, rules, project, coding assistant |
 | [demos/](demos/) | Runnable demos |
-| [benchmarks/](benchmarks/) | Reproducible mini-benchmark |
+| [benchmarks/](benchmarks/) | Synthetic benchmarks, eval harness, reported real-file dogfood |
 | [docs/index.html](docs/index.html) | Interactive project site |
 | [assets/hero.svg](assets/hero.svg) | Animated front-page hero |
 | [assets/anatomy.svg](assets/anatomy.svg) | Animated record anatomy |
@@ -482,16 +545,21 @@ MIT License — copyright (c) 2026 Hamudifr. Permission is granted to use, copy,
 
 ## Repository format
 
-Every document in this repository is stored as `.capri` records —
-including this readme ([README.capri](README.capri)) and the license
-([LICENSE.capri](LICENSE.capri)). Two plain-text files remain only
-because the hosting platform requires those exact names to render
-the front page and detect the license: `README.md` and `LICENSE`.
-The `.capri` files are canonical, and this `README.md` is the single
-explanatory page.
+Most prose documents in this repository are stored as `.capri`
+records — including this readme ([README.capri](README.capri)) and the
+license ([LICENSE.capri](LICENSE.capri)), whose verbatim blocks must
+byte-match `README.md` and `LICENSE` (guarded by
+`tooling/check_docs.py`). Not everything is `.capri`: code, tests,
+config, CI, `docs/index.html`, assets, JSON fixtures, and the two
+platform-required plain-text files `README.md` and `LICENSE` keep
+their native formats. Where a `.capri` copy exists, it is canonical;
+this `README.md` is the single explanatory page.
 
 ## More inside
-- `sdk/` Python runtime plus TypeScript, Go and Rust micro-SDKs
+- `sdk/` Python runtime (17 tests declared) plus TypeScript (8), Go (7)
+  and Rust (8) micro-SDKs; Go/Rust execution is CI-configured, not
+  locally compile-verified
+- `mcp_server.py` 3-tool MCP server (query, validate, propose); `capri_extras.py` suggest/audit helpers
 - `intelligence/` EXPERIMENTAL prototypes (sufficiency, regret, counterfactual, simulation, diagnostics, calibration) — not used by the SDK or MCP server, no production guarantee
 - `security/` EXPERIMENTAL prototypes (poisoning, revocation, permission-aware retrieval, federation, transfer) — not used by the SDK or MCP server, no production guarantee
 - `tooling/` CLI, benchmark, schemas, editor, LSP, merge driver, pre-commit and CI examples

@@ -1,13 +1,196 @@
-{"$schema":"https://json-schema.org/draft/2020-12/schema","$id":"capri/benchmark-result",
- "title":"benchmark.py result","type":"object","required":["seed","corpus","systems","ablation"],
- "properties":{"seed":{"type":"integer"},
-  "corpus":{"type":"object","required":["files","records","queries"]},
-  "systems":{"type":"object","additionalProperties":{"$ref":"#/$defs/metrics"}},
-  "ablation":{"type":"object","additionalProperties":{"$ref":"#/$defs/metrics"}},
-  "notes":{"type":"array","items":{"type":"string"}}},
- "$defs":{"metrics":{"type":"object",
-   "required":["recall@1","recall@3","recall@5","recall@10","precision@5","mrr",
-               "false_positive_rate","stale_hit@3","contradiction_hit@3",
-               "attribution_accuracy","tokens_per_task",
-               "latency_ms_p50","latency_ms_p95","latency_ms_p99"],
-   "additionalProperties":{"type":"number"}}}}
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "$id": "capri/benchmark-result",
+ "title": "benchmark.py result",
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "seed",
+  "corpus",
+  "systems",
+  "ablation"
+ ],
+ "properties": {
+  "seed": {
+   "type": "integer"
+  },
+  "corpus": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "files",
+    "records",
+    "queries"
+   ],
+   "properties": {
+    "files": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "records": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "queries": {
+     "type": "integer",
+     "minimum": 0
+    },
+    "query_types": {
+     "type": "object",
+     "additionalProperties": {
+      "type": "integer",
+      "minimum": 0
+     }
+    }
+   }
+  },
+  "systems": {
+   "type": "object",
+   "minProperties": 1,
+   "additionalProperties": {
+    "$ref": "#/$defs/metrics"
+   }
+  },
+  "ablation": {
+   "type": "object",
+   "minProperties": 1,
+   "additionalProperties": {
+    "$ref": "#/$defs/metrics"
+   }
+  },
+  "notes": {
+   "type": "array",
+   "items": {
+    "type": "string"
+   }
+  }
+ },
+ "$defs": {
+  "metrics": {
+   "type": "object",
+   "required": [
+    "recall@1",
+    "recall@3",
+    "recall@5",
+    "recall@10",
+    "precision@5",
+    "mrr",
+    "false_positive_rate",
+    "stale_hit@3",
+    "contradiction_hit@3",
+    "attribution_accuracy",
+    "tokens_per_task",
+    "latency_ms_p50",
+    "latency_ms_p95",
+    "latency_ms_p99"
+   ],
+   "properties": {
+    "recall@1": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "recall@3": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "recall@5": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "recall@10": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "precision@1": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "precision@3": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "precision@5": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "precision@10": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "mrr": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "false_positive_rate": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "stale_hit@3": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "contradiction_hit@3": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "attribution_accuracy": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "adversarial_recall@5": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "tokens_per_task": {
+     "type": "number",
+     "minimum": 0
+    },
+    "latency_ms_p50": {
+     "type": "number",
+     "minimum": 0
+    },
+    "latency_ms_p95": {
+     "type": "number",
+     "minimum": 0
+    },
+    "latency_ms_p99": {
+     "type": "number",
+     "minimum": 0
+    },
+    "queries": {
+     "type": "integer",
+     "minimum": 0
+    }
+   },
+   "patternProperties": {
+    "^(recall|precision)@\\d+$": {
+     "type": "number",
+     "minimum": 0,
+     "maximum": 1
+    },
+    "^latency_ms_p\\d+$": {
+     "type": "number",
+     "minimum": 0
+    }
+   },
+   "additionalProperties": {
+    "type": "number",
+    "minimum": 0
+   }
+  }
+ }
+}

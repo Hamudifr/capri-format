@@ -13,11 +13,14 @@ Stdlib-only Python. Nothing here edits outside `tooling/`.
 ./capri doctor   <paths...> [--json]           # corpus stats + warning rates
 ./capri review   <paths...> [--json]           # doctor + suggested action per warning code
 ./capri diff     a.capri b.capri [--json]      # record-level added/removed/changed
-./capri fmt      file.capri [--check|--write] [--renumber]
-./capri prune    file.capri [--check|--write] [--drop-stale]   # default: print, dry-run
+./capri fmt      files... [--check|--write] [--renumber]  # many files ok (pre-commit)
+./capri prune    files... [--check|--write] [--drop-stale]   # default: print, dry-run
 ```
 
-Paths may be files or directories (recursive `*.capri`). Search is BM25 over
+Paths may be files or directories (recursive `*.capri`/`*.capri3`).
+Exit codes: 0 ok, 1 validation/diff/no-hits/check-dirty, 2 missing/
+unreadable/invalid-UTF-8 input. `--write` is atomic (temp+replace,
+mode and symlinks preserved). Input is strict UTF-8, never mangled. Search is BM25 over
 records with stale demotion (×0.5) and exact `@id` boost; every hit carries
 attribution `path@id (src file:line)`.
 
@@ -26,10 +29,9 @@ Format parsed (observed in local corpus): `#capri/3` header with
 table, `@<id> <kind> <file>:<line> [flags] <text>`, `|` continuations,
 `#capri-verbatim` sections. Kinds: n/r/g/s/t/p/f/d/q. Unknown kinds warn, not fail.
 
-`fmt` caveat: canonicalizes header spacing, record spacing, trailing
-whitespace, final newline; continuation/other lines are emitted after records
-(generated-file shape). Don't `fmt --write` a hand-ordered file blindly —
-`--check` first, diff after. `prune` never deletes files; it drops
+`fmt` canonicalizes header/record spacing, trailing whitespace and final
+newline while preserving comments, blank lines, continuations and verbatim
+blocks in place. Mixed capri/1+capri/3 profiles are refused, never guessed. `prune` never deletes files; it drops
 empty/duplicate (and with `--drop-stale`, stale-marked) records, dry-run default.
 
 ## Benchmark (`benchmark.py`, seed 42)
@@ -63,12 +65,15 @@ parser false positives (`source=` provenance, `#capri-verbatim`).
   queries + mutants: dup-id, malformed, empty, no-header, contradiction).
 - `schema/` — JSON Schemas: parsed document, benchmark result, validate issue.
 - `editor/` — VS Code tmLanguage grammar + language-configuration + package.json.
-- `lsp/capri_lsp.py` — minimal stdio LSP: diagnostics on open/change, hover
-  (kind/flags/stale), document symbols, kind/flag completion.
+- `lsp/capri_lsp.py` — stdio LSP: incremental sync, diagnostics on
+  open/change, hover (kind/flags/stale, markdown-escaped), document
+  symbols, kind/flag/field completion; UTF-16 positions throughout.
 - `merge/capri_merge.py` — git merge driver, record-level 3-way merge with
   conflict markers + exit 1 on same-id divergence / delete-vs-modify.
   Setup in `merge/git-config.example` + `merge/.gitattributes.example`.
-- `.pre-commit-hooks.yaml` + `examples/.pre-commit-config.yaml`.
+- `.pre-commit-hooks.yaml` (copy to repo root for pre-commit to
+  discover it) + `examples/.pre-commit-config.yaml`; both cover
+  `.capri` and `.capri3`, validate + fmt --check over many files.
 - `ci/capri-lane4.yml` — GitHub Actions workflow. **Blocker:** it only runs
   once copied to `<repo>/.github/workflows/` and pushed; lane rule (no edits
   outside tooling/) and the GitHub stop pending maintainer approval mean no push was

@@ -1,9 +1,14 @@
-# Example consumer config (adjust repo/path to where lane4 lands).
+# Example consumer config (local hooks; adjust path if tooling/ moves).
 repos:
   - repo: local
     hooks:
       - id: capri-validate
         name: capri validate
-        entry: python3 lane4/capri.py validate
+        entry: python3 tooling/capri.py validate
         language: system
-        files: \.capri$
+        files: \.capri3?$
+      - id: capri-fmt-check
+        name: capri fmt --check
+        entry: python3 tooling/capri.py fmt --check
+        language: system
+        files: \.capri3?$

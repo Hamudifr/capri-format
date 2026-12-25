@@ -1,17 +1,9 @@
-#capri/1 src=BENCHMARK.md eol=1
-@1 f !benchmark,capri,capabilities ^2
-@2 f ^3
-@3 f ^4
-@4 f ^5
-@5 f ^6
-@6 f ^7
-===verbatim===
-# Benchmark — .capri capabilities, measured
-
-Index form (20 files, 40-query set): recall 37/40, query 0.26 ms,
-retrieval slices average ~410 chars per hit.
-Hard queries (typos, paraphrase, compounds): recall 26/28 full corpus.
-SDK form: storage 1.052x of source text (body stored once, header
-defaults), verbatim round-trip byte-exact.
-Validation: planted schema errors caught 5/5.
-===end===
+#capri/1
+@1 f ev=verified src=benchmarks/bench.py !benchmark,synthetic,architecture Architecture set: 50 labelled tasks (20 adversarial, 10 plain, 20 stale); hybrid recall@3 1.00 MRR 1.000 vs legacy BM25 recall@3 0.60 MRR 0.413; run python3 benchmarks/bench.py
+@2 f ev=verified src=benchmarks/bench.py !benchmark,format,chars Format set: same 40 adversarial+stale questions; capri hybrid recall@3 1.00 avg top-3 body chars 72, 280-char RAG chunks recall@3 1.00 avg top-3 chunk chars 513; baselines embed metadata in chunk text and are charged full chunk chars, capri body chars only
+@3 f ev=verified src=benchmarks/bench.py !benchmark,typo,fuzzy Typo set: 20 adversarial topics; default recall@3 0.00, optional fuzzy=True recall@3 0.80
+@4 f ev=verified src=benchmarks/evals/README.capri !benchmark,eval,tie Eval harness: 40 frozen tasks, simulated agent not an LLM; capri_slice ties markdown_meta_rag 35/40 pass@1 stale 0/10, tokens per task 46.2 vs 64.8
+@5 f ev=verified src=tooling/results/benchmark.capri !benchmark,tooling,tokens Tooling corpus is a different set: seed 42, 12 files, 336 records, 59 queries; 262 vs 880 estimated tokens per task top-10 chars/4, recall@5 0.290 by construction
+@6 f ev=reported src=benchmarks/REAL-REPO.capri !benchmark,real,reported Real-file dogfood reported, source files not shipped: AGENTS-style mean slice 401 vs 3180 whole-file chars hits 5/6; larger memory file 1703 vs 15813 hits 6/6; script benchmarks/real_repo.py
+@7 f ev=unverified !benchmark,historical,unreproducible Historical only, corpus and script not shipped, do not headline: 20-file 40-query recall 37/40, hard queries 26/28, query 0.26 ms, slice about 410 chars, planted errors 5/5, storage 1.052x
+@8 f ev=inferred !benchmark,limits Synthetic author-labelled sets measure mechanism and harness overhead; real-world changed-outcome proof remains open

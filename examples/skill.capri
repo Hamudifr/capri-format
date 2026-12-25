@@ -1,7 +1,7 @@
 #capri/1
 # example: an agent skill as records
-@1 s ev=verified src=example !optimize,iterate,stop Know-when-to-stop: freeze metric, measured baseline and smallest gain worth paying for before iterating
-@2 r ev=verified src=example !optimize,gain,noise A gain inside measurement noise is not a gain; claimed values never count
-@3 r ev=verified src=example !optimize,ceiling,limit Unknown ceiling: stop on plateau or cost, never claim "at the limit"
-@4 p ev=reported src=example !optimize,loop,delta Loop many measured iterations until the last delta is tiny, then stop
-@5 f ev=verified src=example exp=2027-06-01 !skill,review Skill review date: re-verify triggers against real tasks
+@1 s ev=verified src=examples/skill.capri !optimize,iterate,stop Know-when-to-stop: freeze metric, measured baseline and smallest gain worth paying for before iterating
+@2 r ev=verified src=examples/skill.capri !optimize,gain,noise A gain inside measurement noise is not a gain; claimed values never count
+@3 r ev=verified src=examples/skill.capri !optimize,ceiling,limit Unknown ceiling: stop on plateau or cost, never claim "at the limit"
+@4 p ev=reported src=examples/skill.capri !optimize,loop,delta Loop many measured iterations until the last delta is tiny, then stop
+@5 f ev=verified src=examples/skill.capri exp=2028-06-01 !skill,review Skill review date: re-verify triggers against real tasks
